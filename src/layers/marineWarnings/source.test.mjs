@@ -27,6 +27,9 @@ const payload = {
 test('getSnapshot fetches the same-origin proxy and normalizes the rows', async () => {
   const calls = [];
   const source = createMarineWarningsSource({
+    // The fixture BNM was published 2026-11-14 and cancels 2026-11-22;
+    // pin the clock between the two so the row stays in force.
+    now: Date.parse('2026-11-15T00:00:00Z'),
     fetchImpl: async (url, options) => {
       calls.push({ url, options });
       return new Response(JSON.stringify(payload), { status: 200 });
@@ -42,6 +45,18 @@ test('getSnapshot fetches the same-origin proxy and normalizes the rows', async 
   assert.equal(snapshot.rows[0].hasPosition, false);
   assert.equal(snapshot.pinnedCount, 0);
   assert.equal(snapshot.listOnlyCount, 1);
+});
+
+test('getSnapshot drops warnings whose cancel time has passed', async () => {
+  const source = createMarineWarningsSource({
+    // One day after the fixture's 2026-11-22 cancel time.
+    now: Date.parse('2026-11-23T00:00:00Z'),
+    fetchImpl: async () =>
+      new Response(JSON.stringify(payload), { status: 200 }),
+  });
+  const snapshot = await source.getSnapshot();
+  assert.equal(snapshot.rows.length, 0);
+  assert.equal(snapshot.listOnlyCount, 0);
 });
 
 test('getSnapshot throws on HTTP errors and malformed payloads', async () => {

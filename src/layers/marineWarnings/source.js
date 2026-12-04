@@ -9,6 +9,7 @@ import { normalizeMarineWarningsSnapshot } from './records.js';
  */
 export function createMarineWarningsSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
+  now,
 } = {}) {
   return {
     async getSnapshot({ signal } = {}) {
@@ -26,7 +27,10 @@ export function createMarineWarningsSource({
       signal?.throwIfAborted();
       if (!response.ok)
         throw new Error(`Marine warnings HTTP ${response.status}`);
-      const snapshot = normalizeMarineWarningsSnapshot(payload);
+      const snapshot = normalizeMarineWarningsSnapshot(
+        payload,
+        now === undefined ? {} : { now },
+      );
       if (!snapshot) throw new Error('Malformed marine warnings response');
       return snapshot;
     },
