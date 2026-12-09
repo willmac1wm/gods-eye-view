@@ -476,3 +476,92 @@ test('a kept cookie from a deleted account cannot read, rename or delete the mem
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('OAuth entry + callback routes render the sign-in page with the matching auto-provider (cape-auth.js starts that provider)', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-auth-callback-'));
+  try {
+    const env = {
+      GEV_DATA_DIR: tmpDir,
+      FIREBASE_PROJECT_ID: 'cape-dispatch',
+      FIREBASE_WEB_API_KEY: 'AIzaTestKeyForClientConfig',
+      SESSION_SECRET: 'test-session-secret-0123456789abcdef',
+    };
+    const handle = createAuthHandler({
+      env,
+      certProvider: async () => ({ [KEY_ID]: publicPem }),
+    });
+
+    // The callback URLs are where a provider returns the browser; they are
+    // NOT a separate token exchange in this app — they must render the same
+    // sign-in page as the entry URLs, with data-auto-provider set so
+    // public/cape-auth.js auto-starts exactly that provider's sign-in.
+    for (const [url, provider] of [
+      ['/auth/google', 'google'],
+      ['/auth/google/callback', 'google'],
+      ['/auth/apple', 'apple'],
+      ['/auth/apple/callback', 'apple'],
+    ]) {
+      const res = makeRes();
+      assert.equal(
+        await handle(makeReq({ method: 'GET', url }), res),
+        true,
+        url,
+      );
+      assert.equal(res.status, 200, url);
+      assert.equal(
+        res.headers['Content-Type'],
+        'text/html; charset=utf-8',
+        url,
+      );
+      assert.equal(res.headers['Cache-Control'], 'no-store', url);
+      assert.ok(res.body.includes(`data-auto-provider="${provider}"`), url);
+      assert.ok(res.body.includes('src="/cape-auth.js"'), url);
+      assert.ok(res.body.includes('Continue with Google'), url);
+      assert.ok(res.body.includes('Continue with Apple'), url);
+    }
+
+    // Plain /login must NOT auto-start any provider.
+    const loginRes = makeRes();
+    assert.equal(
+      await handle(makeReq({ method: 'GET', url: '/login' }), loginRes),
+      true,
+    );
+    assert.ok(loginRes.body.includes('data-auto-provider=""'));
+
+    // HEAD on a callback: 200 with an empty body, same as /login.
+    const headRes = makeRes();
+    assert.equal(
+      await handle(
+        makeReq({ method: 'HEAD', url: '/auth/google/callback' }),
+        headRes,
+      ),
+      true,
+    );
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.body, '');
+
+    // POST to a callback is refused, never treated as a token exchange.
+    const postRes = makeRes();
+    assert.equal(
+      await handle(
+        makeReq({ method: 'POST', url: '/auth/apple/callback' }),
+        postRes,
+      ),
+      true,
+    );
+    assert.equal(postRes.status, 405);
+    assert.equal(postRes.headers.Allow, 'GET, HEAD');
+
+    // An unknown /auth/* path falls through to the SPA, not the auth handler.
+    const otherRes = makeRes();
+    assert.equal(
+      await handle(
+        makeReq({ method: 'GET', url: '/auth/unknown/callback' }),
+        otherRes,
+      ),
+      false,
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
