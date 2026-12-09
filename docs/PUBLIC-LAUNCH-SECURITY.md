@@ -97,7 +97,7 @@ Example: `/api/cape/api/cad/incidents` reads `http://127.0.0.1:8100/api/cad/inci
 
 Reports were already stored as private until someone reviews them, and the page escapes text when it draws it.
 
-**Fix:** Smaller uploads, stripped control characters and angle brackets, 5 reports an hour and 20 a day per visitor, a hidden field bots fill in, and an optional Turnstile check. New reports stay private. There is still no review screen in the app: a report becomes public only if its file is edited to `"status": "approved"` and `"visibility": "public"`. Until you want that, leave them private.
+**Fix:** Smaller uploads, stripped control characters and angle brackets, 5 reports an hour and 20 a day per visitor, a hidden field bots fill in, and an optional Turnstile check. New reports stay private until a manager approves them in the manager review desk (`server/providers/local/manager.js`), which sets them public; unreviewed reports are never served.
 
 ### Medium — browser security headers
 
@@ -109,13 +109,13 @@ Reports were already stored as private until someone reviews them, and the page 
 
 ## Still blocking a public launch
 
-1. **Build and switch NSSM** to `node server/prod.mjs` with `HOST=127.0.0.1` before the DNS or tunnel points at this app. Until that happens, the dev server is what the world would hit.
+1. ~~**Build and switch NSSM** to `node server/prod.mjs` with `HOST=127.0.0.1` before the DNS or tunnel points at this app.~~ DONE — verified live 2026-12-09: capemaydispatch.com is served by this app in production mode (server-rendered `/incidents/{id}` pages and `/privacy` / `/support` / `/terms` respond, which only the production server provides).
 2. **Keep the old Cape Dispatch process on port 8100** if you still want its feeds through `/api/cape`. This app does not replace that process by itself.
-3. **Old site URLs that this app does not serve.** God's Eye View does not implement `/auth/google/callback`, `/auth/apple/callback`, `/incidents/{id}`, `/privacy`, or `/support`. After the domain moves, those addresses will show this app's own page (or a 404), not the old one. Add Cloudflare redirect rules for them if people still have those links, or keep serving them from the old app on another hostname.
-4. **The old Cape Dispatch PWA.** If phones installed the old site, its service worker can keep showing the old app after DNS moves. This app unregisters service workers for this site when the new page loads. Ask regulars to refresh once. If a home-screen icon still shows the old app, remove it and add it again.
+3. **Old site URLs.** ~~`/incidents/{id}`, `/privacy`, and `/support`~~ are now served by this app (incident pages in `server/providers/local/incidentPages.js`, legal pages in `server/providers/local/legalPages.js`; verified live 2026-12-09: a real incident ID returns 200 with its `card.svg`, unknown IDs fail closed with 404, and the legacy `/incident/{id}` redirects). The OAuth callbacks `/auth/google/callback` and `/auth/apple/callback` are also handled here: `server/providers/local/auth.js` renders the sign-in page with `data-auto-provider` set for the provider, and `public/cape-auth.js` auto-starts that provider — there is no separate token-exchange handler to build. That contract is covered by tests in `auth.test.mjs` (entry + callback routes for both providers, verified 2026-12-09). Unknown `/auth/*` addresses fall through unhandled.
+4. ~~**The old Cape Dispatch PWA.**~~ Handled in code: `src/main.js` calls `retireLegacyServiceWorkers()` (`src/legacyServiceWorker.js`) on load, unregistering every service worker on this origin except the push-alert worker (`/push-sw.js`, which does no caching); covered by tests in `src/publicExposure.test.mjs`. Residual user step only: if a home-screen icon still shows the old app, remove it and add it again.
 5. **Provider bills.** Set spending limits on the Gemini, OpenAI, Google, and TomTom accounts. The in-app caps reset if the process restarts and are not a substitute for those account limits.
 6. **Google Maps / Cesium / Mapillary browser tokens** need referrer or URL restrictions for `https://capemaydispatch.com` before the site is public.
-7. **No review desk for community reports.** They stay on disk under `.gev-data/community-reports/` and are not public until a person edits the file. Do not commit that folder.
+7. ~~**No review desk for community reports.**~~ The manager review desk exists (`server/providers/local/manager.js`): reports stay private under `.gev-data/community-reports/` until a manager approves them there. Do not commit that folder.
 8. **Admin port.** Leave `GEV_ADMIN_ENABLED` off unless you are saving keys from this PC. Never add 4174 to the tunnel.
 
 ## Cloudflare Tunnel
