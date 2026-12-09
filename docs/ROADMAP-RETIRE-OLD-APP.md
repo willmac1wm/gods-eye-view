@@ -1,5 +1,8 @@
 # Roadmap: retire the old Cape Dispatch app
 
+> **Current status — 2026-12-09 (read this first; the phases below are the original plan, kept as history).**
+> Phase 1 is DONE, in a different shape than planned: there was no temporary subdomain phase — the apex `capemaydispatch.com` (and `www`) now serve this app from `server/prod.mjs` in production mode (verified live 2026-12-09: apex 200; `/incidents/{id}`, `/privacy`, `/support`, `/terms` respond from this app's production server), and `app.capemaydispatch.com` redirects to this app while the old app's process still runs locally on port 8100 as the `/api/cape` feed source. Phase 2 is partly done: incident detail pages, `/privacy` / `/support` / `/terms`, the manager review desk, and the OAuth entry/callback routes (handled as auto-provider sign-in pages, contract-tested) all exist in this app; the per-feed port-vs-sidecar decisions and push/PWA renewal are not recorded as complete. Phase 3 has not happened: the old app still runs as the local sidecar, and retiring it, removing the subdomain, and the remaining console cleanups are the owner's calls. The Phase 1 gate items on provider spending limits and browser-token referrer restrictions are still open and remain William-gated — do not treat this roadmap as a to-do list to re-walk; `docs/PUBLIC-LAUNCH-SECURITY.md` carries the current launch state.
+
 This is the plan for moving capemaydispatch.com from the old Cape Dispatch app (FastAPI on Legion, port 8100) to this app, and then turning the old app off. It has three phases. Each phase lists who owns it, the steps, what "done" means, and what can go wrong.
 
 Owners used below:
