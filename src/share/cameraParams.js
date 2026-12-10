@@ -6,19 +6,22 @@
  */
 
 /**
- * Settled startup camera: William's standard view (owner directive,
- * 2026-12-09) — top-down over Cape May Court House at 141.66 km, the view
- * Cape May Dispatch opens to. The full state this camera belongs to is the
- * link recorded in the Dec 9 session notes; the rest of that state (tactical
- * HUD visible, Dense detection at 75%, photoreal stack, panel layout) already
- * matched the first-load baselines, so the camera and the first-run layer
- * state (`createFirstRunLayerState`) are the pieces that moved. Pitch stays
- * off exact nadir.
+ * Settled startup camera: William's maximum-incident watch view (owner
+ * directive, 2026-12-10) — top-down over the whole county at 115 km, the
+ * view Cape May Dispatch opens to. It supersedes the Dec 9 standard view
+ * (top-down over Cape May Court House at 141.66 km) where they differ. The
+ * full state this camera belongs to is the link William configured live on
+ * 2026-12-10; the rest of that state (tactical HUD visible, Dense detection
+ * at 75%, photoreal stack) already matched the first-load baselines, and its
+ * layer and panel state are transcribed in `createFirstRunLayerState` and
+ * the radio panel's first-run presentation. His link's pitch is -90; the
+ * app's own pitch rule renders exact nadir at -89, so the constant keeps
+ * -89 — the same picture the link itself produces.
  */
 export const CAPE_MAY_STARTUP_VIEW = Object.freeze({
-  lat: 39.0948,
-  lon: -74.7539,
-  alt: 141660,
+  lat: 39.18,
+  lon: -74.86,
+  alt: 115000,
   heading: 0,
   pitch: -89,
   roll: 0,

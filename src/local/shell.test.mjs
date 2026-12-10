@@ -303,7 +303,10 @@ let destroy;
 const realMatchMedia = window.matchMedia;
 
 beforeEach(async () => {
-  localStorage.removeItem(WINDOW_KEY);
+  // A returning visitor: a stored window layout exists, so the first-visit
+  // watch-view default (panel docked open on Alerts) stays out of these
+  // tests; the default itself is pinned by its own test below.
+  localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'float' }));
   phoneScreen(false);
   net = installFetch();
   viewer = fakeViewer();
@@ -775,6 +778,21 @@ test('Shrink to HUD closes the panel into the HUD; Open Alerts expands it back a
     { mode: storedWindow().mode, hud: storedWindow().hud.open },
     { mode: 'dock-left', hud: false },
   );
+});
+
+test('a first visit opens the panel docked left on Alerts (the watch-view default)', async () => {
+  // Reboot with nothing stored: no window layout, no share fragment.
+  destroy();
+  localStorage.removeItem(WINDOW_KEY);
+  destroy = initLocalShell({ viewer, dataManager: dm });
+  await flush();
+  assert.equal(panelEl().hidden, false);
+  assert.ok(panelEl().classList.contains('gev-win-dock-left'));
+  assert.equal(
+    panelEl().querySelector('[role="tab"][aria-selected="true"]').dataset.tab,
+    'alerts',
+  );
+  assert.equal(storedWindow().mode, 'dock-left');
 });
 
 test('the HUD: Fly to switches the layer on and flies; × closes it; the Local button opens the panel', async () => {

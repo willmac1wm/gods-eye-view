@@ -1226,17 +1226,20 @@ export function createDefaultLayerState() {
 }
 
 /*
- * THE STANDARD VIEW — what a first-time visitor opens with (owner directive,
- * 2026-12-09). William shared the exact view he runs Cape May Dispatch in
- * and ruled that it is the view the site opens to: top-down over Cape May
- * Court House (the camera half is CAPE_MAY_STARTUP_VIEW), tactical HUD,
- * Dense detection, photoreal stack — and THIS layer state, transcribed from
- * that link's own `l`/`lo` payload through this module's decoder, so what
- * boots is byte-for-byte the state his link restores. The visual half of
- * his link needed no transcription: GLOBAL_POST_DEFAULTS, the scope mask
- * and the panel registry already landed on the same values (HUD visible,
- * sharpen 49, Dense at 75%, feather 100%), and the layer state below is
- * the one piece a fresh boot used to leave empty.
+ * THE WATCH VIEW — what a first-time visitor opens with (owner directive,
+ * 2026-12-10, superseding the 2026-12-09 standard view where they differ).
+ * William configured the maximum-incident watch view live — county-wide
+ * top-down camera (the camera half is CAPE_MAY_STARTUP_VIEW), tactical HUD,
+ * Dense detection, photoreal stack, the alerts/radio panel open, and every
+ * live incident layer on — and ruled that it becomes the default for every
+ * fresh visitor. THIS layer state is transcribed from that link's own
+ * `l`/`lo` payload through this module's decoder, so what boots is
+ * byte-for-byte the state his link restores; the panel half (radio panel
+ * open, the one `ui` delta from the Dec 9 view) is the RadioPanel
+ * component's first-run presentation. The visual half needed no
+ * transcription: GLOBAL_POST_DEFAULTS, the scope mask and the panel
+ * registry already landed on the same values (HUD visible, sharpen 49,
+ * Dense at 75%, feather 100%).
  *
  * This is a DEFAULT, not a preference: the coordinator restores it
  * passively on a boot with no share payload and nothing stored, writes
@@ -1249,20 +1252,30 @@ export function createDefaultLayerState() {
 const STANDARD_VIEW_LAYER_STATE = Object.freeze({
   enabledLayerIds: Object.freeze([
     'air-quality',
+    'airport-radio',
     'airport-weather',
     'ais-live-vessels',
+    'cape-cad',
+    'cape-radio',
+    'cape-tfrs',
+    'cape-webcams',
+    'cape-wind',
+    'cctv',
     'community-reports',
     'drone-airspace',
     'earthquakes',
+    'emergency-facilities',
     'faa-status',
     'fallout-plume',
     'fire-perimeters',
     'flights',
     'gdacs-hazards',
+    'gpsjam-daily',
     'local-firms',
     'marine-buoys',
     'marine-warnings',
     'military',
+    'military-areas',
     'nws-alerts',
     'ports',
     'power-outages',
@@ -1270,13 +1283,18 @@ const STANDARD_VIEW_LAYER_STATE = Object.freeze({
     'sar-flood',
     'scanner-calls',
     'sea-marks',
+    'sigmet',
     'tide-gauges',
+    'traffic',
+    'traffic-cameras',
     'traffic-incidents',
     'vdl2',
     'water-gauges',
     'weather-cyclones',
     'weather-lightning',
     'weather-radar',
+    'weather-satellite',
+    'whale-zones',
     'wind',
   ]),
   options: Object.freeze({
