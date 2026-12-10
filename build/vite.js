@@ -160,6 +160,9 @@ export function apiResponseHeadersPlugin() {
         return res.end('Bad request');
       }
       const lower = decoded.toLowerCase();
+      // An /@fs/ URL names a file by absolute path, which slips past the
+      // root-anchored prefix check below; the stripped path is checked too.
+      const fsPath = lower.replace(/^\/@fs(?=\/)/, '');
       if (
         lower.includes('..') ||
         lower.includes('\\') ||
@@ -172,9 +175,11 @@ export function apiResponseHeadersPlugin() {
               part === '.git' ||
               part.startsWith('.gev-'),
           ) ||
-        /^\/(?:gev-service|\.claude|\.cursor|package(?:-lock)?\.json$|vite\.config|server\/|build\/|scripts\/)/i.test(
+        /^\/(?:gev-service|\.claude|\.cursor|package(?:-lock)?\.json$|vite\.config|server\/|build\/|scripts\/|sidecar\/)/i.test(
           lower,
         ) ||
+        (fsPath !== lower &&
+          /(?:^|\/)(?:server|build|scripts|sidecar)\//.test(fsPath)) ||
         /\.log$/i.test(lower)
       ) {
         const headers = {

@@ -413,6 +413,13 @@ async function verifyTurnstile(token, ip) {
 }
 
 async function createReport(req) {
+  if (
+    !/^application\/json(?:\s*;|$)/i.test(
+      String(req.headers?.['content-type'] || ''),
+    )
+  ) {
+    return [415, { error: 'Content-Type must be application/json.' }];
+  }
   if (loadManagerConfig().settings?.reportsOpen === false) {
     return [
       503,
@@ -428,7 +435,14 @@ async function createReport(req) {
     (t) => now - t < 24 * 3600e3,
   );
   const lastHour = recent.filter((t) => now - t < 3600e3);
-  if (lastHour.length >= 5 || recent.length >= 20)
+  const globalLastHour = (reportRate.get('__global__') || []).filter(
+    (t) => now - t < 3600e3,
+  );
+  if (
+    lastHour.length >= 5 ||
+    recent.length >= 20 ||
+    globalLastHour.length >= 40
+  )
     return [
       429,
       { error: 'Too many reports from this connection. Try again later.' },
@@ -436,6 +450,7 @@ async function createReport(req) {
   const body = await readJsonBody(req, 2 * 1024 * 1024);
   if (reportHoneypotTripped(body)) {
     reportRate.set(ip, [...recent, now]);
+    reportRate.set('__global__', [...globalLastHour, now]);
     return [
       201,
       {
@@ -475,6 +490,19 @@ async function createReport(req) {
     lon = null;
   }
   const id = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  try {
+    const existing = fs
+      .readdirSync(REPORT_DIR)
+      .filter((f) => f.endsWith('.json'));
+    if (existing.length >= 200) {
+      return [
+        503,
+        { error: 'Report queue is full awaiting moderator review.' },
+      ];
+    }
+  } catch {
+    /* no queue directory yet */
+  }
   fs.mkdirSync(REPORT_DIR, { recursive: true });
   let photo = null;
   const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(
@@ -505,6 +533,7 @@ async function createReport(req) {
     JSON.stringify(record, null, 2),
   );
   reportRate.set(ip, [...recent, Date.now()]);
+  reportRate.set('__global__', [...globalLastHour, Date.now()]);
   return [
     201,
     {
