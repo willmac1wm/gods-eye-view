@@ -41,6 +41,11 @@ function onSuppress(event) {
          public → the data is real. Tile subcopy stays purely functional. -->
     <p id="first-run-description">{{ launcher?.description ?? DESCRIPTION }}</p>
     <div class="first-run-choices ui-scroll" :data-scrollable="launcher?.scrollable ?? undefined">
+      <button type="button" data-first-run-choice="cape-core" :aria-disabled="launcher?.busy ?? undefined" @click="controls?.choose('cape-core')">
+        <span class="material-symbols-outlined" aria-hidden="true">shield</span>
+        <span><strong>{{ t('CAPE CORE') }}</strong><small>{{ t('Dispatch, scanner, weather and water across Cape May County') }}</small></span>
+        <span class="material-symbols-outlined first-run-arrow" aria-hidden="true">arrow_forward</span>
+      </button>
       <button type="button" data-first-run-choice="cape-may-local" :aria-disabled="launcher?.busy ?? undefined" @click="controls?.choose('cape-may-local')">
         <span class="material-symbols-outlined" aria-hidden="true">my_location</span>
         <span><strong>{{ t('CAPE MAY LOCAL') }}</strong><small>{{ t('Rain radar, storms, traffic and transit across the county') }}</small></span>

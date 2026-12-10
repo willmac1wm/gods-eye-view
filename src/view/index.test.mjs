@@ -76,12 +76,12 @@ test('a null-island view hash opens on the Cape May startup camera', () => {
       'v=2&lat=0.0000&lon=-0.0000&alt=3500&heading=360&pitch=-90&roll=0',
     ),
   );
-  assert.equal(view.camera.lat, 38.935);
-  assert.equal(view.camera.lon, -74.91);
-  assert.equal(view.camera.altitude_m, 45000);
+  assert.equal(view.camera.lat, 39.0948);
+  assert.equal(view.camera.lon, -74.7539);
+  assert.equal(view.camera.altitude_m, 141660);
   assert.equal(view.camera.heading_deg, 0);
   assert.equal(view.camera.pitch_deg, -89);
-  assert.equal(viewToParams(view).get('lat'), '38.9350');
+  assert.equal(viewToParams(view).get('lat'), '39.0948');
   assert.notEqual(viewToParams(view).get('lon'), '-0.0000');
 });
 

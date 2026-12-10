@@ -15,6 +15,7 @@ import {
   REGISTERED_LAYER_IDS,
   SHARE_TRACKING_RESTORE_POLICIES,
   createDefaultLayerState,
+  createFirstRunLayerState,
   decodeLayerStateParams,
   encodeLayerStateParams,
   nextLayerStateToken,
@@ -429,6 +430,37 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   assert.equal(qaManager.layers.has('radio'), false);
 });
 
+test("the first-run layer state is exactly the owner's standard-view link, decoded", () => {
+  // William's standard view (2026-12-09) is the contract: the state a fresh
+  // boot restores must equal what his own link restores, field for field.
+  // The `l`/`lo` payload below is transcribed verbatim from that link.
+  const linked = decodeLayerStateParams(
+    new URLSearchParams(
+      'v=2&l=4.1i.a.1l.8.e.0m.13.2.f.0z.w.1h.0f.m.1c.0y.1e.1m.1a.19.6.1d.1f.0i.0l.y.l.v.k&lo=f.e.1_k.o.n',
+    ),
+  );
+  assert.deepEqual(createFirstRunLayerState(), linked);
+});
+
+test('a fresh boot restores the standard view passively and writes nothing', async () => {
+  const storage = memoryStorage();
+  const manager = productionManager();
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage,
+  });
+  const results = await coordinator.start();
+  assert.equal(coordinator.source, 'defaults');
+  assert.deepEqual(coordinator.getDurableState(), createFirstRunLayerState());
+  for (const id of createFirstRunLayerState().enabledLayerIds)
+    assert.equal(manager.isEnabled(id), true, `${id} restored on`);
+  assert.equal(
+    results.every((result) => result.persistenceWrite === false),
+    true,
+  );
+  assert.deepEqual(storage.writes, []);
+  coordinator.destroy();
+});
+
 test('v2 codec distinguishes absent from empty and keeps canonical deterministic ordering', () => {
   assert.equal(
     decodeLayerStateParams(new URLSearchParams('lat=1&lon=2')),
@@ -667,12 +699,15 @@ test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, an
   // below the fleet altitude ceiling and only for the nearest MODEL_MAX in view,
   // so "on" costs nothing at globe scale and `all` stays a deliberate opt-in.
   //
-  // The reason this is one test rather than four is the early return in `start()`
-  // below: with no share payload and no stored state, restoration NEVER RUNS, so
-  // nothing pushes the codec default into the layers. Four independent
-  // initializers decide what a first-run operator actually sees, and changing any
-  // one alone ships a lit button over an unarmed layer, or an armed layer under a
-  // dark button. Pinning them together is what makes "state and UI agree" a fact.
+  // The reason this is one test rather than four: what a first-run operator
+  // sees is decided in more than one place, and changing any one alone ships
+  // a lit button over an unarmed layer, or an armed layer under a dark
+  // button. Until 2026-12-09 a fresh boot restored nothing, so the module
+  // initializers were the whole story. Since the owner's standard-view
+  // directive (2026-12-09) a fresh boot DOES restore — the standard view —
+  // and its flights params are the same ON/proximity the initializers
+  // start with. Pinning them together is what makes "state and UI agree"
+  // a fact under either mechanism.
   const defaults = createDefaultLayerState().options.flights;
   assert.equal(defaults.models3d, true, 'the durable default is 3D ON');
   assert.equal(defaults.models3dMode, 'proximity', 'and proximity, never all');
@@ -704,8 +739,21 @@ test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, an
   );
   assert.deepEqual(
     paramsCalls,
-    [],
-    'a fresh boot restores nothing — which is exactly why the module initializers below must match',
+    [
+      {
+        models3d: true,
+        models3dMode: 'proximity',
+        selectedFlightsTrackingId: null,
+        selectedMilitaryTrackingId: null,
+      },
+      {
+        models3d: true,
+        models3dMode: 'proximity',
+        selectedFlightsTrackingId: null,
+        selectedMilitaryTrackingId: null,
+      },
+    ],
+    'a fresh boot restores the standard view, whose 3D params agree with the module initializers below',
   );
   coordinator.destroy();
 
@@ -2953,7 +3001,11 @@ function enabledLayerParam(sink) {
 
 test('Clear All drops a saved layer a context mode had already switched off', async () => {
   const manager = productionManager();
-  const storage = memoryStorage();
+  // Seeded empty stored state: this test is about Clear All semantics in a
+  // stored-state session, not the fresh-boot standard view.
+  const storage = memoryStorage(
+    serializeStoredLayerState(createDefaultLayerState()),
+  );
   const sink = shareSink();
   const coordinator = new LayerStateCoordinator(manager, sink, { storage });
   await coordinator.start();
@@ -3041,7 +3093,11 @@ test('Clear All keeps a layer a newer explicit request turned back on', async ()
 
 test('a passive clear never rewrites saved layers', async () => {
   const manager = productionManager();
-  const storage = memoryStorage();
+  // Seeded stored state (enabled: flights only) so the assertions below are
+  // about the passive clear, not the fresh-boot standard view.
+  const saved = createDefaultLayerState();
+  saved.enabledLayerIds = ['flights'];
+  const storage = memoryStorage(serializeStoredLayerState(saved));
   const coordinator = new LayerStateCoordinator(manager, shareSink(), {
     storage,
   });

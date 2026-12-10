@@ -2,6 +2,7 @@ import { catalogControlServices } from './catalog.js';
 import { StyleManager } from '../ui/composition.js';
 import { flyToAustin } from '../camera.js';
 import { startupCameraAfterReturn } from '../share/returnView.js';
+import { CAPE_MAY_STARTUP_VIEW } from '../share/cameraParams.js';
 import * as Cesium from 'cesium';
 import { installZoomOutGuard } from './zoomOutGuard.js';
 import { initCockpitCloudEffects } from '../cockpitCloudEffects.js';
@@ -74,7 +75,9 @@ export function createApplicationControls({
     });
     if (
       saved &&
-      (saved.lat !== 38.935 || saved.lon !== -74.91 || saved.alt !== 45000)
+      (saved.lat !== CAPE_MAY_STARTUP_VIEW.lat ||
+        saved.lon !== CAPE_MAY_STARTUP_VIEW.lon ||
+        saved.alt !== CAPE_MAY_STARTUP_VIEW.alt)
     ) {
       const orientation = {
         heading: Cesium.Math.toRadians(saved.heading),
