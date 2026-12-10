@@ -1445,6 +1445,11 @@ export function initLocalShell({
   viewer: v,
   dataManager: dm,
   hasShareState = false,
+  // True when this visit's first-launch card is in play: the first-visit
+  // dock then waits for the card to finish instead of applying at boot
+  // (see the dock block below). Callers compute it from the launcher
+  // element and the launcher's own show policy.
+  firstRunInPlay = false,
 }) {
   viewer = v;
   dataManager = dm;
@@ -1493,25 +1498,73 @@ export function initLocalShell({
   // closed: docked columns are a desktop arrangement. No focus is taken —
   // openLocalPanel's focus move is for a person who asked for the panel.
   //
-  // The share test is the style manager's startup fact (hasShareState:
-  // an incoming share was parsed when the page opened), never the live
-  // address bar. The share writer follows the live view and rewrites the
-  // hash with the app's own `#v=2&…` state during boot — its suppression
-  // only engages for an incoming share, and the startup flight plus the
-  // layer restore schedule a write long before this tools-phase check
-  // runs — so sampling location.hash here reads the app's own hash and
-  // the dock never fired on a genuine first visit.
-  try {
-    const storedWindow =
-      window.localStorage?.getItem(WINDOW_STORAGE_KEY) ?? null;
-    if (!storedWindow && !hasShareState && !isPhone()) {
-      windowCtl.setMode('dock-left');
-      panel.hidden = false;
-      windowCtl.apply();
-      show('alerts');
+  // WHEN it applies is the launcher's business, not the boot's. The first
+  // attempts sampled this moment — the live address bar in #80 (the share
+  // writer had already filled it with the app's own `#v=2&…` hash), then
+  // the startup share fact in #81 — and #82 patched the Escape that undid
+  // the result. A real-browser reproduction still lost the dock: the
+  // one-shot sample lands seconds into the boot while the first-launch
+  // card becomes interactive much later under load, and one Escape in
+  // that gap closed the panel for good — the card's own key handler is
+  // inert until the card is fully visible, and this shell's yield (below)
+  // only covers a SHOWN card, so the key fell to the panel, and the
+  // sample never ran again. The dock therefore waits for the launcher
+  // itself to finish, and the finish needs no new signal: every way the
+  // card closes — ESC, a mission choice, the dismiss control, a yield to
+  // a surface taking the screen, even teardown — ends with the store's
+  // removed state dropping the welcome view's element from the document.
+  // The dock applies when that element leaves: whenever that is, in
+  // whatever order the phases ran, however slow the load, and even if a
+  // non-critical load failed along the way. The conditions are re-read
+  // at that moment, so anything the visitor did meanwhile (opening the
+  // panel their own way, which stores a layout) still wins.
+  //
+  // Whether a launcher is in play is the caller's fact (firstRunInPlay,
+  // computed in tools.js from the launcher element's presence and the
+  // launcher's own show policy — the same hasShareState-style injection
+  // as the share fact). The boot-time sample remains only as the
+  // fallback for visits where no launcher will appear: its view omitted
+  // from the page, or the show policy already settled against it — a
+  // share arrival, the durable "don't show again", a dismissal earlier
+  // in this same session, ?welcome=0, an embed. A visitor who dismissed
+  // the card earlier in this session and reloaded has no stored layout
+  // and no card coming, so the fallback is what still gives them the
+  // watch view, at boot as before.
+  let firstVisitDockDone = false;
+  let stopFirstVisitWait = null;
+  const applyFirstVisitDock = () => {
+    if (firstVisitDockDone) return;
+    firstVisitDockDone = true;
+    try {
+      const storedWindow =
+        window.localStorage?.getItem(WINDOW_STORAGE_KEY) ?? null;
+      if (!storedWindow && !hasShareState && !isPhone()) {
+        windowCtl.setMode('dock-left');
+        panel.hidden = false;
+        windowCtl.apply();
+        show('alerts');
+      }
+    } catch {
+      /* storage unavailable (private mode): the panel stays as it was */
     }
-  } catch {
-    /* storage unavailable (private mode): the panel stays as it was */
+  };
+  if (!firstRunInPlay) {
+    applyFirstVisitDock();
+  } else {
+    const launcherObserver = new MutationObserver(() => {
+      if (document.getElementById('first-run-launcher')) return;
+      stopFirstVisitWait?.();
+      applyFirstVisitDock();
+    });
+    stopFirstVisitWait = () => {
+      launcherObserver.disconnect();
+      stopFirstVisitWait = null;
+    };
+    if (document.body)
+      launcherObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+      });
   }
   hud = createEventHud({
     position: windowCtl.layout.hud,
@@ -1696,6 +1749,7 @@ export function initLocalShell({
   const watchdog = setInterval(eventsWatchdog, EVENTS_REFRESH_MS);
 
   return () => {
+    stopFirstVisitWait?.();
     clearInterval(watchdog);
     stopEventsRefresh();
     clearTimeout(highlightTimer);
