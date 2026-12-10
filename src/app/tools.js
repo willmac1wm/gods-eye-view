@@ -1,4 +1,5 @@
 import { SceneDirector } from '../scenes/director.js';
+import { shouldShowFirstRun } from '../firstRunExperience.js';
 import { initLocalShell } from '../local/shell.js';
 import { initAnnotations } from '../annotations/index.js';
 import { initDrawTool } from '../annotations/drawTool.js';
@@ -113,6 +114,17 @@ export function createApplicationTools({
       // phase; the shell's first-visit dock must not sample the live
       // address bar, which the share writer rewrites during boot.
       hasShareState: styleManager.hasShareState,
+      // Whether this visit's first-launch card is in play: its element
+      // is in the page (the views mounted before the phases ran) and the
+      // launcher's own show policy says it will be offered. The shell's
+      // first-visit dock hangs on the card when it is, and applies at
+      // boot only when no card is coming.
+      firstRunInPlay:
+        Boolean(document.getElementById('first-run-launcher')) &&
+        shouldShowFirstRun({
+          hasShareState: styleManager.hasShareState,
+          location: window.location,
+        }),
     }),
   );
   // Radar flood drapes the same way: on the tileset while the globe is hidden.

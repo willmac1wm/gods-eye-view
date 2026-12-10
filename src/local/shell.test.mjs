@@ -817,6 +817,100 @@ test('a first visit that arrived on a share keeps the panel closed', async () =>
   assert.equal(localStorage.getItem(WINDOW_KEY), null);
 });
 
+const addLauncherEl = () => {
+  const el = document.createElement('aside');
+  el.id = 'first-run-launcher';
+  el.hidden = true;
+  document.body.appendChild(el);
+  return el;
+};
+
+test('a first visit with the card in play docks when the card leaves, not at boot', async () => {
+  // The restructure this pins (2026-12-10, third attempt): the dock no
+  // longer samples the boot. While the first-launch card is in play the
+  // panel stays closed and nothing is stored; the dock applies when the
+  // card's element leaves the document — the end every dismissal path
+  // reaches (ESC, a mission choice, the dismiss control, a yield). On
+  // the previous code the dock fired at boot, so the first assertions
+  // fail there.
+  destroy();
+  localStorage.removeItem(WINDOW_KEY);
+  const launcher = addLauncherEl();
+  destroy = initLocalShell({ viewer, dataManager: dm, firstRunInPlay: true });
+  await flush();
+  assert.equal(panelEl().hidden, true, 'no dock while the card is in play');
+  assert.equal(localStorage.getItem(WINDOW_KEY), null, 'nothing stored yet');
+  launcher.remove();
+  await flush();
+  assert.equal(panelEl().hidden, false, 'the dock lands as the card leaves');
+  assert.ok(panelEl().classList.contains('gev-win-dock-left'));
+  assert.equal(
+    panelEl().querySelector('[role="tab"][aria-selected="true"]').dataset.tab,
+    'alerts',
+  );
+  assert.equal(storedWindow().mode, 'dock-left');
+});
+
+test('a first visit with the card in play: a layout stored meanwhile still wins', async () => {
+  // The conditions are re-read when the card leaves: if the visitor
+  // opened the panel their own way first (which stores a layout), the
+  // dock must not override it when the card finishes.
+  destroy();
+  localStorage.removeItem(WINDOW_KEY);
+  const launcher = addLauncherEl();
+  destroy = initLocalShell({ viewer, dataManager: dm, firstRunInPlay: true });
+  await flush();
+  localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'float' }));
+  launcher.remove();
+  await flush();
+  assert.equal(panelEl().hidden, true);
+  assert.equal(storedWindow().mode, 'float');
+});
+
+test('a card in play on a share arrival or a phone never docks when it leaves', async () => {
+  // The gate is re-checked at fire time, so even a caller that reports
+  // a card in play cannot dock a share arrival or a phone visit.
+  destroy();
+  localStorage.removeItem(WINDOW_KEY);
+  const shareLauncher = addLauncherEl();
+  destroy = initLocalShell({
+    viewer,
+    dataManager: dm,
+    hasShareState: true,
+    firstRunInPlay: true,
+  });
+  await flush();
+  shareLauncher.remove();
+  await flush();
+  assert.equal(panelEl().hidden, true, 'a share arrival never docks');
+  assert.equal(localStorage.getItem(WINDOW_KEY), null);
+  destroy();
+  phoneScreen(true);
+  const phoneLauncher = addLauncherEl();
+  destroy = initLocalShell({ viewer, dataManager: dm, firstRunInPlay: true });
+  await flush();
+  phoneLauncher.remove();
+  await flush();
+  assert.equal(panelEl().hidden, true, 'a phone visit never docks');
+  assert.equal(localStorage.getItem(WINDOW_KEY), null);
+});
+
+test('no card in play (dismissed earlier this session): the dock applies at boot', async () => {
+  // The caller's show-policy fact covers the visitor who dismissed the
+  // card earlier in this session and reloaded: no card is coming, so the
+  // fallback docks at boot even though the suppressed launcher's element
+  // sits in the page. Intended behavior, pinned: they still get the
+  // watch view, immediately.
+  destroy();
+  localStorage.removeItem(WINDOW_KEY);
+  const launcher = addLauncherEl();
+  destroy = initLocalShell({ viewer, dataManager: dm, firstRunInPlay: false });
+  await flush();
+  assert.equal(panelEl().hidden, false);
+  assert.equal(storedWindow().mode, 'dock-left');
+  launcher.remove();
+});
+
 test('a first visit: Escape aimed at the first-launch card does not close the dock', async () => {
   // The production failure this pins (verified in a real browser,
   // 2026-12-10): the gate docked the panel, the first-launch card came
