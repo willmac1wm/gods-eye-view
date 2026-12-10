@@ -343,20 +343,30 @@ test('military aircraft route answers 502 to an oversized body without caching i
 
 test('military aircraft route preserves fresh cache and stale response after upstream failure', async (t) => {
   let now = Date.now();
-  let calls = 0;
+  let lolCalls = 0;
+  let fiCalls = 0;
   t.mock.method(Date, 'now', () => now);
   t.mock.method(console, 'error', () => {});
-  t.mock.method(globalThis, 'fetch', async () => {
-    if (++calls > 1) throw Error('offline');
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    // Both upstreams are down after the first adsb.lol success: the mirror
+    // is tried inside the same refresh, then the cached body is served.
+    if (String(url).includes('adsb.fi')) {
+      fiCalls += 1;
+      throw Error('offline');
+    }
+    lolCalls += 1;
+    if (lolCalls > 1) throw Error('offline');
     return Response.json({ ac: [{ hex: 'abc123' }] });
   });
   const request = install(providers.adsbLolProxy());
   const first = await request('/api/military');
   assert.equal((await request('/api/military')).body, first.body);
-  assert.equal(calls, 1);
+  assert.equal(lolCalls, 1);
+  assert.equal(fiCalls, 0);
   now += 13_000;
   assert.equal((await request('/api/military')).body, first.body);
-  assert.equal(calls, 2);
+  assert.equal(lolCalls, 2);
+  assert.equal(fiCalls, 1, 'the mirror was tried before serving stale');
 });
 
 test('AIS preview route ingests through the socket, returns tracks and disposes before restart', async (t) => {
@@ -435,12 +445,18 @@ test('AIS preview route ingests through the socket, returns tracks and disposes 
 
 test('military aircraft route serves stale cache on an upstream 429 and cools down for Retry-After', async (t) => {
   let now = Date.now();
-  let calls = 0;
+  let lolCalls = 0;
+  let fiCalls = 0;
   t.mock.method(Date, 'now', () => now);
   t.mock.method(console, 'warn', () => {});
-  t.mock.method(globalThis, 'fetch', async () => {
-    calls += 1;
-    if (calls === 1) return Response.json({ ac: [{ hex: 'abc123' }] });
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    // Both upstreams rate-limit with the same Retry-After: the failover is
+    // attempted, then the shared cooldown behaves exactly as the
+    // single-upstream proxy's did.
+    if (String(url).includes('adsb.fi')) fiCalls += 1;
+    else lolCalls += 1;
+    if (lolCalls === 1 && fiCalls === 0)
+      return Response.json({ ac: [{ hex: 'abc123' }] });
     return new Response(JSON.stringify({ error: 'rate limited' }), {
       status: 429,
       headers: { 'Retry-After': '20' },
@@ -451,7 +467,8 @@ test('military aircraft route serves stale cache on an upstream 429 and cools do
   assert.equal(first.statusCode, 200);
   now += 13_000;
   const limited = await request('/api/military');
-  assert.equal(calls, 2);
+  assert.equal(lolCalls, 2);
+  assert.equal(fiCalls, 1, 'the mirror was tried inside the same refresh');
   assert.equal(
     limited.statusCode,
     200,
@@ -463,12 +480,56 @@ test('military aircraft route serves stale cache on an upstream 429 and cools do
   assert.equal(limited.headers['x-feed-age-ms'], '13000');
   now += 5_000;
   const cooling = await request('/api/military');
-  assert.equal(calls, 2, 'no upstream call inside the Retry-After window');
+  assert.equal(
+    lolCalls + fiCalls,
+    3,
+    'no upstream call inside the Retry-After window',
+  );
   assert.equal(cooling.headers['x-feed-cache'], 'STALE');
   assert.equal(cooling.headers['x-feed-age-ms'], '18000');
   now += 16_000;
   await request('/api/military');
-  assert.equal(calls, 3, 'upstream is retried once Retry-After elapses');
+  assert.equal(
+    lolCalls + fiCalls,
+    5,
+    'both upstreams are retried once Retry-After elapses',
+  );
+});
+
+test('military aircraft route falls over to the adsb.fi mirror when adsb.lol rate-limits', async (t) => {
+  let now = Date.now();
+  let lolCalls = 0;
+  let fiCalls = 0;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (String(url).includes('adsb.fi')) {
+      fiCalls += 1;
+      return Response.json({ ac: [{ hex: 'f1f1f1' }] });
+    }
+    lolCalls += 1;
+    return new Response(JSON.stringify({ error: 'rate limited' }), {
+      status: 429,
+      headers: { 'Retry-After': '20' },
+    });
+  });
+  const request = install(providers.adsbLolProxy());
+  const first = await request('/api/military');
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.headers['x-feed-source'], 'adsb.fi');
+  assert.deepEqual(JSON.parse(first.body), { ac: [{ hex: 'f1f1f1' }] });
+  assert.equal(lolCalls, 1);
+  assert.equal(fiCalls, 1);
+  now += 13_000;
+  const second = await request('/api/military');
+  assert.equal(second.statusCode, 200);
+  assert.equal(second.headers['x-feed-source'], 'adsb.fi');
+  assert.equal(
+    lolCalls,
+    1,
+    'adsb.lol is not re-hammered inside its failover window',
+  );
+  assert.equal(fiCalls, 2, 'the mirror leads while adsb.lol cools down');
 });
 
 test('military aircraft route relays an upstream 429 when nothing is cached', async (t) => {
@@ -482,11 +543,16 @@ test('military aircraft route relays an upstream 429 when nothing is cached', as
   const limited = await request('/api/military');
   assert.equal(limited.statusCode, 429);
   assert.ok(limited.headers['retry-after']);
+  assert.equal(
+    calls,
+    2,
+    'both upstreams were tried before the 429 was relayed',
+  );
   const again = await request('/api/military');
   assert.equal(again.statusCode, 429);
   assert.equal(
     calls,
-    1,
+    2,
     'the cooldown still protects upstream with nothing cached',
   );
   assert.ok(
@@ -497,12 +563,21 @@ test('military aircraft route relays an upstream 429 when nothing is cached', as
 
 test('military fallback cancels a stalled 5xx body and starts cooldown at receipt', async (t) => {
   let now = 1_800_000_000_000;
-  let calls = 0;
+  let lolCalls = 0;
+  let fiCalls = 0;
   let cancelled = false;
   t.mock.method(Date, 'now', () => now);
   t.mock.method(console, 'warn', () => {});
-  t.mock.method(globalThis, 'fetch', async () => {
-    if (++calls === 1) return Response.json({ ac: [] });
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    // adsb.lol stalls on a 503 body; the mirror is unreachable. The
+    // cooldown still comes from adsb.lol's response, at receipt.
+    if (String(url).includes('adsb.fi')) {
+      fiCalls += 1;
+      throw Error('offline');
+    }
+    lolCalls += 1;
+    if (lolCalls === 1) return Response.json({ ac: [] });
+    if (lolCalls > 2) return Response.json({ ac: [] });
     now += 10000;
     return new Response(
       new ReadableStream({
@@ -529,10 +604,11 @@ test('military fallback cancels a stalled 5xx body and starts cooldown at receip
   assert.equal(fallback.headers['x-ads-b-retry-after-seconds'], '20');
   now += 19000;
   await request('/api/military');
-  assert.equal(calls, 2);
+  assert.equal(lolCalls, 2);
+  assert.equal(fiCalls, 1);
   now += 2000;
   await request('/api/military');
-  assert.equal(calls, 3);
+  assert.equal(lolCalls, 3);
 });
 
 test('military cooldown bounds untrusted Retry-After and defaults server errors', async (t) => {
@@ -707,7 +783,10 @@ test('global aircraft snapshots coalesce cold and expired callers and clear reje
       assert.equal(calls - before, 1, `${kind} ${phase}: one refresh starts`);
       release();
       const responses = await Promise.all(pending);
-      assert.equal(calls - before, fail && kind === 'opensky' ? 2 : 1);
+      // A failed refresh costs 2 fetches for both kinds: OpenSky's second
+      // is its regional fallback, the military proxy's is its adsb.fi
+      // mirror — each is one coalesced attempt, not five callers' worth.
+      assert.equal(calls - before, fail ? 2 : 1);
       assert.ok(responses.every((res) => res.statusCode === 200));
       assert.ok(responses.every((res) => res.body === responses[0].body));
     }
