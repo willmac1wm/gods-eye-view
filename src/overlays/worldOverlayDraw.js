@@ -266,6 +266,49 @@ export function altitudeFade(
   return 1 - (altitudeM - start) / (end - start);
 }
 
+/**
+ * Ambient place-label altitude response. A label's backing plate is its
+ * heavy part: once the camera climbs past LABEL_BACKGROUND_FADE_START_M the
+ * plate fades, and by LABEL_BACKGROUND_FADE_END_M it is gone, leaving the
+ * name itself (with a dark halo) sitting on the imagery instead of a field
+ * of black boxes. The name then thins out across LABEL_ALTITUDE_FADE_* so a
+ * continental view is not carpeted in text either. Close in, both factors
+ * are 1 and labels paint exactly as before.
+ */
+export const LABEL_BACKGROUND_FADE_START_M = 25_000;
+export const LABEL_BACKGROUND_FADE_END_M = 100_000;
+export const LABEL_ALTITUDE_FADE_START_M = 400_000;
+export const LABEL_ALTITUDE_FADE_END_M = 1_600_000;
+
+/**
+ * Backing-plate alpha for an ambient label at a camera altitude. Same ramp
+ * as `altitudeFade` with the label bounds, but inlined: the projection hot
+ * path calls this per label per frame and an options-object literal per
+ * call would break the frame allocation budgets.
+ */
+export function labelBackgroundAlpha(altitudeM) {
+  if (!Number.isFinite(altitudeM)) return 1;
+  if (altitudeM <= LABEL_BACKGROUND_FADE_START_M) return 1;
+  if (altitudeM >= LABEL_BACKGROUND_FADE_END_M) return 0;
+  return (
+    1 -
+    (altitudeM - LABEL_BACKGROUND_FADE_START_M) /
+      (LABEL_BACKGROUND_FADE_END_M - LABEL_BACKGROUND_FADE_START_M)
+  );
+}
+
+/** Whole-label alpha for an ambient label at a camera altitude. */
+export function labelAltitudeAlpha(altitudeM) {
+  if (!Number.isFinite(altitudeM)) return 1;
+  if (altitudeM <= LABEL_ALTITUDE_FADE_START_M) return 1;
+  if (altitudeM >= LABEL_ALTITUDE_FADE_END_M) return 0;
+  return (
+    1 -
+    (altitudeM - LABEL_ALTITUDE_FADE_START_M) /
+      (LABEL_ALTITUDE_FADE_END_M - LABEL_ALTITUDE_FADE_START_M)
+  );
+}
+
 /** Multiply the five independent opacity channels in the binding order. */
 export function combinedOverlayAlpha({
   sourceAlpha = 1,
@@ -629,11 +672,30 @@ function drawCardChrome(
   placement,
   selected = false,
   drawLeaderLine = true,
+  backgroundAlphaScale = 1,
 ) {
   const { x, y, w, h } = placement.rect;
   const accent = entry.accent || WORLD_OVERLAY_STYLE.accent;
   if (drawLeaderLine)
     drawLeader(ctx, placement, accent, 1, 1, entry.leaderStyle);
+  // Only the plate (fill, border, accent strip) takes the scale; the leader
+  // above and the text the caller paints next keep the caller's alpha. A
+  // scale of 1 skips the save/restore entirely so default chrome is
+  // byte-for-byte the old paint.
+  const scale = Math.max(
+    0,
+    Math.min(
+      1,
+      Number.isFinite(Number(backgroundAlphaScale))
+        ? Number(backgroundAlphaScale)
+        : 1,
+    ),
+  );
+  const faded = scale < 1;
+  if (faded) {
+    ctx.save();
+    ctx.globalAlpha *= scale;
+  }
   ctx.beginPath();
   roundedRectPath(ctx, x, y, w, h);
   ctx.fillStyle = selected
@@ -647,6 +709,7 @@ function drawCardChrome(
   ctx.stroke();
   ctx.fillStyle = accent;
   ctx.fillRect(x, y + 3, selected ? 3 : 2, Math.max(1, h - 6));
+  if (faded) ctx.restore();
 }
 
 function drawCardText(ctx, entry, placement, selected = false, topOffset = 0) {
@@ -854,18 +917,31 @@ export function paintTacticalCard(ctx, entry, placement, alpha = 1) {
 }
 
 /** Paint a compact ambient label. */
-export function paintLabel(ctx, entry, placement, alpha = 1) {
+export function paintLabel(
+  ctx,
+  entry,
+  placement,
+  alpha = 1,
+  backgroundAlpha = 1,
+) {
   ctx.save();
   ctx.globalAlpha = alpha;
-  drawCardChrome(ctx, entry, placement, false);
+  drawCardChrome(ctx, entry, placement, false, true, backgroundAlpha);
   ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
   ctx.font = WORLD_OVERLAY_STYLE.fontLabel;
   ctx.textBaseline = 'top';
-  ctx.fillText(
-    String(entry.title || ''),
-    placement.rect.x + 6,
-    placement.rect.y + 4,
-  );
+  const text = String(entry.title || '');
+  const textX = placement.rect.x + 6;
+  const textY = placement.rect.y + 4;
+  if (backgroundAlpha < 1 && typeof ctx.strokeText === 'function') {
+    // The plate has faded with altitude; a dark halo keeps the name
+    // legible directly against the imagery.
+    ctx.strokeStyle = WORLD_OVERLAY_STYLE.background;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(text, textX, textY);
+  }
+  ctx.fillText(text, textX, textY);
   ctx.restore();
   return placement.rect;
 }
@@ -1211,6 +1287,7 @@ export function paintOverlayEntry(
   alpha = 1,
   leaderProgress = 1,
   contentAlpha = 1,
+  backgroundAlpha = 1,
 ) {
   if (entry.cardStyle === 'tactical')
     return paintTacticalCard(ctx, entry, placement, alpha);
@@ -1240,5 +1317,5 @@ export function paintOverlayEntry(
   }
   if (entry.variant === 'track')
     return paintTrack(ctx, entry, placement, alpha);
-  return paintLabel(ctx, entry, placement, alpha);
+  return paintLabel(ctx, entry, placement, alpha, backgroundAlpha);
 }

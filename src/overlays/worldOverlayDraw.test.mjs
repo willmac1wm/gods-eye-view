@@ -10,6 +10,8 @@ import {
   destroyWorldOverlayDraw,
   getWorldOverlayTextMeasureCacheSize,
   installWorldOverlayFontInvalidation,
+  labelAltitudeAlpha,
+  labelBackgroundAlpha,
   measureOverlayEntry,
   measureWorldOverlayText,
   paintCard,
@@ -231,6 +233,27 @@ test('distance and altitude fades preserve exact boundary/ramp math', () => {
   assert.equal(altitudeFade(6000, { fadeStart: 7500, fadeEnd: 9500 }), 1);
   assert.equal(altitudeFade(8500, { fadeStart: 7500, fadeEnd: 9500 }), 0.5);
   assert.equal(altitudeFade(9500, { fadeStart: 7500, fadeEnd: 9500 }), 0);
+});
+
+test('ambient label plates fade out between 25 km and 100 km', () => {
+  // Close in the plate is untouched; by county-overview altitude it is
+  // half gone; past 100 km only the name (and its halo) remains.
+  assert.equal(labelBackgroundAlpha(1_000), 1);
+  assert.equal(labelBackgroundAlpha(25_000), 1);
+  assert.equal(labelBackgroundAlpha(62_500), 0.5);
+  assert.equal(labelBackgroundAlpha(100_000), 0);
+  assert.equal(labelBackgroundAlpha(500_000), 0);
+  assert.equal(labelBackgroundAlpha(Number.NaN), 1);
+});
+
+test('ambient label names thin out between 400 km and 1600 km', () => {
+  // The county-standard view (~142 km) keeps every name; the fade only
+  // bites at regional/continental range.
+  assert.equal(labelAltitudeAlpha(141_660), 1);
+  assert.equal(labelAltitudeAlpha(400_000), 1);
+  assert.equal(labelAltitudeAlpha(1_000_000), 0.5);
+  assert.equal(labelAltitudeAlpha(1_600_000), 0);
+  assert.equal(labelAltitudeAlpha(Number.NaN), 1);
 });
 
 test('distance scale matches the legacy infrastructure NearFarScalar curve', () => {
@@ -891,4 +914,68 @@ test('the sky plate scale is a whisper, not a second plate', () => {
     lightest * SKY_PLATE_SCALE < 0.12,
     'the feathered plate must read as bare text',
   );
+});
+
+test('a faded label plate leaves the name at full alpha with a halo', () => {
+  const entry = {
+    title: 'CAPE MAY COURT HOUSE',
+    variant: 'label',
+    accent: '#6be8ff',
+  };
+  const layoutOf = (ctx) => {
+    const layout = measureOverlayEntry(ctx, entry, {});
+    entry._overlayLayout = layout;
+    return placementVariants({
+      anchorX: 100,
+      anchorY: 100,
+      width: layout.w,
+      height: layout.h,
+      viewportWidth: 400,
+      viewportHeight: 300,
+    })[0];
+  };
+
+  // The shared mock's save/restore do not emulate the canvas alpha stack;
+  // add it so the probe reads the alphas a real canvas would composite.
+  const emulateAlphaStack = (ctx) => {
+    const stack = [];
+    const innerSave = ctx.save;
+    const innerRestore = ctx.restore;
+    ctx.save = function save() {
+      stack.push(this.globalAlpha);
+      return innerSave.call(this);
+    };
+    ctx.restore = function restore() {
+      if (stack.length) this.globalAlpha = stack.pop();
+      return innerRestore.call(this);
+    };
+    return ctx;
+  };
+
+  // Default (close-in) paint: plate and text share the caller's alpha and
+  // no halo is drawn — the shipped look is unchanged.
+  const full = alphaProbe();
+  emulateAlphaStack(full.ctx);
+  full.ctx.strokeText = (...args) =>
+    full.ctx.calls.push(['strokeText', ...args]);
+  paintLabel(full.ctx, entry, layoutOf(full.ctx), 0.5);
+  assert.deepEqual(full.alphas.fill, [0.5]);
+  assert.deepEqual(full.alphas.text, [0.5]);
+  assert.equal(
+    full.ctx.calls.filter(([name]) => name === 'strokeText').length,
+    0,
+  );
+
+  // Zoomed out: the plate fill is scaled to nothing while the name keeps
+  // the caller's alpha, backed by a halo stroke so it stays legible.
+  const faded = alphaProbe();
+  emulateAlphaStack(faded.ctx);
+  faded.ctx.strokeText = (...args) =>
+    faded.ctx.calls.push(['strokeText', ...args]);
+  paintLabel(faded.ctx, entry, layoutOf(faded.ctx), 0.5, 0);
+  assert.deepEqual(faded.alphas.fill, [0]);
+  assert.deepEqual(faded.alphas.text, [0.5]);
+  const halo = faded.ctx.calls.filter(([name]) => name === 'strokeText');
+  assert.equal(halo.length, 1);
+  assert.equal(halo[0][1], 'CAPE MAY COURT HOUSE');
 });

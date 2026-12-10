@@ -18,6 +18,8 @@ import {
   destroyWorldOverlayDraw,
   distanceFade,
   distanceScale,
+  labelAltitudeAlpha,
+  labelBackgroundAlpha,
   measureOverlayEntry,
   paintOverlayEntry,
   placementVariants,
@@ -1705,6 +1707,7 @@ function getProjectionRecord(entry) {
       leaderProgress: 1,
       contentAlpha: 1,
       altitudeAlpha: 1,
+      labelBackgroundAlpha: 1,
       sourceAlpha: 1,
       protectedPlacement: null,
       distanceOptions: {},
@@ -1931,6 +1934,21 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
         ? 0
         : 1
       : altitudeFade(cameraAltitude, record.altitudeOptions);
+  // Ambient labels (the entries paintLabel paints: variant 'label', not
+  // selected, not a tactical card) shed their backing plate as the camera
+  // climbs and thin out entirely at continental range, so zooming out no
+  // longer carpets the map in black boxes. A source that configured its
+  // own altitude fade keeps exactly that behaviour; cards, tracks,
+  // thumbnails and selections keep their chrome at every altitude.
+  const ambientLabel =
+    entry.variant === 'label' &&
+    !entry.selected &&
+    entry.cardStyle !== 'tactical';
+  record.labelBackgroundAlpha = ambientLabel
+    ? labelBackgroundAlpha(cameraAltitude)
+    : 1;
+  if (ambientLabel && entry.altitudeFadeEnd === Number.POSITIVE_INFINITY)
+    record.altitudeAlpha *= labelAltitudeAlpha(cameraAltitude);
   record.leaderProgress = 1;
   record.contentAlpha = 1;
   if (
@@ -2460,6 +2478,7 @@ function paintEntryItem(item, keyhole, sonar) {
       finalAlpha,
       record.leaderProgress,
       record.contentAlpha,
+      record.labelBackgroundAlpha,
     );
   } else {
     const scaled = localizeScaledPlacement(
@@ -2477,6 +2496,7 @@ function paintEntryItem(item, keyhole, sonar) {
       finalAlpha,
       record.leaderProgress,
       record.contentAlpha,
+      record.labelBackgroundAlpha,
     );
     _ctx.restore();
   }
