@@ -11,6 +11,7 @@ import {
   SHARE_TRACKING_RESTORE_POLICIES,
   cloneLayerState,
   createDefaultLayerState,
+  createFirstRunLayerState,
   isExplicitLayerStateOrigin,
   layerOptionsForRestore,
   normalizeLayerState,
@@ -124,6 +125,13 @@ export class LayerStateCoordinator {
       if (stored) {
         selected = this._normalize(stored);
         this._source = 'local';
+      } else {
+        // First visit: no share payload and nothing stored. Open on the
+        // owner's standard view (2026-12-09) instead of an empty globe.
+        // The restore is passive — the source stays 'defaults' and nothing
+        // is written to storage — so the visitor's first explicit change
+        // is still the first thing that persists.
+        selected = this._normalize(createFirstRunLayerState());
       }
     } else {
       // A valid historical camera/style share with no v2 layer payload keeps

@@ -5,11 +5,20 @@
  * back to the Cape May startup view instead of being flown or written.
  */
 
-/** Settled startup camera over Cape May City. Pitch stays off exact nadir. */
+/**
+ * Settled startup camera: William's standard view (owner directive,
+ * 2026-12-09) — top-down over Cape May Court House at 141.66 km, the view
+ * Cape May Dispatch opens to. The full state this camera belongs to is the
+ * link recorded in the Dec 9 session notes; the rest of that state (tactical
+ * HUD visible, Dense detection at 75%, photoreal stack, panel layout) already
+ * matched the first-load baselines, so the camera and the first-run layer
+ * state (`createFirstRunLayerState`) are the pieces that moved. Pitch stays
+ * off exact nadir.
+ */
 export const CAPE_MAY_STARTUP_VIEW = Object.freeze({
-  lat: 38.935,
-  lon: -74.91,
-  alt: 45000,
+  lat: 39.0948,
+  lon: -74.7539,
+  alt: 141660,
   heading: 0,
   pitch: -89,
   roll: 0,

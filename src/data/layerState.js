@@ -1225,6 +1225,119 @@ export function createDefaultLayerState() {
   };
 }
 
+/*
+ * THE STANDARD VIEW — what a first-time visitor opens with (owner directive,
+ * 2026-12-09). William shared the exact view he runs Cape May Dispatch in
+ * and ruled that it is the view the site opens to: top-down over Cape May
+ * Court House (the camera half is CAPE_MAY_STARTUP_VIEW), tactical HUD,
+ * Dense detection, photoreal stack — and THIS layer state, transcribed from
+ * that link's own `l`/`lo` payload through this module's decoder, so what
+ * boots is byte-for-byte the state his link restores. The visual half of
+ * his link needed no transcription: GLOBAL_POST_DEFAULTS, the scope mask
+ * and the panel registry already landed on the same values (HUD visible,
+ * sharpen 49, Dense at 75%, feather 100%), and the layer state below is
+ * the one piece a fresh boot used to leave empty.
+ *
+ * This is a DEFAULT, not a preference: the coordinator restores it
+ * passively on a boot with no share payload and nothing stored, writes
+ * nothing to storage for it, and any stored state or share link still wins
+ * outright. Two entries need keys the operator may not have — local-firms
+ * (FIRMS) and ais-live-vessels (AISStream) — and both degrade honestly on
+ * their own layer rows keyless, the same accepted pattern as the
+ * environmental first-run mission.
+ */
+const STANDARD_VIEW_LAYER_STATE = Object.freeze({
+  enabledLayerIds: Object.freeze([
+    'air-quality',
+    'airport-weather',
+    'ais-live-vessels',
+    'community-reports',
+    'drone-airspace',
+    'earthquakes',
+    'faa-status',
+    'fallout-plume',
+    'fire-perimeters',
+    'flights',
+    'gdacs-hazards',
+    'local-firms',
+    'marine-buoys',
+    'marine-warnings',
+    'military',
+    'nws-alerts',
+    'ports',
+    'power-outages',
+    'predicted-flooding',
+    'sar-flood',
+    'scanner-calls',
+    'sea-marks',
+    'tide-gauges',
+    'traffic-incidents',
+    'vdl2',
+    'water-gauges',
+    'weather-cyclones',
+    'weather-lightning',
+    'weather-radar',
+    'wind',
+  ]),
+  options: Object.freeze({
+    cctv: Object.freeze({
+      coverageMode: 'on',
+      showProjection: true,
+      autoHop: false,
+    }),
+    flights: Object.freeze({
+      models3d: true,
+      models3dMode: 'proximity',
+      selectedFlightsTrackingId: null,
+      selectedMilitaryTrackingId: null,
+    }),
+    'local-firms': Object.freeze({ minFrp: 0, confidence: 'all' }),
+    radio: Object.freeze({ filter: 'all', volume: 0.8 }),
+    'recent-imagery': Object.freeze({
+      west: null,
+      south: null,
+      east: null,
+      north: null,
+      a: null,
+      b: null,
+      mode: 0,
+      split: 50,
+      viirs: false,
+    }),
+    satellites: Object.freeze({
+      catalog: 'core',
+      selectedSatTrackingId: null,
+      classes: 'sitpd',
+    }),
+    'street-level': Object.freeze({
+      mapillary: true,
+      providerSwitches: '',
+      pano: 'all',
+      sinceDays: 0,
+    }),
+    traffic: Object.freeze({ roadMode: null, lines: false, dots: true }),
+    'weather-lightning': Object.freeze({ opacity: 'strong' }),
+    'weather-radar': Object.freeze({ opacity: 'strong' }),
+    'weather-satellite': Object.freeze({
+      infrared: 100,
+      opacity: 'strong',
+      product: 'clouds-regional',
+    }),
+    'wildlife-sightings': Object.freeze({ confirmed: false, taxa: 'all' }),
+    wind: Object.freeze({
+      model: 'gfs',
+      overlay: 'none',
+      units: 'km/h',
+      paused: false,
+    }),
+  }),
+});
+
+/** The layer state a first-time visitor (no share, nothing stored) opens with. */
+export function createFirstRunLayerState() {
+  return normalizeLayerState(STANDARD_VIEW_LAYER_STATE);
+}
+
 /** Sanitize and canonicalize an externally supplied layer-state object. */
 export function normalizeLayerState(candidate) {
   const input = candidate && typeof candidate === 'object' ? candidate : {};

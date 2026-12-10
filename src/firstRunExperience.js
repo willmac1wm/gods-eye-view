@@ -83,6 +83,40 @@ export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
 
 /** @type {Readonly<Record<string, object>>} */
 export const FIRST_RUN_MISSIONS = Object.freeze({
+  // Cape Core (owner directive, 2026-12-09): the county's core-ops picture
+  // and the FIRST tile in the menu — William picked the placement. The 18
+  // ids are the keyless-audited core set (docs/SIMPLIFY-LIVE-VIEW-KEYLESS-
+  // AUDIT.md): the Cape feeds through the in-app /api/cape/* store plus the
+  // keyless county staples. TomTom is paid and FIRMS needs a key, so
+  // neither is here. ais-live-vessels is the one conditional entry — it
+  // needs the free AISStream key and degrades to its own honest row
+  // without it (the environmental mission's accepted pattern), so the
+  // tile's subcopy never promises vessels outright.
+  'cape-core': Object.freeze({
+    kind: 'globe',
+    cityId: 'countyoverview',
+    layerIds: Object.freeze([
+      'cape-cad',
+      'cape-radio',
+      'cape-nws',
+      'cape-cameras',
+      'cape-webcams',
+      'cape-flood',
+      'cape-outages',
+      'cape-buoys',
+      'cape-wind',
+      'cape-tfrs',
+      'cape-airports',
+      'scanner-calls',
+      'flights',
+      'weather-radar',
+      'weather-lightning',
+      'earthquakes',
+      'fire-perimeters',
+      'ais-live-vessels',
+    ]),
+    busyKey: msg('Opening Cape Core…'),
+  }),
   // Cape May County residents' view: the shore town framed in 3D with the
   // storm and getting-around layers on. Every id here is keyless.
   'cape-may-local': Object.freeze({

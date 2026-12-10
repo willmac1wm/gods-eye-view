@@ -1,6 +1,7 @@
 import { renderApplicationHtml } from './testSupport/applicationHtml.mjs';
 import { readStylesheet } from './testSupport/readStylesheet.mjs';
 import { GEV_REALTIME_TOOLS } from '../server/providers/openai/tools.js';
+import { VOICE_OFF_LAYERS } from './voice/layerManifest.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -558,13 +559,16 @@ function missionSpy({
   };
 }
 
-test('the menu is Cape May local, then the four owner-ordered missions', () => {
+test('the menu is Cape Core first, then Cape May local, then the owner-ordered missions', () => {
+  // CAPE CORE went in first on 2026-12-09: William approved the core-ops
+  // tile and picked its placement — FIRST, ahead of Cape May Local.
   // INFRASTRUCTURE was removed after the owner playtested it: enabling all
   // three bundled layers at once put ~5,700 entities on a full-earth view and
   // tanked the frame rate. The layers stay reachable by hand and by voice; what
   // went is the one-click globe-scale dump. Restoring the tile needs the
   // globe-LOD declutter first.
   assert.deepEqual(Object.keys(FIRST_RUN_MISSIONS), [
+    'cape-core',
     'cape-may-local',
     'contacts',
     'space-missions',
@@ -591,6 +595,40 @@ test('Live Contacts and Space Missions go through the one setContextMode facade'
     assert.deepEqual(spy.calls.layerIds, []);
     assert.equal(spy.calls.globeFlights, 0);
   }
+});
+
+test('Cape Core enables the audited 18 keyless layers', async () => {
+  // The list is the keyless audit's (docs/SIMPLIFY-LIVE-VIEW-KEYLESS-AUDIT.md),
+  // pinned literally so an edit has to argue with the audit, not drift past it.
+  assert.deepEqual(FIRST_RUN_MISSIONS['cape-core'].layerIds, [
+    'cape-cad',
+    'cape-radio',
+    'cape-nws',
+    'cape-cameras',
+    'cape-webcams',
+    'cape-flood',
+    'cape-outages',
+    'cape-buoys',
+    'cape-wind',
+    'cape-tfrs',
+    'cape-airports',
+    'scanner-calls',
+    'flights',
+    'weather-radar',
+    'weather-lightning',
+    'earthquakes',
+    'fire-perimeters',
+    'ais-live-vessels',
+  ]);
+  const spy = missionSpy();
+  const outcome = await runFirstRunChoice('cape-core', spy.deps);
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(spy.calls.layerIds, [
+    ...FIRST_RUN_MISSIONS['cape-core'].layerIds,
+  ]);
+  // No paid provider and no key-required layer rides along.
+  assert.ok(!spy.calls.layerIds.includes('cape-tomtom'));
+  assert.ok(!spy.calls.layerIds.includes('local-firms'));
 });
 
 test('Environmental enables BOTH its feeds and pulls out to the globe', async () => {
@@ -786,8 +824,8 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
     html,
     /id="first-run-launcher" role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*hidden/,
   );
-  // Cape May local, then the four owner-ordered missions.
-  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 5);
+  // Cape Core first, then Cape May local and the owner-ordered missions.
+  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 6);
   assert.match(
     html,
     /data-first-run-status[^>]*role="status"[^>]*aria-live="polite"/,
@@ -827,6 +865,7 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
     (match) => match[1],
   );
   assert.deepEqual(order, [
+    'cape-core',
     'cape-may-local',
     'contacts',
     'space-missions',
@@ -1095,7 +1134,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   assert.ok(paragraph.includes('set_layer_visibility'));
 });
 
-test('every layer a mission drives is already in the shipped set_layer_visibility enum', () => {
+test('every layer a mission drives is voice-toggleable or a deliberate voice-off layer', () => {
   const tool = GEV_REALTIME_TOOLS.find(
     (tool) => tool.name === 'set_layer_visibility',
   );
@@ -1105,9 +1144,14 @@ test('every layer a mission drives is already in the shipped set_layer_visibilit
   );
   assert.ok(missionLayerIds.length > 0);
   for (const layerId of missionLayerIds) {
+    // A mission drives layers through setLayerEnabled, not the voice tool,
+    // so a layer may legitimately be absent from the enum — but only when
+    // the voice manifest names it a deliberate exclusion (VOICE_OFF_LAYERS:
+    // the Cape feeds are regional status, "not a voice tool"). An id in
+    // neither place is a layer nothing has accounted for.
     assert.ok(
-      allowedLayers.includes(layerId),
-      `${layerId} must already be an allowed enum value`,
+      allowedLayers.includes(layerId) || layerId in VOICE_OFF_LAYERS,
+      `${layerId} must already be an allowed enum value or a voice-off layer`,
     );
   }
 });
