@@ -704,6 +704,51 @@ test('inlined host alpha binding matches combinedOverlayAlpha across channel ran
   }
 });
 
+test('ambient labels shed their plate, then thin out, as the camera climbs', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  const paintedAlphas = [];
+  Object.defineProperty(env.ctx, 'globalAlpha', {
+    configurable: true,
+    get() { return paintedAlphas.at(-1) ?? 1; },
+    set(value) { paintedAlphas.push(value); },
+  });
+  initWorldOverlay(env.viewer);
+  const entry = {
+    id: 'town',
+    position: position(),
+    variant: 'label',
+    title: 'WILDWOOD',
+    protected: true,
+    horizonCull: false,
+    edgeFade: 'none',
+    collisionGroup: 'town-label',
+  };
+  try {
+    setOverlayEntries('label-altitude', [entry], {
+      cohortLimit: 1,
+      collisionCapacity: 0,
+    });
+    const paintAt = (height) => {
+      env.viewer.camera.positionCartographic.height = height;
+      env.ctx.calls.length = 0;
+      paintedAlphas.length = 0;
+      env.postRender.raise();
+      return env.ctx.calls.filter(([name]) => name === 'fillText').length;
+    };
+    // Close in: the name paints and no zero-alpha plate pass occurs.
+    assert.equal(paintAt(1_000), 1);
+    assert.ok(!paintedAlphas.includes(0));
+    // Past 100 km: the name still paints, but the plate pass runs at zero
+    // alpha — the black box is gone.
+    assert.equal(paintAt(200_000), 1);
+    assert.ok(paintedAlphas.includes(0));
+    // Continental range: the label is culled entirely.
+    assert.equal(paintAt(2_000_000), 0);
+  } finally {
+    env.cleanup();
+  }
+});
+
 test('a host dormant since init holds no canvas backing store', () => {
   const env = installMockEnvironment({ width: 1600, height: 900, dpr: 2 });
   initWorldOverlay(env.viewer);
