@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import path from 'node:path';
 import { build, createServer, preview } from 'vite';
@@ -367,6 +367,10 @@ test('every API response carries the API policy and nosniff on real dev and prev
     path.join(root, 'index.html'),
     '<!doctype html><title>Fixture</title><p>x</p>',
   );
+  // A server source the path gate must keep off the wire, directly and
+  // through an /@fs/ absolute-path spelling (ported from PR #14).
+  await mkdir(path.join(root, 'server'), { recursive: true });
+  await writeFile(path.join(root, 'server', 'prod.mjs'), 'export {};\n');
   const install = (server) => {
     server.middlewares.use('/api/fixture', (req, res) => {
       const route = new URL(req.url, 'http://localhost').pathname;
@@ -457,6 +461,17 @@ test('every API response carries the API policy and nosniff on real dev and prev
           policy,
           `${mode} ${target}`,
         );
+      // Sensitive source trees are refused: the sidecar (code + data) and
+      // server sources, including the /@fs/ absolute-path spelling that
+      // would otherwise slip past the root-anchored prefix check.
+      for (const target of [
+        '/server/prod.mjs',
+        '/sidecar/data/news.db',
+        `/@fs${path.join(root, 'server', 'prod.mjs')}`,
+      ]) {
+        const res = await rawGet(port, target);
+        assert.equal(res.status, 404, `${mode} ${target}`);
+      }
     } finally {
       await server.close();
     }
