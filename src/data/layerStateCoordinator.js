@@ -127,7 +127,8 @@ export class LayerStateCoordinator {
         this._source = 'local';
       } else {
         // First visit: no share payload and nothing stored. Open on the
-        // owner's standard view (2026-12-09) instead of an empty globe.
+        // owner's watch view (2026-12-10; the 2026-12-09 standard view
+        // before it) instead of an empty globe.
         // The restore is passive — the source stays 'defaults' and nothing
         // is written to storage — so the visitor's first explicit change
         // is still the first thing that persists.

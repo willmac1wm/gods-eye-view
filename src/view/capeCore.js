@@ -2,7 +2,7 @@
  * Cape Core: the simplified Cape May Dispatch view.
  *
  * One clean picture of Cape May County built only from the core feeds that
- * are actually watched, on the owner's standard camera (CAPE_MAY_STARTUP_
+ * are actually watched, on the owner's startup camera (CAPE_MAY_STARTUP_
  * VIEW). Everything in the list is a free feed (provider spending caps are
  * $0; a layer that needs paid quota does not belong here). Anomaly
  * detection — the AI situation layer, the emergency composite, credibility
@@ -75,7 +75,7 @@ export const CAPE_CORE_EXCLUDED = Object.freeze({
   'marine-warnings': 'not in the audited core set',
 });
 
-/** The Cape Core view: the standard camera, core layers, nothing else. */
+/** The Cape Core view: the startup camera, core layers, nothing else. */
 export function createCapeCoreView() {
   return createView({
     camera: {

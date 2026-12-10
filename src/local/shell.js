@@ -49,6 +49,7 @@ import {
 } from './eventFeed.js';
 import { dashboardHtml, loadDashboard } from './countyDashboard.js';
 import {
+  WINDOW_STORAGE_KEY,
   createPanelWindow,
   windowControlsHtml,
   windowGripHtml,
@@ -1477,6 +1478,26 @@ export function initLocalShell({ viewer: v, dataManager: dm }) {
     isPhone,
     onShrink: shrinkToHud,
   });
+  // First visit (owner directive, 2026-12-10): the watch view opens with
+  // this panel docked left on Alerts, as on the owner's configured screen.
+  // Only a plain first visit gets it — no stored window layout (a returning
+  // visitor's own arrangement always wins) and no share fragment in the
+  // address (a link carries its own view). Docking saves the layout, so
+  // from then on it is simply the visitor's own. Phones keep the sheet
+  // closed: docked columns are a desktop arrangement. No focus is taken —
+  // openLocalPanel's focus move is for a person who asked for the panel.
+  try {
+    const storedWindow =
+      window.localStorage?.getItem(WINDOW_STORAGE_KEY) ?? null;
+    if (!storedWindow && !window.location.hash && !isPhone()) {
+      windowCtl.setMode('dock-left');
+      panel.hidden = false;
+      windowCtl.apply();
+      show('alerts');
+    }
+  } catch {
+    /* storage unavailable (private mode): the panel stays as it was */
+  }
   hud = createEventHud({
     position: windowCtl.layout.hud,
     isPhone,
