@@ -28,6 +28,18 @@ let _openskyCacheMeta = null;
 let _openskyCacheSourceEpochMs = null;
 /** TTL for the OpenSky response cache (ms). */
 const OPENSKY_CACHE_MS = 9000;
+/**
+ * Minimum cache TTL when a snapshot was fetched on an anonymous-sized
+ * budget (ms). The adaptive tiers below are sized for the authenticated
+ * daily budget; the anonymous budget is far smaller (≈400 credits), so a
+ * deployment reporting that little remaining floors its TTL here and
+ * stretches the budget across the day. The floor keys off the reported
+ * remaining budget, not the auth mode alone: a healthy budget keeps the
+ * adaptive tiers.
+ */
+const OPENSKY_ANON_TTL_MS = 120_000;
+/** Remaining-credit ceiling at which a budget counts as anonymous-sized. */
+const OPENSKY_ANON_BUDGET_MAX = 400;
 /** Per-attempt limit for the global snapshot; it normally arrives in ~1.5 s. */
 const OPENSKY_ATTEMPT_TIMEOUT_MS = 10_000;
 const OPENSKY_STATES_URL =
@@ -665,6 +677,12 @@ export function openSkyProxy() {
                 upstream.headers.get('x-rate-limit-remaining'),
               );
               _openskyTtlMs = openskyAdaptiveTtlMs(remaining);
+              if (
+                usedMode === 'anon' &&
+                Number.isFinite(remaining) &&
+                remaining <= OPENSKY_ANON_BUDGET_MAX
+              )
+                _openskyTtlMs = Math.max(_openskyTtlMs, OPENSKY_ANON_TTL_MS);
               _openskyCooldownUntil = 0;
             }
 

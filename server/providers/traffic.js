@@ -56,6 +56,9 @@ import { admitSameSite } from './common/same-site.js';
  * GET /api/tomtom/status → {hasKey, dailyCount, budget, date}. Keyless mode:
  * status reports hasKey:false and the tile endpoint 503s {error:'no_key'}
  * without touching upstream — the traffic layer then stays in simulation mode.
+ * A present-but-rejected key (401/403) trips a one-hour tile auth circuit:
+ * status gains authFailed/authStatus, tiles serve stale-or-503 {error:'auth'},
+ * and no budget or upstream calls are spent until the circuit closes.
  *
  * @returns {import('vite').Plugin}
  */
@@ -263,6 +266,28 @@ export function tomtomProxy() {
     return buf;
   }
 
+  // Tile-path auth circuit: a rejected key (401/403) will not heal between
+  // tile requests, so after the first rejection the proxy stops spending
+  // budget counter and upstream calls on it for an hour — stale tiles are
+  // served when available and /status reports authFailed — instead of
+  // burning the daily budget against a dead key all day (Dec 10: the
+  // configured key had been revoked and every tile attempt counted).
+  const TILE_AUTH_COOLDOWN_MS = 3_600_000;
+  let tileAuthCircuitUntil = 0;
+  let tileAuthStatus = 0;
+
+  function tileAuthCircuitOpen() {
+    return Date.now() < tileAuthCircuitUntil;
+  }
+
+  function tripTileAuthCircuit(status) {
+    tileAuthStatus = status;
+    tileAuthCircuitUntil = Date.now() + TILE_AUTH_COOLDOWN_MS;
+    console.warn(
+      `[tomtom-proxy] TomTom rejected the API key (HTTP ${status}) — flow tiles paused for ${Math.round(TILE_AUTH_COOLDOWN_MS / 60000)} min; check TOMTOM_API_KEY`,
+    );
+  }
+
   // --- Incident Details v5 (cape-tomtom layer) ---
   const INCIDENTS_TTL_MS = 900_000; // 15 minutes, like the old site
   const INCIDENTS_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -370,6 +395,8 @@ export function tomtomProxy() {
           const b = currentBudget();
           sendJson(200, {
             hasKey,
+            authFailed: tileAuthCircuitOpen(),
+            ...(tileAuthCircuitOpen() ? { authStatus: tileAuthStatus } : {}),
             dailyCount: b.count,
             budget: dailyBudgetLimit(),
             date: b.date,
@@ -484,6 +511,17 @@ export function tomtomProxy() {
           return;
         }
 
+        // Auth circuit open (key rejected earlier): no upstream attempt and
+        // no budget spent until it closes — stale beats empty, as ever.
+        if (tileAuthCircuitOpen()) {
+          if (entry) {
+            sendTile(entry, 'STALE-AUTH');
+          } else {
+            sendJson(503, { error: 'auth' });
+          }
+          return;
+        }
+
         // Budget governor: over the soft cap, last-good data beats a dead layer.
         if (isTomTomOverBudget(currentBudget(), dailyBudgetLimit())) {
           if (entry) {
@@ -506,6 +544,10 @@ export function tomtomProxy() {
                 return fresh;
               })
               .catch((err) => {
+                const authMatch = /^HTTP (401|403)$/.exec(
+                  String(err?.message || ''),
+                );
+                if (authMatch) tripTileAuthCircuit(Number(authMatch[1]));
                 console.warn(
                   `[tomtom-proxy] ${key} fetch failed (${err?.message || err}) — serving stale if any`,
                 );

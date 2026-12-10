@@ -209,6 +209,24 @@ export function smaInEffect(text, today = new Date()) {
   return le(s, e) ? le(s, cur) && le(cur, e) : le(s, cur) || le(cur, e);
 }
 
+/**
+ * "November 1 to April 30" from the NMFS service's numeric season fields
+ * (st_mo/st_day/end_mo/end_day), in the exact shape smaInEffect parses, so
+ * the display period and the in-effect test share one representation.
+ */
+export function smaPeriodText(p) {
+  const monthName = (m) => {
+    const name = MONTHS[Number(m) - 1];
+    return name ? name[0].toUpperCase() + name.slice(1) : null;
+  };
+  const a = monthName(p?.st_mo);
+  const b = monthName(p?.end_mo);
+  const d1 = Number(p?.st_day);
+  const d2 = Number(p?.end_day);
+  if (!a || !b || !Number.isFinite(d1) || !Number.isFinite(d2)) return null;
+  return `${a} ${d1} to ${b} ${d2}`;
+}
+
 export const whaleZones = createSource({
   name: 'whale-zones',
   source: {
@@ -219,9 +237,14 @@ export const whaleZones = createSource({
   ttlMs: 24 * 3600e3,
   staleAfterMs: 7 * 24 * 3600e3,
   async load() {
+    // NOAA retired the coast.noaa.gov hosted service (it 404s, and its
+    // mirrors now demand a token). The same NMFS dataset (InPort 70994) is
+    // published publicly on NOAA Fisheries' ArcGIS Online org as
+    // Seasonal_Management_Areas, layer 3, with numeric season fields
+    // (zone_name, st_mo/st_day/end_mo/end_day) instead of text fields.
     const q = new URLSearchParams({
-      where: '1=1',
-      outFields: 'location,restrictedperiod,restriction,cfrsection',
+      where: "zone_type='sma'",
+      outFields: 'zone_name,zone_comme,st_mo,st_day,end_mo,end_day',
       geometry: '-76.0,38.0,-73.0,40.3',
       geometryType: 'esriGeometryEnvelope',
       inSR: '4326',
@@ -230,7 +253,7 @@ export const whaleZones = createSource({
       f: 'geojson',
     });
     const gj = await fetchJson(
-      `https://coast.noaa.gov/arcgis/rest/services/Hosted/NorthAtlanticRightWhaleSeasonalManagementAreas/FeatureServer/0/query?${q}`,
+      `https://services2.arcgis.com/C8EMgrsFcRFL6LrL/arcgis/rest/services/Seasonal_Management_Areas/FeatureServer/3/query?${q}`,
     );
     const features = [];
     for (const [i, f] of (gj.features || []).entries()) {
@@ -243,15 +266,16 @@ export const whaleZones = createSource({
             ? g.coordinates.map((c) => c[0])
             : [];
       if (!rings.length) continue;
-      const active = smaInEffect(p.restrictedperiod);
+      const period = smaPeriodText(p);
+      const active = smaInEffect(period);
       features.push({
-        id: `sma:${p.location || i}`,
+        id: `sma:${p.zone_name || i}`,
         kind: 'whale-zone',
         geometry: { type: 'Polygon', rings },
-        title: `Right whale SMA · ${p.location || 'Mid-Atlantic'}`,
-        period: p.restrictedperiod || null,
-        restriction: p.restriction || null,
-        regulation: p.cfrsection || '50 CFR 224.105',
+        title: `Right whale SMA · ${p.zone_name || 'Mid-Atlantic'}`,
+        period,
+        restriction: p.zone_comme || 'Mandatory vessel speed restriction',
+        regulation: '50 CFR 224.105',
         inEffect: active,
         status: 'regulatory',
         observedAt: null,
