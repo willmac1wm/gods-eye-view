@@ -310,13 +310,29 @@ test('the key handler refuses to act for a card that is not really on screen', (
     new URL('./firstRunExperience.js', import.meta.url),
     'utf8',
   );
-  assert.match(module, /isActive: \(\) => !closing && isTopmost\(\)/);
+  assert.match(
+    module,
+    /isActive: \(\) => !closing && \(isTopmost\(\) \|\| isRevealing\(\)\)/,
+  );
   // Real visibility, not just the class: the class survives while CSS hides the
   // card, which is precisely how a Scene left an invisible ESC handler armed.
   assert.match(module, /const isTopmost = \(\) =>\s*root\.isConnected/);
   assert.match(
     module,
     /&&\s*root\.getClientRects\(\)\.length > 0 &&\s*!coveredByOverlay\(\);/,
+  );
+  // The reveal window is active under the SAME guards: shown but not yet
+  // visible, laid out, no exclusive surface, not covered. A key there is a
+  // dismissal (the card already says "ESC to dismiss"); before this, the
+  // window swallowed the key and the card — and the shell's first-visit
+  // dock waiting on its removal — never moved.
+  assert.match(
+    module,
+    /const isRevealing = \(\) =>\s*view\.shown &&\s*!view\.visible &&/,
+  );
+  assert.match(
+    module,
+    /!exclusiveSurfaceActive\(documentRef\) &&\s*!coveredByOverlay\(\);/,
   );
   const keyboard = fs.readFileSync(
     new URL('./ui/surfaceKeyboard.js', import.meta.url),

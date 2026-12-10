@@ -484,6 +484,31 @@ export function initFirstRunExperience({
     root.getClientRects().length > 0 &&
     !coveredByOverlay();
 
+  /**
+   * Is the card in its reveal window — shown (laid out, unhidden) but the
+   * rAF that publishes `visible` has not run yet? The window is one frame
+   * on an idle machine and far longer on a congested boot, and it is
+   * exactly when a fresh visitor presses ESC: the card is already in the
+   * accessibility tree and painting in, and its own footer says "ESC to
+   * dismiss". Until 2026-12-10 the keyboard required `visible`, so a key
+   * in this window was claimed by nobody — the shell's dock waits for
+   * this card to leave, and a swallowed ESC meant it never left, so the
+   * first-visit dock never fired (live, three checks running). The
+   * dismissal intent must not be swallowable: from first layout the card
+   * owns the key, under the same guards as when visible — connected,
+   * laid out, no exclusive surface up, not covered by an overlay. The
+   * buried-card cases those guards exist for cannot occur mid-reveal:
+   * the overlays that bury a card are opened by a visitor interacting
+   * with a card that is already up.
+   */
+  const isRevealing = () =>
+    view.shown &&
+    !view.visible &&
+    root.isConnected &&
+    root.getClientRects().length > 0 &&
+    !exclusiveSurfaceActive(documentRef) &&
+    !coveredByOverlay();
+
   const dismiss = ({ restoreFocus = true } = {}) => {
     if (closing) return;
     closing = true;
@@ -592,7 +617,9 @@ export function initFirstRunExperience({
     documentRef,
     // A measurable card may still be hidden by another surface. Check on the
     // key itself, before the observer has had a chance to process that change.
-    isActive: () => !closing && isTopmost(),
+    // The reveal window counts as active too (isRevealing): a key pressed
+    // while the card is fading in is a dismissal, not a stray keystroke.
+    isActive: () => !closing && (isTopmost() || isRevealing()),
     onEscape: () => dismiss(),
     fallbackFocus: () => documentRef.body,
   });

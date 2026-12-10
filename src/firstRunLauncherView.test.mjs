@@ -31,7 +31,10 @@ function memoryStorage(key, { refuse = false } = {}) {
 }
 
 /** The welcome view and an initialized launcher, revealed and painted. */
-async function launch(t, { styleManager = {}, refuse = false } = {}) {
+async function launch(
+  t,
+  { styleManager = {}, refuse = false, holdRevealFrame = false } = {},
+) {
   document.body.replaceChildren();
   // Where focus was before the launcher opened.
   const opener = document.body.appendChild(document.createElement('button'));
@@ -66,9 +69,24 @@ async function launch(t, { styleManager = {}, refuse = false } = {}) {
   const box = { scrollHeight: 400, clientHeight: 200 };
   Object.defineProperty(list, 'scrollHeight', { get: () => box.scrollHeight });
   Object.defineProperty(list, 'clientHeight', { get: () => box.clientHeight });
-  for (const frame of frames.splice(0)) frame();
+  // The reveal publishes `visible` from a rAF callback. Holding that frame
+  // leaves the card exactly as a fast visitor meets it: laid out and
+  // unhidden (shown), but not yet visible — the reveal window.
+  const releaseFrames = () => {
+    for (const frame of frames.splice(0)) frame();
+  };
+  if (!holdRevealFrame) releaseFrames();
   await nextTick();
-  return { launcher, root, list, box, opener, storage, sessionStorageRef };
+  return {
+    launcher,
+    root,
+    list,
+    box,
+    opener,
+    storage,
+    sessionStorageRef,
+    releaseFrames,
+  };
 }
 
 test('the card is hidden until initialized, then revealed with its copy', async (t) => {
@@ -175,6 +193,47 @@ test('the scroll fade clears when the tiles fit after a resize', async (t) => {
   window.dispatchEvent(new Event('resize'));
   await nextTick();
   assert.equal(list.dataset.scrollable, 'false');
+});
+
+test('ESC during the reveal — shown but not yet visible — still dismisses the card', async (t) => {
+  // The live failure this pins (2026-12-10, fourth report): a fresh
+  // visitor presses ESC the moment the card appears. "Appears" is the
+  // shown publish — the element is unhidden and in the accessibility
+  // tree — but `visible` lands one rAF later, and a congested boot
+  // stretches that frame. The keyboard's topmost test required
+  // `visible`, so in that window the key was claimed by NOBODY: the
+  // card's handler was inert, and the local shell (whose dock now waits
+  // for the card to leave) yields to a present, unhidden card. The key
+  // evaporated, the card stayed up, and the first-visit dock — which
+  // hangs on the card leaving the document — never fired. The dismissal
+  // intent must not be swallowable: from first layout the card owns ESC,
+  // under the same cover and exclusive-surface guards as when visible.
+  const { root, sessionStorageRef } = await launch(t, {
+    holdRevealFrame: true,
+  });
+  assert.equal(root.hidden, false, 'the card is shown (unhidden, laid out)');
+  assert.equal(
+    root.classList.contains('visible'),
+    false,
+    'but not yet visible — the reveal frame is still pending',
+  );
+  document.activeElement.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  );
+  await nextTick();
+  assert.equal(
+    sessionStorageRef.read(),
+    'dismissed',
+    'the reveal-window ESC dismissed the card for the session',
+  );
+  assert.equal(root.getAttribute('aria-hidden'), 'true', 'the card is closing');
+  root.dispatchEvent(new Event('transitionend'));
+  await nextTick();
+  assert.equal(
+    document.getElementById('first-run-launcher'),
+    null,
+    'the card left the document, so a waiter on its removal can fire',
+  );
 });
 
 test('ESC closes the card, returns focus, and removes it without a transition', async (t) => {
