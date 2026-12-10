@@ -1436,10 +1436,16 @@ async function refreshChip() {
 
 /**
  * Mount the local shell.
- * @param {{viewer: Cesium.Viewer, dataManager: object}} options
+ * @param {{viewer: Cesium.Viewer, dataManager: object,
+ *   hasShareState?: boolean}} options hasShareState: a share arrived with
+ *   the page (the caller's startup fact, not the live address bar).
  * @returns {() => void} destroy
  */
-export function initLocalShell({ viewer: v, dataManager: dm }) {
+export function initLocalShell({
+  viewer: v,
+  dataManager: dm,
+  hasShareState = false,
+}) {
   viewer = v;
   dataManager = dm;
   const destroyDetails = initDetailsPanel({ viewer });
@@ -1481,15 +1487,24 @@ export function initLocalShell({ viewer: v, dataManager: dm }) {
   // First visit (owner directive, 2026-12-10): the watch view opens with
   // this panel docked left on Alerts, as on the owner's configured screen.
   // Only a plain first visit gets it — no stored window layout (a returning
-  // visitor's own arrangement always wins) and no share fragment in the
-  // address (a link carries its own view). Docking saves the layout, so
+  // visitor's own arrangement always wins) and no share arrived with the
+  // page (a link carries its own view). Docking saves the layout, so
   // from then on it is simply the visitor's own. Phones keep the sheet
   // closed: docked columns are a desktop arrangement. No focus is taken —
   // openLocalPanel's focus move is for a person who asked for the panel.
+  //
+  // The share test is the style manager's startup fact (hasShareState:
+  // an incoming share was parsed when the page opened), never the live
+  // address bar. The share writer follows the live view and rewrites the
+  // hash with the app's own `#v=2&…` state during boot — its suppression
+  // only engages for an incoming share, and the startup flight plus the
+  // layer restore schedule a write long before this tools-phase check
+  // runs — so sampling location.hash here reads the app's own hash and
+  // the dock never fired on a genuine first visit.
   try {
     const storedWindow =
       window.localStorage?.getItem(WINDOW_STORAGE_KEY) ?? null;
-    if (!storedWindow && !window.location.hash && !isPhone()) {
+    if (!storedWindow && !hasShareState && !isPhone()) {
       windowCtl.setMode('dock-left');
       panel.hidden = false;
       windowCtl.apply();
