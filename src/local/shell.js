@@ -1550,12 +1550,25 @@ export function initLocalShell({
     syncLayerButtons();
   });
   const onKey = (e) => {
-    if (
-      e.key === 'Escape' &&
-      !panel.hidden &&
-      document.getElementById('gev-local-details')?.hidden !== false
-    )
-      closeLocalPanel();
+    if (e.key !== 'Escape' || panel.hidden) return;
+    if (document.getElementById('gev-local-details')?.hidden === false) return;
+    // The first-launch card owns Escape while it is shown. Its own key
+    // handler only claims the key once the card is fully visible (its
+    // topmost test), so an Escape pressed for the card while it is still
+    // revealing — the card itself says "ESC to dismiss" — falls through
+    // to this handler and closed the panel behind the card. On a first
+    // visit that panel is the watch-view dock, so one Escape undid the
+    // dock and the card stayed up: the exact production failure of
+    // 2026-12-10, reproduced in a real browser before this yield existed.
+    // The card's element is in the document only while the launcher is
+    // in play (WelcomeView drops it when the store says removed, and a
+    // returning visit removes it at init), and its `hidden` attribute is
+    // set until the store says shown — so a present, unhidden launcher
+    // is precisely the window to yield. Once the card is gone, Escape is
+    // the panel's again.
+    const launcher = document.getElementById('first-run-launcher');
+    if (launcher && !launcher.hidden) return;
+    closeLocalPanel();
   };
   document.addEventListener('keydown', onKey);
 

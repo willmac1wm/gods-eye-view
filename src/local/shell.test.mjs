@@ -817,6 +817,42 @@ test('a first visit that arrived on a share keeps the panel closed', async () =>
   assert.equal(localStorage.getItem(WINDOW_KEY), null);
 });
 
+test('a first visit: Escape aimed at the first-launch card does not close the dock', async () => {
+  // The production failure this pins (verified in a real browser,
+  // 2026-12-10): the gate docked the panel, the first-launch card came
+  // up over it, and the visitor's Escape — the card says "ESC to
+  // dismiss" — closed the dock behind the card, because the card's own
+  // key handler only claims Escape once the card is fully visible (its
+  // topmost test) and the reveal window fell through to this shell.
+  // Recreate that state: docked by the first-visit path, card present
+  // and shown (no `hidden` attribute — WelcomeView sets it until the
+  // store says shown) but not yet dismissed. Escape must leave the
+  // panel alone; once the card is gone, Escape is the panel's again.
+  destroy();
+  localStorage.removeItem(WINDOW_KEY);
+  destroy = initLocalShell({ viewer, dataManager: dm });
+  await flush();
+  assert.equal(panelEl().hidden, false, 'the first-visit dock opened');
+  const launcher = document.createElement('aside');
+  launcher.id = 'first-run-launcher';
+  document.body.appendChild(launcher);
+  escapeKey();
+  await flush();
+  assert.equal(
+    panelEl().hidden,
+    false,
+    'Escape yielded to the first-launch card',
+  );
+  launcher.remove();
+  escapeKey();
+  await flush();
+  assert.equal(
+    panelEl().hidden,
+    true,
+    'Escape closes the panel once the card is gone',
+  );
+});
+
 test('the HUD: Fly to switches the layer on and flies; × closes it; the Local button opens the panel', async () => {
   await openTab('alerts');
   winButton('hud').click();
