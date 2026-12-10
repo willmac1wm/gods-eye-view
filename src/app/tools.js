@@ -105,7 +105,16 @@ export function createApplicationTools({
   // panel lives on the right rail, so both belong to the application
   // lifetime. The tileset lets the layer drape while the globe is hidden.
   // Local awareness: details window, alert chip and the Local panel.
-  defer(initLocalShell({ viewer, dataManager }));
+  defer(
+    initLocalShell({
+      viewer,
+      dataManager,
+      // Whether a share arrived with the page, settled by the controls
+      // phase; the shell's first-visit dock must not sample the live
+      // address bar, which the share writer rewrites during boot.
+      hasShareState: styleManager.hasShareState,
+    }),
+  );
   // Radar flood drapes the same way: on the tileset while the globe is hidden.
   dataManager.layers.get('sar-flood')?.module?.attachTileset?.(tileset);
   const recentImagery = dataManager.layers.get('recent-imagery')?.module;

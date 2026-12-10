@@ -781,9 +781,19 @@ test('Shrink to HUD closes the panel into the HUD; Open Alerts expands it back a
 });
 
 test('a first visit opens the panel docked left on Alerts (the watch-view default)', async () => {
-  // Reboot with nothing stored: no window layout, no share fragment.
+  // Reboot with nothing stored: no window layout, no share arrived. The
+  // address bar already carries the app's own rewritten hash by the time
+  // the shell mounts in the real boot (the share writer follows the live
+  // view and rewrites it during startup), so the hash below stands in for
+  // that write: the dock must rest on the startup share fact, not on
+  // sampling the live address bar.
   destroy();
   localStorage.removeItem(WINDOW_KEY);
+  window.history.replaceState(
+    null,
+    '',
+    '#v=2&lat=39.18&lon=-74.86&alt=115000',
+  );
   destroy = initLocalShell({ viewer, dataManager: dm });
   await flush();
   assert.equal(panelEl().hidden, false);
@@ -793,6 +803,18 @@ test('a first visit opens the panel docked left on Alerts (the watch-view defaul
     'alerts',
   );
   assert.equal(storedWindow().mode, 'dock-left');
+  window.history.replaceState(null, '', 'http://localhost/');
+});
+
+test('a first visit that arrived on a share keeps the panel closed', async () => {
+  // A link carries its own view: no stored layout, but the page opened on
+  // a share, so the watch-view dock stays out and nothing is stored.
+  destroy();
+  localStorage.removeItem(WINDOW_KEY);
+  destroy = initLocalShell({ viewer, dataManager: dm, hasShareState: true });
+  await flush();
+  assert.equal(panelEl().hidden, true);
+  assert.equal(localStorage.getItem(WINDOW_KEY), null);
 });
 
 test('the HUD: Fly to switches the layer on and flies; × closes it; the Local button opens the panel', async () => {
