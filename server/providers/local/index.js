@@ -28,6 +28,7 @@ import {
   airportRadio,
 } from './marineAir.js';
 import { news } from './news.js';
+import { mesonet } from './mesonet.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installAuthRoutes } from './auth.js';
@@ -136,6 +137,7 @@ export const LOCAL_SOURCES = {
   'airport-radio': airportRadio,
   'public-safety-calls': publicSafetyCalls,
   'local-news': news,
+  mesonet,
 };
 
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
@@ -174,7 +176,7 @@ export async function localConditions() {
       return { status: 'unavailable', note: error.message, features: [] };
     }
   };
-  const [alerts, gauge, outage, buoy, metar, incidents, calls, flood] =
+  const [alerts, gauge, outage, buoy, metar, incidents, calls, flood, meso] =
     await Promise.all([
       get('nws-alerts'),
       get('tide-gauges'),
@@ -188,6 +190,7 @@ export async function localConditions() {
         note: e.message,
         anchors: [],
       })),
+      get('mesonet'),
     ]);
   let eventsSnap = null;
   try {
@@ -321,6 +324,19 @@ export async function localConditions() {
           observedAt: f.observedAt,
           raw: f.rawMetar,
         })),
+    },
+    mesonet: {
+      ...meta(meso),
+      stations: meso.features.map((f) => ({
+        station: f.title,
+        status: f.status,
+        observedAt: f.observedAt,
+        tempF: f.reading?.tempF ?? null,
+        windMph: f.reading?.windMph ?? null,
+        gustMph: f.reading?.gustMph ?? null,
+        precip24hIn: f.reading?.precip24hIn ?? null,
+      })),
+      maxGust: meso.summary?.maxGust ?? null,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -777,6 +793,17 @@ function conditionsText(c) {
   );
   lines.push(
     `AIRPORT WEATHER ${stamp(c.airports)}: ${c.airports.local.map((a) => `${a.airport}: ${a.category || 'n/a'}, wind ${a.windKt ?? 'n/a'}${a.gustKt ? `G${a.gustKt}` : ''} kt, ${a.tempF ?? 'n/a'}F at ${a.observedAt}`).join(' | ') || 'n/a'}`,
+  );
+  lines.push(
+    `MESONET (Rutgers NJWxNet) ${stamp(c.mesonet)}: ${
+      c.mesonet.stations
+        .filter((s) => s.status === 'observed')
+        .map(
+          (s) =>
+            `${s.station}: ${s.tempF ?? 'n/a'}°F, wind ${s.windMph ?? 'n/a'} mph${s.gustMph != null ? ` gusting ${s.gustMph} mph` : ''}, rain 24h ${s.precip24hIn ?? 'n/a'} in at ${s.observedAt}`,
+        )
+        .join(' | ') || 'no stations reporting'
+    }`,
   );
   lines.push(
     `TRAFFIC INCIDENTS ${stamp(c.trafficIncidents)}: ${c.trafficIncidents.count} in the three-county area${
