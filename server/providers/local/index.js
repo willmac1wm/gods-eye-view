@@ -15,6 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { nwsAlerts } from './nwsAlerts.js';
 import { gauges } from './gauges.js';
+import { mpingReports, MPING_TERMS_FLAG } from './mping.js';
 import { outages } from './outages.js';
 import {
   facilities,
@@ -136,6 +137,7 @@ export const LOCAL_SOURCES = {
   'airport-radio': airportRadio,
   'public-safety-calls': publicSafetyCalls,
   'local-news': news,
+  'mping-reports': mpingReports,
 };
 
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
@@ -174,7 +176,7 @@ export async function localConditions() {
       return { status: 'unavailable', note: error.message, features: [] };
     }
   };
-  const [alerts, gauge, outage, buoy, metar, incidents, calls, flood] =
+  const [alerts, gauge, outage, buoy, metar, incidents, calls, mping, flood] =
     await Promise.all([
       get('nws-alerts'),
       get('tide-gauges'),
@@ -183,6 +185,7 @@ export async function localConditions() {
       get('airport-weather'),
       get('traffic-incidents'),
       get('public-safety-calls'),
+      get('mping-reports'),
       predictedFloodingPlan().catch((e) => ({
         status: 'unavailable',
         note: e.message,
@@ -321,6 +324,20 @@ export async function localConditions() {
           observedAt: f.observedAt,
           raw: f.rawMetar,
         })),
+    },
+    mping: {
+      ...meta(mping),
+      // Terms flag carried verbatim wherever this source is labelled:
+      // redistribution terms are unverified with NSSL; monitoring/display
+      // use only — never a licensed or redistributable feed.
+      terms: MPING_TERMS_FLAG,
+      count: mping.features.length,
+      items: mping.features.slice(0, 8).map((f) => ({
+        type: f.title,
+        category: f.category,
+        description: f.description,
+        observedAt: f.observedAt || null,
+      })),
     },
     trafficIncidents: {
       ...meta(incidents),

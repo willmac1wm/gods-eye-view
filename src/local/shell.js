@@ -917,6 +917,7 @@ function conditionsHtml(c) {
       ${causewaysCardHtml(c)}
       ${card('Power outages', c.powerOutages, c.powerOutages.byCounty.length ? li(c.powerOutages.byCounty.map((k) => `${escapeHtml(k.county)}: <strong>${Number(k.out).toLocaleString('en-US')}</strong> customers out of ${Number(k.served || 0).toLocaleString('en-US')}`)) : '<p>No outage data.</p>')}
       ${card('Traffic incidents', c.trafficIncidents, `<p><strong>${c.trafficIncidents.count}</strong> crashes, closures and road works reported across Cape May, Atlantic and Cumberland counties.</p>`)}
+      ${c.mping ? card('mPING crowd weather reports (monitoring only)', { status: c.mping.status, source: `NOAA/NSSL mPING — ${c.mping.terms}`, updatedAgo: c.mping.updatedAgo }, c.mping.items.length ? li(c.mping.items.map((r) => `<strong>${escapeHtml(r.type)}</strong> — ${escapeHtml(easternTime(r.observedAt) || 'n/a')} (crowd-sourced, unverified)`)) : '<p>No mPING reports in the county area in the current window. County density is thin on quiet days and real during storms.</p>') : ''}
       ${card(
         'Marine',
         c.marine,
