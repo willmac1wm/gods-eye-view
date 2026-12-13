@@ -249,7 +249,7 @@ export function tickerItems(envelopes = {}, now = Date.now()) {
       detail: '',
       tone: out === 0 ? 'ok' : out >= 1000 ? 'warn' : 'watch',
       // i18n-ignore: the county ticker is English-only county content.
-      title: 'Atlantic City Electric customers out in Cape May County',
+      title: 'MassOutage customers out in Cape May County',
     });
   } else items.push(missing('outages', 'POWER'));
 
