@@ -456,14 +456,26 @@ Authority". Open item: `NJ511_API_KEY` — William supplies it from
 The optional nws-alert-card layer is a plain-English card over the
 existing NWS feed — not a new fetch. It reuses the native NWS provider
 that landed in PR #17 (`server/providers/nws.js`, `/api/nws`, zones
-NJZ023 + NJZ024, keyless) and adds plain-language glosses of the 22
+NJZ023 + NJZ024 + marine zones ANZ431 + ANZ453 + ANZ454, keyless) and
+adds plain-language glosses of the 22
 alert types in the layer, plus the NWS `instruction` text shown
 verbatim (safety instructions come from NWS, never paraphrased; when
 NWS sends no instruction the card falls back to the gloss action).
 A9 extends the provider's `normalizeNwsAlerts` with the card fields
 (`instruction`, `description`, `effective`, `expires`, `onset`,
 `senderName`) — additive only; existing tests assert properties, not
-whole objects. Verified live 2026-11-16: `GET
+whole objects. Zone list re-verified live 2026-12-13:
+NJZ023 is the forecast zone "Cape May" and NJZ024 is "Atlantic
+Coastal Cape May" (both NWS Mount Holly / PHI); ANZ431 is the marine
+zone "Delaware Bay waters south of East Point NJ to Slaughter Beach
+DE", ANZ453 is "Coastal waters from Great Egg Inlet to Cape May NJ
+out 20 NM" and ANZ454 is "Coastal waters from Cape May NJ to Cape
+Henlopen DE out 20 NM". NJZ027 is NOT a Cape May zone — live metadata
+names it "Southeastern Burlington" — and is excluded. At
+2026-12-13T14:51Z the land zones had 0 active alerts while the marine
+zones carried a Gale Watch (issued Dec 13 01:46 EST by NWS Mount
+Holly), which the old land-only zone list missed entirely. Verified
+live 2026-11-16: `GET
 https://api.weather.gov/alerts/active?zone=NJZ023` answers HTTP 200
 with `features: []` (0 active — a quiet night, the expected steady
 state); NJZ024 also 200. Past-alert fixtures (Sep 1–Nov 16, 2026): a
