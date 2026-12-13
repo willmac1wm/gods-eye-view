@@ -8,6 +8,11 @@
  * Excluded: 01411175 (stale since 2026-09-26) and 01411315 (Great Egg
  * Harbor Bay at Beesleys Point — exists as a monitoring location but
  * returns zero latest-continuous features, i.e. no live telemetry).
+ * Also excluded, verified live 2026-12-13: 01411320 (Great Egg Harbor
+ * Bay at Ocean City, NJ — a real Cape May County estuary monitoring
+ * location, but its latest-continuous feed carries only water
+ * temperature (00010) and a secondary series (72279): zero features for
+ * the 00060/00065 parameters this layer renders, same as 01411315).
  */
 export const GAUGES_SITES = Object.freeze([
   Object.freeze({
