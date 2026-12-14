@@ -236,7 +236,7 @@ export function renderPrivacyHtml() {
 <p>We do not sell your personal information to third parties or data brokers. We rely on the following service providers and public agencies to operate the app:</p>
 <ul>
   <li><strong>Authentication:</strong> Google Firebase Authentication (<code>cape-dispatch</code>), Google Sign-In, and Sign in with Apple.</li>
-  <li><strong>Public Weather, Marine &amp; Map Feeds:</strong> National Weather Service (NWS), NOAA Tides &amp; Currents / NWPS, USGS Water Services, Atlantic City Electric outage summaries, OpenStreetMap, Cesium Ion 3D terrain/tiles, Google Maps / Street View, and TomTom traffic incidents.</li>
+  <li><strong>Public Weather, Marine &amp; Map Feeds:</strong> National Weather Service (NWS), NOAA Tides &amp; Currents / NWPS, USGS Water Services, MassOutage outage summaries (unofficial aggregate), OpenStreetMap, Cesium Ion 3D terrain/tiles, Google Maps / Street View, and TomTom traffic incidents.</li>
   <li><strong>Optional AI Local Conditions Q&amp;A:</strong> Questions sent to the local conditions assistant are processed using Google Gemini / OpenAI APIs grounded strictly on the current public conditions snapshot.</li>
 </ul>
 
@@ -319,7 +319,7 @@ export function renderSupportHtml() {
 
 <h2>4. Why does a tide gauge or scanner feed show &ldquo;not reporting&rdquo; or &ldquo;offline&rdquo;?</h2>
 <p>
-  ${APP_NAME} labels every data layer with its live upstream source and timestamp (NOAA, NWS, USGS, Atlantic City Electric, TomTom, Fire Wire (local SDR)). When an upstream station or feed stops reporting, the app explicitly displays that status rather than guessing or showing stale readings as current.
+  ${APP_NAME} labels every data layer with its live upstream source and timestamp (NOAA, NWS, USGS, MassOutage, TomTom, Fire Wire (local SDR)). When an upstream station or feed stops reporting, the app explicitly displays that status rather than guessing or showing stale readings as current.
 </p>
 
 <h2>5. How do I share a specific incident?</h2>

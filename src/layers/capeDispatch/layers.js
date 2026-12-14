@@ -174,7 +174,7 @@ const LOADERS = {
     };
   },
   'cape-nws': async (signal) => {
-    // Native NWS provider (api.weather.gov, zones NJZ023/NJZ024) — no
+    // Native NWS provider (api.weather.gov, zones NJZ023/NJZ024/ANZ431/ANZ453/ANZ454) — no
     // longer reads the old app's /api/hazards + /api/feeds. The old feeds
     // half (Waze / USGS / NJ511 pins) has no direct public equivalent
     // and is dropped with the old backend.

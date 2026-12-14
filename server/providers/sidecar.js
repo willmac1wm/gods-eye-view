@@ -1,10 +1,11 @@
 // Cape Dispatch news sidecar proxy:
-// /api/news/*, /api/alerts/*, /api/credibility/*, /api/history/*, /news,
-// /news/feed.xml, /news/<slug>, /blog
+// /api/news/*, /api/alerts/*, /api/credibility/*, /api/history/*,
+// /api/audio/*, /news, /news/feed.xml, /news/<slug>, /blog
 //   -> ${SIDECAR_URL}/<same path>
 // The sidecar is the Python news/alert service (sidecar/, loopback 8120):
 // news ingest + auto-catch alerts, ADS-B/ACARS/IPAWS/lightning watchers,
-// and the Gemini blog writer. GET/HEAD only; small in-memory cache +
+// the Gemini blog writer, and the dispatch audio archive (app/audio_archive.py,
+// docs/AUDIO-ARCHIVE.md). GET/HEAD only; small in-memory cache +
 // inflight coalescing, same shape as the cape proxy (server/providers/cape.js).
 const MAX_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 15_000;
@@ -148,8 +149,10 @@ export function createSidecarMiddleware({
 const SIDECAR_MOUNTS = [
   '/api/news',
   '/api/alerts',
+  '/api/firewire',
   '/api/credibility',
   '/api/history',
+  '/api/audio',
   '/api/lightning',
   '/api/qa',
   '/api/predictions',

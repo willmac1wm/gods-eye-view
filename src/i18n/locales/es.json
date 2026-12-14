@@ -7,6 +7,7 @@
   "LOAD COMPLETE": "CARGA COMPLETA",
   "LOAD FAILED": "CARGA FALLIDA",
   "LOAD CANCELLED": "CARGA CANCELADA",
+  "Storm Reports": "Informes de tormentas",
   "syncing road network": "sincronizando la red vial",
   "retrying in {seconds}s": "reintento en {seconds} s",
   "retry pending": "reintento pendiente",

@@ -6,6 +6,7 @@
   "Google 3D Tiles unavailable ({detail}). Loading the keyless globe...": "Google 3D Tiles nicht verfügbar ({detail}). Globus ohne Schlüssel wird geladen...",
   "Initializing systems...": "Systeme werden initialisiert...",
   "Close data attribution": "Datenquellenhinweis schließen",
+  "Storm Reports": "Sturmberichte",
   "UNAVAILABLE": "NICHT VERFÜGBAR",
   "SOURCE": "QUELLE",
   "Overpass rate-limited": "Overpass-Anfragelimit erreicht",

@@ -53,6 +53,39 @@ export const LOCAL_LAYER_DEFINITIONS = [
     }),
   },
   {
+    id: 'storm-reports',
+    name: 'Storm Reports',
+    icon: '⛈️',
+    sourceLabel: 'Iowa Environmental Mesonet / NWS',
+    endpoint: 'storm-reports',
+    updateInterval: 120000,
+    labelLimit: 24,
+    toRecord: (f, env) => ({
+      kindLabel: 'LOCAL STORM REPORT',
+      title: f.title,
+      subtitle: f.narrative,
+      status: f.status,
+      timeLabel: 'Reported',
+      observedAt: f.observedAt,
+      ...src(env),
+      fields: [
+        ['Report type', titleCase(f.reportType)],
+        [
+          'Magnitude',
+          f.magnitudeText
+            ? `${f.magnitudeText}${f.qualifier === 'M' ? ' (measured)' : f.qualifier === 'E' ? ' (estimated)' : ''}`
+            : null,
+        ],
+        ['Place', f.city],
+        ['County', f.county],
+        ['Issued by', f.wfo ? `NWS ${f.wfo}` : null],
+        ['Reported by', f.reporter],
+        ['Narrative', f.narrative],
+      ],
+      note: 'Local Storm Reports are ground-truth reports collected by the National Weather Service (here, NWS Mount Holly) from spotters, agencies and sensors, republished by the Iowa Environmental Mesonet. A report confirms what was seen at that place and time; it is not a forecast.',
+    }),
+  },
+  {
     id: 'tide-gauges',
     name: 'Tide & Flood Gauges',
     icon: '🌊',
@@ -135,7 +168,7 @@ export const LOCAL_LAYER_DEFINITIONS = [
     id: 'power-outages',
     name: 'Power Outages',
     icon: '💡',
-    sourceLabel: 'Atlantic City Electric',
+    sourceLabel: 'MassOutage',
     endpoint: 'power-outages',
     updateInterval: 300000,
     toRecord: (f, env) => ({
@@ -145,7 +178,7 @@ export const LOCAL_LAYER_DEFINITIONS = [
       subtitle: `${f.county} County`,
       status: 'reported',
       ...src(env),
-      sourceUrl: 'https://outagemap.atlanticcityelectric.com/',
+      sourceUrl: 'https://massoutage.com',
       fields: [
         ['Customers out', f.customersOut?.toLocaleString('en-US')],
         ['Customers served', f.customersServed?.toLocaleString('en-US')],
@@ -153,7 +186,7 @@ export const LOCAL_LAYER_DEFINITIONS = [
         ['Outage incidents', f.outageCount],
         ['Estimated restoration', f.etr],
       ],
-      note: 'Customer counts as reported by Atlantic City Electric’s public outage map (town totals, not exact locations). Map point = town center.',
+      note: 'Customer counts as reported by MassOutage (massoutage.com), an unofficial aggregate of public utility and government data — not utility-authoritative (town totals, not exact locations). Map point = town area centre.',
     }),
   },
   {
