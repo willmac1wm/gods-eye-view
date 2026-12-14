@@ -135,7 +135,7 @@ export const LOCAL_LAYER_DEFINITIONS = [
     id: 'power-outages',
     name: 'Power Outages',
     icon: '💡',
-    sourceLabel: 'Atlantic City Electric',
+    sourceLabel: 'MassOutage',
     endpoint: 'power-outages',
     updateInterval: 300000,
     toRecord: (f, env) => ({
@@ -145,7 +145,7 @@ export const LOCAL_LAYER_DEFINITIONS = [
       subtitle: `${f.county} County`,
       status: 'reported',
       ...src(env),
-      sourceUrl: 'https://outagemap.atlanticcityelectric.com/',
+      sourceUrl: 'https://massoutage.com',
       fields: [
         ['Customers out', f.customersOut?.toLocaleString('en-US')],
         ['Customers served', f.customersServed?.toLocaleString('en-US')],
@@ -153,7 +153,7 @@ export const LOCAL_LAYER_DEFINITIONS = [
         ['Outage incidents', f.outageCount],
         ['Estimated restoration', f.etr],
       ],
-      note: 'Customer counts as reported by Atlantic City Electric’s public outage map (town totals, not exact locations). Map point = town center.',
+      note: 'Customer counts as reported by MassOutage (massoutage.com), an unofficial aggregate of public utility and government data — not utility-authoritative (town totals, not exact locations). Map point = town area centre.',
     }),
   },
   {

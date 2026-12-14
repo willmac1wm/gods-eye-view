@@ -832,8 +832,10 @@ The former bundled 2026-05-25 snapshot was removed 2026-07-16.
 
 APRS / CWOP weather stations are **fetched live at runtime** through the
 same-origin `/api/aprs` server-side proxy, which makes one batched
-`what=wx` call for six Cape May County stations (KC2DUX, DW8913, FW2611,
-K2GFM, CW8812, FW6400) every 5 minutes, only while the layer is enabled
+`what=wx` call for six stations serving Cape May County (KC2DUX, DW8913,
+FW2611 in-county; K2GFM, CW8812, FW6400 just north in Atlantic County —
+the nearest mainland coverage for the county's northern edge, see
+`src/layers/aprs/stations.js`) every 5 minutes, only while the layer is enabled
 (aprs.fi sends no CORS headers, and the key must never reach the browser).
 Requires a free `APRSFI_API_KEY` (aprs.fi account settings); the layer is
 empty without it. The proxy keeps a 5-minute memory cache only — no disk
@@ -862,6 +864,29 @@ incidents, so it is not a runtime source here; the per-town areas
 endpoint (with bounding boxes) carries the map geometry instead.
 Credit: "MassOutage (massoutage.com), unofficial aggregate, as of
 <time>".
+
+The Local panel's town-by-town `power-outages` source
+(`server/providers/local/outages.js`) uses the same MassOutage live API
+for Cape May (34009), Atlantic (34001) and Cumberland (34011) counties:
+county headline + per-town areas per county, 6 calls on a 10-minute TTL,
+town points at the centre of each area bbox. **Removed 2026-12-13:** that
+source previously polled Atlantic City Electric's own outage-map backend
+(Exelon's Kubra Storm Center) with hardcoded view IDs and a browser-style
+User-Agent; Exelon's terms prohibit automated collection from its sites,
+so it is no longer a runtime source anywhere in the local panel.
+Counts in both layers are aggregator-reported, not utility-authoritative.
+
+**EAGLE-I / ODIN check (2026-12-13, live):** DOE's EAGLE-I platform is
+account-gated (accounts for state/local/tribal/territorial emergency
+managers); its public release is the historical 2014–2023 county dataset
+(ORNL, via figshare, CC BY 4.0) — history, not current counts. ORNL's
+ODIN publishes public outage views on its site but no public,
+account-free, fetchable county-level API for current counts was found.
+Neither is a runtime source. MassOutage already reads DOE/ORNL ODIN as
+one of its live sources (visible in the live responses' `meta.sources`),
+so ODIN reporting corroborates the MassOutage figures indirectly;
+EAGLE-I remains the official confirmation path named in the credit
+line above. No accounts were created for this check.
 
 ### EIA — weekly fuel prices (gasoline / diesel / heating oil)
 

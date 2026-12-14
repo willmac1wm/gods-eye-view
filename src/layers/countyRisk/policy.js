@@ -8,7 +8,7 @@ export const COUNTY_RISK_OVERLAY_SOURCE_ID = 'county-risk';
 export const COUNTY_RISK_OVERLAY_COHORT_LIMIT = 6; // summary + 5 components
 export const COUNTY_RISK_LIGHTNING_API_URL = '/api/lightning/status';
 export const COUNTY_RISK_ATTRIBUTION =
-  'Cape Dispatch rules over live layer states — NWS, NOAA CO-OPS tides, Atlantic City Electric outages, GDACS, USGS, FIRMS, NOAA SWPC, GOES-19 GLM';
+  'Cape Dispatch rules over live layer states — NWS, NOAA CO-OPS tides, MassOutage outages, GDACS, USGS, FIRMS, NOAA SWPC, GOES-19 GLM';
 
 // Band accent colors for the overlay labels and the row-controls legend.
 export const COUNTY_RISK_BAND_COLORS = {
