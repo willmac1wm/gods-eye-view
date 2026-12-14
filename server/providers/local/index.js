@@ -33,6 +33,7 @@ import { news } from './news.js';
 import { mesonet } from './mesonet.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
+import { installMediaSubmissionRoutes } from './mediaSubmission.js';
 import { installAuthRoutes } from './auth.js';
 import { installWatchRoutes } from './watchList.js';
 import { eventsRoute, installEventLog } from './eventLog.js';
@@ -709,6 +710,8 @@ async function eventEnvelopes() {
 export function localAwarenessProxy() {
   function install(server) {
     installLegalRoutes(server);
+    // Resident media submission door (/submit): private, pending review.
+    installMediaSubmissionRoutes(server);
     installAuthRoutes(server);
     // Members' watched places, and push alerts for incidents near them.
     installWatchRoutes(server, { loadEnvelopes: watchEnvelopes });
