@@ -1826,6 +1826,30 @@
     ],
     "external": ["cesium"]
   },
+  "land-watch": {
+    "exports": ["./layers/land-watch"],
+    "modules": [
+      "src/layers/landWatch/index.js",
+      "src/layers/landWatch/model.js",
+      "src/layers/landWatch/source.js",
+      "src/i18n/marker.js",
+      "src/i18n/index.js",
+      "src/i18n/locale.js",
+      "src/i18n/locales/ar.json",
+      "src/i18n/locales/de.json",
+      "src/i18n/locales/es.json",
+      "src/i18n/locales/fr.json",
+      "src/i18n/locales/it.json",
+      "src/i18n/locales/ja.json",
+      "src/i18n/locales/pt.json",
+      "src/i18n/locales/ru.json",
+      "src/i18n/locales/uk.json",
+      "src/i18n/locales/zh-CN.json",
+      "src/i18n/locales/zh-Hant.json",
+      "src/maps/imageryHost.js"
+    ],
+    "external": ["cesium"]
+  },
   "water-gauges": {
     "exports": ["./layers/water-gauges"],
     "modules": [
@@ -4352,7 +4376,11 @@
       "src/local/eventFeed.js",
       "src/local/countyDashboard.js",
       "src/local/panelWindow.js",
-      "src/local/eventHud.js"
+      "src/local/eventHud.js",
+      "src/layers/landWatch/index.js",
+      "src/layers/landWatch/model.js",
+      "src/layers/landWatch/source.js",
+      "src/app/layers/landWatch.js"
     ],
     "external": [
       "hls.js",
@@ -5256,7 +5284,11 @@
       "src/layers/localFeatures/definitions.js",
       "src/layers/localFeatures/index.js",
       "src/app/layers/localFeatures.js",
-      "src/safeCount.js"
+      "src/safeCount.js",
+      "src/layers/landWatch/index.js",
+      "src/layers/landWatch/model.js",
+      "src/layers/landWatch/source.js",
+      "src/app/layers/landWatch.js"
     ],
     "external": [
       "hls.js",
@@ -5797,6 +5829,15 @@
     ],
     "external": []
   },
+  "land-watch-source": {
+    "exports": ["./layers/land-watch/source"],
+    "modules": [
+      "src/layers/landWatch/source.js",
+      "src/layers/landWatch/model.js",
+      "src/i18n/marker.js"
+    ],
+    "external": []
+  },
   "water-gauges-source": {
     "exports": ["./layers/water-gauges/source"],
     "modules": [
@@ -6274,7 +6315,9 @@
       "src/layers/aiSituation/source.js",
       "src/layers/aiSituation/records.js",
       "src/layers/aiSituation/policy.js",
-      "src/layers/alpr/policy.js"
+      "src/layers/alpr/policy.js",
+      "src/layers/landWatch/source.js",
+      "src/layers/landWatch/model.js"
     ],
     "external": []
   },

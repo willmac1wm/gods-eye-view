@@ -354,6 +354,18 @@ const layers = [
     noQuery: 'map overlay; one radar pass image',
   },
   {
+    id: 'land-character',
+    aliases: ['land cover'],
+    context: false,
+    noQuery: 'map overlay; one static classification image',
+  },
+  {
+    id: 'land-change',
+    aliases: ['change map'],
+    context: false,
+    noQuery: 'map overlay; one static change image',
+  },
+  {
     id: 'airport-radio',
     aliases: [
       'airport radio',

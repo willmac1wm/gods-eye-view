@@ -1,5 +1,9 @@
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createSarFloodSource } from '../layers/sarFlood/source.js';
+import {
+  createLandChangeSource,
+  createLandCharacterSource,
+} from '../layers/landWatch/source.js';
 import { createCombinedAirQualitySource } from '../layers/airQuality/source.js';
 import { createFaaNasSource } from '../layers/faaStatus/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
@@ -46,6 +50,8 @@ export function createReferenceSources() {
   return {
     earthquakes: createUsgsEarthquakeSource(),
     'sar-flood': createSarFloodSource(),
+    'land-character': createLandCharacterSource(),
+    'land-change': createLandChangeSource(),
     'air-quality': createCombinedAirQualitySource(),
     'faa-status': createFaaNasSource(),
     'fire-perimeters': createWfigsPerimeterSource(),

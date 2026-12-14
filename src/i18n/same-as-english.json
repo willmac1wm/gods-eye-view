@@ -80,7 +80,8 @@
     "VIIRS NOAA-20",
     "NASA GIBS · Copernicus Sentinel-2",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
-    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume"
+    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
+    "Google AlphaEarth"
   ],
   "de": [
     "1090 MHz",
@@ -307,7 +308,8 @@
     "NASA GIBS · Copernicus Sentinel-2",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
     "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
-    "Gunships"
+    "Gunships",
+    "Google AlphaEarth"
   ],
   "es": [
     "1 min/s",
@@ -497,7 +499,8 @@
     "NASA GIBS · Copernicus Sentinel-2",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
     "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
-    "Drones"
+    "Drones",
+    "Google AlphaEarth"
   ],
   "fr": [
     "1 min/s",
@@ -750,7 +753,8 @@
     "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
     "Incidents",
     "Drones",
-    "ISR / Reconnaissance"
+    "ISR / Reconnaissance",
+    "Google AlphaEarth"
   ],
   "it": [
     "1 min/s",
@@ -982,7 +986,8 @@
     "NASA GIBS · Copernicus Sentinel-2",
     "Satellite",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
-    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume"
+    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
+    "Google AlphaEarth"
   ],
   "ja": [
     "1090 MHz",
@@ -1081,7 +1086,8 @@
     "VIIRS NOAA-20",
     "NASA GIBS · Copernicus Sentinel-2",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
-    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume"
+    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
+    "Google AlphaEarth"
   ],
   "pt": [
     "1 min/s",
@@ -1273,7 +1279,8 @@
     "NASA GIBS · Copernicus Sentinel-2",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
     "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
-    "Drones"
+    "Drones",
+    "Google AlphaEarth"
   ],
   "ru": [
     "AIS: --",
@@ -1341,7 +1348,8 @@
     "VIIRS NOAA-20",
     "NASA GIBS · Copernicus Sentinel-2",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
-    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume"
+    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
+    "Google AlphaEarth"
   ],
   "uk": [
     "AIS: --",
@@ -1404,7 +1412,8 @@
     "VIIRS NOAA-20",
     "NASA GIBS · Copernicus Sentinel-2",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
-    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume"
+    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
+    "Google AlphaEarth"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1511,7 +1520,8 @@
     "VIIRS NOAA-20",
     "NASA GIBS · Copernicus Sentinel-2",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
-    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume"
+    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
+    "Google AlphaEarth"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1618,6 +1628,7 @@
     "VIIRS NOAA-20",
     "NASA GIBS · Copernicus Sentinel-2",
     "OpenStreetMap routing · ALPR locations (OpenStreetMap)",
-    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume"
+    "National Weather Service · FEMA IPAWS · Fire Wire CAD · Fallout plume",
+    "Google AlphaEarth"
   ]
 }

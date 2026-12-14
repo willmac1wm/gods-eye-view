@@ -718,6 +718,8 @@ test('the Realtime prompt stays within its size budget', () => {
   // the county's local layers (alerts, gauges, outages, calls, buoys, airport
   // weather, whale zones, radar flood, airport radio) raised the measured
   // prompt to 57,405 with Overpass. The ceiling moves to 57,500 for them.
+  // LandWatch (2026-12-14): the two LandWatch layers' generated enums raise
+  // the measured prompt to 57,610 with Overpass. The ceiling moves to 57,700.
   // Instructions plus tool schemas, in characters, under the same 55,500
   // ceiling as the deixis prompt lint. Voice geometry adds resolve_area,
   // find_imagery and the analyst area scopes (osm_query only with an
@@ -725,6 +727,6 @@ test('the Realtime prompt stays within its size budget', () => {
   const size = (overpass) =>
     realtimeInstructions(undefined, { overpass }).length +
     JSON.stringify(realtimeTools({ overpass })).length;
-  assert.ok(size(false) <= 57_500, `default prompt ${size(false)} chars`);
-  assert.ok(size(true) <= 57_500, `with Overpass ${size(true)} chars`);
+  assert.ok(size(false) <= 57_700, `default prompt ${size(false)} chars`);
+  assert.ok(size(true) <= 57_700, `with Overpass ${size(true)} chars`);
 });
