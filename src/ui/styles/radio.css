@@ -920,6 +920,50 @@ html:not([lang='en'])
   background: rgba(255, 255, 255, 0.04);
 }
 
+/* A chip whose provider gives it a colour (the Military/Government category
+   chips) carries that colour itself — swatch, border and tint — so the chip
+   is its own key and the row needs no separate legend. The text keeps the
+   standard chip colours: several category colours are mid-tone and would
+   fail as 8px text. The colour shows in both states — muted while idle,
+   full border and tinted fill while active — so on/off reads at a glance.
+   The category colours are identical in every detection theme, so this
+   treatment is theme-independent. */
+.data-toggle-controls .data-toggle-chip[data-chip-color] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: color-mix(in srgb, var(--chip-color) 45%, transparent);
+}
+
+.data-toggle-controls .data-toggle-chip[data-chip-color]::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--chip-color);
+  /* The swatch IS the datum — keep it exactly the category colour, with
+     only a hairline ring so a pale class still reads on the panel glass. */
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  opacity: 0.55;
+  flex: none;
+}
+
+.data-toggle-controls .data-toggle-chip[data-chip-color]:hover,
+.data-toggle-controls .data-toggle-chip[data-chip-color]:focus-visible {
+  border-color: color-mix(in srgb, var(--chip-color) 75%, transparent);
+  color: var(--text-secondary);
+}
+
+.data-toggle-controls .data-toggle-chip[data-chip-color].active {
+  border-color: var(--chip-color);
+  background: color-mix(in srgb, var(--chip-color) 16%, transparent);
+  color: var(--text-secondary);
+}
+
+.data-toggle-controls .data-toggle-chip[data-chip-color].active::before {
+  opacity: 1;
+}
+
 .data-toggle-legend-item {
   display: inline-flex;
   align-items: center;
