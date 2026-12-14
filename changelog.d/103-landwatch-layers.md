@@ -7,4 +7,4 @@
   Both are static PNG overlays rendered locally from the county window
   pulled Dec 10, 2026 (tools/landwatch/render_overlays.py); the grid ends
   just west of Ocean City's north end. Share-link tokens `1t`
-  (land-change) and `1u` (land-character) (willmac1wm, #100).
+  (land-change) and `1u` (land-character) (willmac1wm, #103).
