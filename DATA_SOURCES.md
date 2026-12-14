@@ -925,7 +925,11 @@ path); the legacy endpoint is NOT used — it retires 2027-02-22. Sites:
 01411300 Tuckahoe River at Head of River (39.3069, -74.8206, in
 county). 01411315 was excluded — it exists as a monitoring location
 but returns zero latest-continuous features (no live telemetry), and
-01411175 was excluded as stale since 2026-09-26. Verified live
+01411175 was excluded as stale since 2026-09-26. 01411320 (Great Egg
+Harbor Bay at Ocean City) was checked 2026-12-13 and also excluded: the
+monitoring location exists, but its latest-continuous feed carries only
+water temperature (00010) and a secondary series (72279) — zero features
+for the 00060/00065 parameters this layer renders. Verified live
 2026-11-16: 01411000 discharge 67.6 ft³/s, gage height 3.76 ft at
 17:00 UTC; 01411300 gage height 3.94 ft at 16:20 UTC, discharge
 17.4 ft³/s at 16:05 UTC, all Provisional. **Gage height is gage
