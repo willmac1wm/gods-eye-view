@@ -178,23 +178,33 @@ export async function localConditions() {
       return { status: 'unavailable', note: error.message, features: [] };
     }
   };
-  const [alerts, gauge, outage, buoy, metar, incidents, calls, flood, storm, meso] =
-    await Promise.all([
-      get('nws-alerts'),
-      get('tide-gauges'),
-      get('power-outages'),
-      get('marine-buoys'),
-      get('airport-weather'),
-      get('traffic-incidents'),
-      get('public-safety-calls'),
-      predictedFloodingPlan().catch((e) => ({
-        status: 'unavailable',
-        note: e.message,
-        anchors: [],
-      })),
-      get('storm-reports'),
-      get('mesonet'),
-    ]);
+  const [
+    alerts,
+    gauge,
+    outage,
+    buoy,
+    metar,
+    incidents,
+    calls,
+    flood,
+    storm,
+    meso,
+  ] = await Promise.all([
+    get('nws-alerts'),
+    get('tide-gauges'),
+    get('power-outages'),
+    get('marine-buoys'),
+    get('airport-weather'),
+    get('traffic-incidents'),
+    get('public-safety-calls'),
+    predictedFloodingPlan().catch((e) => ({
+      status: 'unavailable',
+      note: e.message,
+      anchors: [],
+    })),
+    get('storm-reports'),
+    get('mesonet'),
+  ]);
   let eventsSnap = null;
   try {
     const [, evBody] = eventsRoute(new URLSearchParams({ limit: '12' }));
