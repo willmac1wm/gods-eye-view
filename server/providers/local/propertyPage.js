@@ -69,7 +69,12 @@ async function loadReport(pin) {
     '<p>' + esc(d.registry.line) + '</p><ul>' +
     d.registry.labels.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
     '<p><a href="' + esc(d.registry.official_url) + '">Official NJSP Megan\\'s Law registry</a></p>');
+  const band =
+    '<div class="report-band"><img src="/brand/cape-may-dispatch-badge.png" alt="Cape May Dispatch logo">' +
+    '<div><p class="rb-wm">CAPE MAY DISPATCH</p>' +
+    '<p class="rb-tag">Coastal Intelligence &amp; Dispatch</p></div></div>';
   $('#report').innerHTML =
+    band +
     '<header class="report-head"><h1>' + esc(d.address) + '</h1>' +
     '<p>' + esc(d.town) + ' · Block ' + esc(d.block_lot.block) + ', Lot ' + esc(d.block_lot.lot) +
     ' · PIN ' + esc(d.pin) + '</p><p class="disclaimer">' + esc(d.disclaimer) + '</p></header>' +
@@ -84,10 +89,14 @@ async function loadReport(pin) {
     '<section class="card flag"><h2>' + esc(${JSON.stringify(STILL_NEEDED_HEADING)}) + '</h2><p>' + esc(d.still_needed) + '</p></section>' +
     registry +
     '<footer class="sources"><p>' + esc(d.sources) + '</p>' +
-    '<p>To download this report, use your browser\\'s Print → Save as PDF.</p></footer>';
+    '<div class="report-foot"><p class="rf-site">CAPE MAY DISPATCH</p>' +
+    '<p class="rf-url">Live report: https://capemaydispatch.com/property?pin=' + esc(d.pin) + '</p>' +
+    '<p>To download this report, use your browser\\'s Print → Save as PDF.</p></div></footer>';
 }
 $('#go').addEventListener('click', search);
 $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+const startPin = new URLSearchParams(window.location.search).get('pin');
+if (startPin) loadReport(startPin);
 `;
 
 export function renderPropertyHtml() {
@@ -105,7 +114,16 @@ export function renderPropertyHtml() {
   html, body { margin:0; padding:0; background:var(--bg); color:var(--text); font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height:1.6; }
   .wrap { max-width:860px; margin:0 auto; padding:24px 18px 56px; }
   header.site { display:flex; justify-content:space-between; gap:12px; padding-bottom:16px; margin-bottom:20px; border-bottom:1px solid var(--border); }
-  .brand { font-weight:700; color:var(--text); text-decoration:none; }
+  .brand { font-weight:700; color:var(--text); text-decoration:none; display:flex; align-items:center; gap:10px; }
+  .brand-mark { width:36px; height:36px; border-radius:8px; }
+  .report-band { display:flex; align-items:center; gap:14px; background:#050d17; border-radius:12px; padding:14px 18px; margin:20px 0 4px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .report-band img { width:52px; height:52px; border-radius:9px; }
+  .rb-wm { color:#fff; font-weight:800; letter-spacing:0.12em; font-size:1.05rem; margin:0; }
+  .rb-tag { color:#3fd0c8; font-size:0.72rem; font-weight:700; letter-spacing:0.28em; text-transform:uppercase; margin:2px 0 0; }
+  .report-foot { background:#050d17; border-radius:12px; padding:14px 18px; margin-top:16px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .report-foot p { color:#c7d3dc; margin:0; }
+  .report-foot .rf-site { color:#fff; font-weight:800; letter-spacing:0.1em; font-size:0.95rem; }
+  .report-foot .rf-url { color:#3fd0c8; margin:2px 0 4px; font-size:0.85rem; word-break:break-all; }
   nav a { color:var(--muted); text-decoration:none; margin-left:14px; font-size:0.9rem; }
   h1 { font-size:1.7rem; line-height:1.25; margin:0 0 6px; }
   .search { display:flex; gap:8px; margin:18px 0; }
@@ -135,7 +153,7 @@ export function renderPropertyHtml() {
 <body>
   <div class="wrap">
     <header class="site">
-      <a class="brand" href="/">Cape May Dispatch</a>
+      <a class="brand" href="/"><img class="brand-mark" src="/brand/cape-may-dispatch-badge.png" alt=""> <span>Cape May Dispatch</span></a>
       <nav aria-label="Site navigation"><a href="/">Live Map</a><a href="/news">News</a><a href="/submit">Share media</a></nav>
     </header>
     <main>

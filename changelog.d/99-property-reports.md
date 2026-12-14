@@ -13,3 +13,8 @@
   `sidecar/data/property_store.sqlite`; sidecar endpoints
   `/api/property/search|report|status` proxied like `/api/audio`.
   Print / Save-as-PDF is the download path (print CSS on the page).
+  Branding pass: the report now opens with the Cape May Dispatch brand
+  band (badge + wordmark + "Coastal Intelligence & Dispatch") and closes
+  with a branded footer carrying the report's canonical URL; `/property`
+  accepts `?pin=<PAMS_PIN>` deep links, which is the URL the printed
+  sheets' QR codes point at.
