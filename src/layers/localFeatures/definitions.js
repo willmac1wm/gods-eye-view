@@ -96,6 +96,7 @@ export const LOCAL_LAYER_DEFINITIONS = [
     toRecord: (f, env) => {
       const paramLabel = {
         pm25: 'PM2.5',
+        pm1: 'PM1',
         pm10: 'PM10',
         o3: 'Ozone (O3)',
         no2: 'Nitrogen dioxide (NO2)',
@@ -108,7 +109,9 @@ export const LOCAL_LAYER_DEFINITIONS = [
         return `${r.value} ${r.units}${r.aqi != null ? ` · AQI ${r.aqi}` : ''}`;
       };
       return {
-        kindLabel: 'AIR QUALITY MONITOR (REGIONAL)',
+        kindLabel: f.lowCost
+          ? 'AIR QUALITY SENSOR (LOW-COST, IN-COUNTY)'
+          : 'AIR QUALITY MONITOR (REGIONAL)',
         title: f.title,
         subtitle: f.locality,
         status: f.status,
@@ -123,6 +126,7 @@ export const LOCAL_LAYER_DEFINITIONS = [
           ],
           ['AQI driven by', f.aqiParameter ? paramLabel[f.aqiParameter] : null],
           ['PM2.5', reading('pm25')],
+          ['PM1', reading('pm1')],
           ['PM10', reading('pm10')],
           ['Ozone (O3)', reading('o3')],
           ['Nitrogen dioxide (NO2)', reading('no2')],
@@ -135,7 +139,9 @@ export const LOCAL_LAYER_DEFINITIONS = [
           ['Network', f.provider],
           ['Operator', f.operator],
         ],
-        note: 'Regional government monitor, via OpenAQ (AirNow). No official air-quality monitor sits inside Cape May County — the nearest are tens of kilometres away, so a reading describes the region around that monitor, not conditions at any Cape May address. AQI is the US EPA index computed from the latest reported reading.',
+        note: f.lowCost
+          ? 'Low-cost sensor inside Cape May County, via OpenAQ. It is NOT a regulatory monitor: treat its PM2.5/PM1 as a local indication, not an official reading. AQI is the US EPA index computed from the latest reported reading.'
+          : 'Regional government monitor, via OpenAQ (AirNow). No regulatory air-quality monitor sits inside Cape May County — the nearest are tens of kilometres away, so a reading describes the region around that monitor, not conditions at any Cape May address. AQI is the US EPA index computed from the latest reported reading.',
       };
     },
   },

@@ -1,20 +1,28 @@
 /**
  * Regional air quality from OpenAQ — the official government monitors
- * around Cape May County (there is no monitor inside the county).
+ * around Cape May County (no REGULATORY monitor sits inside the county),
+ * plus the one low-cost sensor OpenAQ carries inside the county.
  *
  * OpenAQ (api.openaq.org/v3) aggregates government air-quality monitoring
  * networks worldwide. For the United States the data arrives via AirNow
  * from the state networks — here, the NJ DEP Bureau of Air Monitoring and
- * Delaware DNREC. Every value on this source is a REGIONAL reading from a
- * named monitor tens of kilometres away; nothing here is street-level and
- * no feature may be presented as conditions at a Cape May address.
+ * Delaware DNREC. Every monitor value on this source is a REGIONAL
+ * reading from a named monitor tens of kilometres away; nothing here is
+ * street-level and no monitor feature may be presented as conditions at
+ * a Cape May address. The single exception is labelled wherever it
+ * appears: a low-cost sensor at Cape May Court House Hospital, inside
+ * the county, reporting local PM2.5/PM1 — a sensor, never a regulatory
+ * monitor.
  *
- * API shape (docs.openaq.org, checked 2026-12-14):
- *   GET /v3/locations?bbox=<w,s,e,n>&limit=100
+ * API shape (docs.openaq.org, checked 2026-12-14; radius cap verified
+ * live the same day):
+ *   GET /v3/locations?coordinates=<lat,lon>&radius=25000&limit=100
  *     -> results[]: { id, name, locality, coordinates {latitude, longitude},
  *          provider {name}, owner {name}, isMonitor, isMobile,
  *          sensors[]: { id, parameter {name, units, displayName} },
  *          datetimeLast }
+ *        v3 caps `radius` at 25,000 m, so the fetch below tiles one
+ *        query per centre in OPENAQ_QUERY_CENTRES and merges the results.
  *   GET /v3/locations/<id>/latest
  *     -> results[]: { sensorsId, value, datetime {utc, local} } — one row
  *        per sensor; the parameter for a row comes from the location's
@@ -25,24 +33,30 @@
  * the server env only (OPENAQ_API_KEY), never sent to the browser and
  * never put in a URL. Without a key this source reports a clean
  * not-configured status and fabricates nothing (the APRSFI_API_KEY /
- * EIA_API_KEY precedent). Getting the free key is William's step:
- * register at explore.openaq.org, then set OPENAQ_API_KEY in the server
- * env. Free tier: 60 requests/minute, 2,000/hour — this source makes
- * ~1 + one-per-monitor calls per 15-minute refresh.
+ * EIA_API_KEY precedent). William's key (free signup at
+ * explore.openaq.org) was verified live 2026-12-14: authenticated
+ * requests answer 200, the keyless control 401. The source turns on
+ * when OPENAQ_API_KEY is set in the server env. Free tier: 60
+ * requests/minute, 2,000/hour — this source makes one locations call
+ * per query centre plus one latest call per location per 15-minute
+ * refresh.
  *
- * Coverage (the value question, answered before building): NO official
- * monitor sits inside Cape May County. The monitors in range, from
- * NJ DEP's Ambient Air Monitoring Network Assessment 2025 and DNREC's
- * 2023 network plan (distances from the county centre 39.15, -74.85;
- * live OpenAQ confirmation is pending the API key):
- *   Millville, NJ (NJ DEP)     ~34 km   ozone, PM2.5, NO2 — continuous
- *   Atlantic City, NJ (NJ DEP) ~43 km   PM2.5 — continuous
- *   Lewes, DE (DNREC)          ~46 km   ozone (seasonal)
- *   Brigantine, NJ (NJ DEP)    ~49 km   ozone, PM2.5, SO2 — continuous
- *   Dover, DE (DNREC)          ~58 km   PM2.5
- *   Ancora, NJ (NJ DEP)        ~59 km   ozone — continuous
- *   Killens Pond, DE (DNREC)   ~65 km   ozone, PM2.5
- * The query box below is drawn to include all of them.
+ * Coverage (verified live against OpenAQ, 2026-12-14): NO regulatory
+ * monitor sits inside Cape May County. The one in-county entry is a
+ * low-cost sensor — Cape May Court House Hospital (OpenAQ location
+ * 4901920, ~7.6 km from the county centre 39.15, -74.85), PM2.5/PM1
+ * only; its temperature/humidity sensors are stale since 2026-11-08
+ * and are never surfaced (they are not in PARAMETERS). The regulatory
+ * monitors in range (live OpenAQ ids in parentheses):
+ *   Millville, NJ (NJ DEP, 994)      ~34 km  ozone, PM2.5, NO2 (also NO/NOx)
+ *   Atlantic City, NJ (NJ DEP, 1404141) ~43 km  PM2.5 only
+ *   Brigantine, NJ (NJ DEP, 828)     ~49 km  ozone, PM2.5, SO2
+ *   Lewes, DE (DNREC, 1427)          ~49 km  ozone, SO2 — NO PM2.5
+ *   Dover, DE (DNREC)                ~58 km  PM2.5
+ *   Ancora, NJ (NJ DEP)              ~59 km  ozone
+ *   Killens Pond, DE (DNREC)         ~65 km  ozone, PM2.5
+ * The query centres below are tiled so every one of these falls inside
+ * a 25 km radius query.
  *
  * AQI is the US EPA index, computed here from the latest reported
  * concentration per parameter with the EPA breakpoint tables (PM2.5
@@ -64,10 +78,38 @@ export const OPENAQ_BBOX = Object.freeze({
   north: 39.75,
 });
 
+/** Cape May County bounds (approx.) — the in-county test for sensors. */
+export const CAPE_MAY_COUNTY_BBOX = Object.freeze({
+  west: -75.1,
+  south: 38.92,
+  east: -74.54,
+  north: 39.37,
+});
+
+/** OpenAQ v3 caps the locations `radius` parameter at 25,000 m. */
+export const OPENAQ_QUERY_RADIUS_M = 25000;
+
+/**
+ * Query centres tiling the region box so every promised station falls
+ * inside a 25 km radius query: the county centre (the in-county
+ * hospital sensor), Millville, Atlantic City/Brigantine, Lewes, Dover,
+ * Ancora and Killens Pond.
+ */
+export const OPENAQ_QUERY_CENTRES = Object.freeze([
+  { lat: 39.15, lon: -74.85 },
+  { lat: 39.42, lon: -75.03 },
+  { lat: 39.36, lon: -74.43 },
+  { lat: 38.78, lon: -75.12 },
+  { lat: 39.16, lon: -75.52 },
+  { lat: 39.68, lon: -74.71 },
+  { lat: 38.99, lon: -75.59 },
+]);
+
 const READING_STALE_MS = 3 * 3600e3;
-const PARAMETERS = ['pm25', 'pm10', 'o3', 'no2', 'so2', 'co'];
+const PARAMETERS = ['pm25', 'pm1', 'pm10', 'o3', 'no2', 'so2', 'co'];
 export const PARAMETER_LABEL = Object.freeze({
   pm25: 'PM2.5',
+  pm1: 'PM1',
   pm10: 'PM10',
   o3: 'Ozone',
   no2: 'NO2',
@@ -205,7 +247,7 @@ export function toCanonicalUnits(parameter, value, units) {
   const v = num(value);
   if (v === null) return null;
   const u = String(units || '').toLowerCase();
-  if (parameter === 'pm25' || parameter === 'pm10') {
+  if (parameter === 'pm25' || parameter === 'pm1' || parameter === 'pm10') {
     if (u === 'mg/m³' || u === 'mg/m3') return v * 1000;
     return v; // µg/m³ as reported
   }
@@ -245,11 +287,15 @@ export function aqiForParameter(parameter, value, units) {
 // --- OpenAQ v3 shaping (pure; unit-tested) --------------------------------
 
 /**
- * The government monitors out of one /v3/locations payload: reference
- * monitors only (OpenAQ's isMonitor flag, or the AirNow provider that
- * carries the US government networks), inside the query box, de-duped,
- * nearest first. Low-cost sensor networks are deliberately excluded —
- * this source is the official record, not a crowd map.
+ * The locations out of the merged /v3/locations payloads: regulatory
+ * monitors (OpenAQ's isMonitor flag, or the AirNow provider that
+ * carries the US government networks) anywhere in the region box, PLUS
+ * any low-cost sensor inside Cape May County itself that reports
+ * PM2.5/PM1 — the county's one local data point (Cape May Court House
+ * Hospital, verified live 2026-12-14), flagged `lowCost` so no surface
+ * ever presents it as a monitor. De-duped, nearest first. Low-cost
+ * sensors outside the county stay excluded — this source is the
+ * official record plus that one labelled local sensor, not a crowd map.
  */
 export function selectOpenAqLocations(payload, centre = AQ_CENTRE) {
   const seen = new Set();
@@ -265,12 +311,9 @@ export function selectOpenAqLocations(payload, centre = AQ_CENTRE) {
       lon > OPENAQ_BBOX.east
     )
       continue;
-    const provider = String(loc?.provider?.name || '');
-    if (!(loc?.isMonitor === true || /airnow/i.test(provider))) continue;
     if (loc?.isMobile === true) continue;
     const id = num(loc?.id);
     if (id === null || seen.has(id)) continue;
-    seen.add(id);
     const sensors = new Map();
     for (const s of loc?.sensors || []) {
       const paramName = String(s?.parameter?.name || '').toLowerCase();
@@ -281,6 +324,23 @@ export function selectOpenAqLocations(payload, centre = AQ_CENTRE) {
         units: String(s?.parameter?.units || ''),
       });
     }
+    const provider = String(loc?.provider?.name || '');
+    const isMonitor = loc?.isMonitor === true || /airnow/i.test(provider);
+    if (!isMonitor) {
+      // A low-cost sensor earns a place only inside the county and only
+      // with a particle reading to show; parameters outside PARAMETERS
+      // (its temperature/humidity sensors) are never surfaced.
+      const inCounty =
+        lat >= CAPE_MAY_COUNTY_BBOX.south &&
+        lat <= CAPE_MAY_COUNTY_BBOX.north &&
+        lon >= CAPE_MAY_COUNTY_BBOX.west &&
+        lon <= CAPE_MAY_COUNTY_BBOX.east;
+      const hasParticles = [...sensors.values()].some(
+        (s) => s.parameter === 'pm25' || s.parameter === 'pm1',
+      );
+      if (!inCounty || !hasParticles) continue;
+    }
+    seen.add(id);
     locations.push({
       id,
       name: String(loc?.name || `Monitor ${id}`),
@@ -290,6 +350,7 @@ export function selectOpenAqLocations(payload, centre = AQ_CENTRE) {
       provider: provider || null,
       owner: loc?.owner?.name ? String(loc.owner.name) : null,
       distanceKm: Math.round(haversineKm(centre, { lat, lon })),
+      lowCost: !isMonitor,
       sensors,
     });
   }
@@ -319,7 +380,7 @@ export function shapeOpenAqFeatures(locations, latestById, now = Date.now()) {
         continue;
       readings[sensor.parameter] = {
         value,
-        units: sensor.units || BREAKPOINTS[sensor.parameter].canonical,
+        units: sensor.units || BREAKPOINTS[sensor.parameter]?.canonical || '',
         at: Number.isFinite(at) ? new Date(at).toISOString() : null,
         aqi: aqiForParameter(sensor.parameter, value, sensor.units),
       };
@@ -339,16 +400,20 @@ export function shapeOpenAqFeatures(locations, latestById, now = Date.now()) {
     }
     const category = aqiCategory(aqi);
     const title = loc.name;
+    const sensorTag = loc.lowCost
+      ? ' · low-cost sensor (not a regulatory monitor)'
+      : '';
     features.push({
       id: `openaq:${loc.id}`,
-      kind: 'air-quality-monitor',
+      kind: loc.lowCost ? 'air-quality-sensor' : 'air-quality-monitor',
       geometry: { type: 'Point', lat: loc.lat, lon: loc.lon },
       title,
       locality: loc.locality,
       provider: loc.provider,
       operator: loc.owner,
       distanceKm: loc.distanceKm,
-      regional: true,
+      regional: loc.lowCost !== true,
+      lowCost: loc.lowCost === true,
       status: reporting ? 'observed' : 'not-reporting',
       observedAt,
       readings,
@@ -358,18 +423,26 @@ export function shapeOpenAqFeatures(locations, latestById, now = Date.now()) {
       color: reporting && category ? category.color : '#6b7785',
       label: reporting
         ? aqi !== null
-          ? `${title} · AQI ${aqi} ${category.label} (${PARAMETER_LABEL[aqiParameter]}) · ${loc.distanceKm} km`
-          : `${title} · reporting · ${loc.distanceKm} km`
-        : `${title} · not reporting · ${loc.distanceKm} km`,
+          ? `${title} · AQI ${aqi} ${category.label} (${PARAMETER_LABEL[aqiParameter]}) · ${loc.distanceKm} km${sensorTag}`
+          : `${title} · reporting · ${loc.distanceKm} km${sensorTag}`
+        : `${title} · not reporting · ${loc.distanceKm} km${sensorTag}`,
       link: 'https://openaq.org/',
     });
   }
   return features;
 }
 
-/** The conditions summary: nearest monitor + worst current AQI. */
+/**
+ * The conditions summary: nearest REGULATORY monitor + worst current
+ * monitor AQI (the regional picture), plus the in-county low-cost
+ * sensor carried separately as `localSensor` — it never drives the
+ * regional nearest/worst figures.
+ */
 export function summarizeOpenAq(features) {
-  const reporting = (features || []).filter((f) => f.status === 'observed');
+  const all = features || [];
+  const monitors = all.filter((f) => !f.lowCost);
+  const sensors = all.filter((f) => f.lowCost);
+  const reporting = monitors.filter((f) => f.status === 'observed');
   const withAqi = reporting.filter((f) => f.aqi !== null);
   const worst = withAqi.length
     ? withAqi.reduce((a, b) => (b.aqi > a.aqi ? b : a))
@@ -384,13 +457,16 @@ export function summarizeOpenAq(features) {
           aqiCategory: f.aqiCategory,
           aqiParameter: f.aqiParameter,
           observedAt: f.observedAt,
+          lowCost: f.lowCost === true,
         }
       : null;
   return {
-    monitors: (features || []).length,
+    monitors: monitors.length,
+    lowCostSensors: sensors.length,
     reporting: reporting.length,
     regional: true,
-    nearest: brief((features || [])[0] || null),
+    nearest: brief(monitors[0] || null),
+    localSensor: brief(sensors[0] || null),
     worst: brief(worst),
   };
 }
@@ -398,9 +474,11 @@ export function summarizeOpenAq(features) {
 function emptySummary() {
   return {
     monitors: 0,
+    lowCostSensors: 0,
     reporting: 0,
     regional: true,
     nearest: null,
+    localSensor: null,
     worst: null,
   };
 }
@@ -423,14 +501,31 @@ export async function fetchOpenAqAirQuality({
     };
   }
   const headers = { 'X-API-Key': apiKey };
-  const bbox = `${OPENAQ_BBOX.west},${OPENAQ_BBOX.south},${OPENAQ_BBOX.east},${OPENAQ_BBOX.north}`;
-  const locationsPayload = await fetchJsonImpl(
-    `${API_BASE}/locations?bbox=${bbox}&limit=100`,
-    { headers },
+  // v3 caps `radius` at 25,000 m, so the region is tiled with one
+  // radius query per centre and the results merged (selection de-dupes
+  // by location id). A failed centre degrades the tile, not the source;
+  // only every centre failing is an error.
+  const payloads = await Promise.all(
+    OPENAQ_QUERY_CENTRES.map(async (c) => {
+      try {
+        return await fetchJsonImpl(
+          `${API_BASE}/locations?coordinates=${c.lat},${c.lon}&radius=${OPENAQ_QUERY_RADIUS_M}&limit=100`,
+          { headers },
+        );
+      } catch {
+        return null;
+      }
+    }),
   );
-  const locations = selectOpenAqLocations(locationsPayload);
+  if (payloads.every((p) => p === null))
+    throw new Error('OpenAQ locations queries failed for every centre');
+  const locations = selectOpenAqLocations({
+    results: payloads.flatMap((p) => p?.results || []),
+  });
   if (!locations.length)
-    throw new Error('OpenAQ lists no government monitors in the region box');
+    throw new Error(
+      'OpenAQ lists no government monitors or in-county sensors in the region',
+    );
   const latestById = new Map();
   await Promise.all(
     locations.map(async (loc) => {
@@ -457,7 +552,7 @@ async function load() {
 export const airQuality = createSource({
   name: 'air-quality-monitors',
   source: {
-    name: 'OpenAQ — government air-quality monitors (AirNow: NJ DEP, DNREC)',
+    name: 'OpenAQ — air-quality monitors and sensors (AirNow: NJ DEP, DNREC)',
     url: 'https://openaq.org/',
     license:
       'OpenAQ aggregation of U.S. government monitoring data (public domain at origin) — credit OpenAQ and the originating network (NJ DEP Bureau of Air Monitoring, Delaware DNREC via AirNow)',

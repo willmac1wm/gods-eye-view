@@ -388,14 +388,17 @@ export async function localConditions() {
     airQuality: {
       ...meta(aq),
       // Regional by construction: the nearest government monitor is
-      // ~34 km from the county centre and none is inside the county.
-      // Every value names its monitor and distance; never present these
-      // readings as conditions at a Cape May address.
+      // ~34 km from the county centre and no regulatory monitor is
+      // inside the county. The one in-county feature is a low-cost
+      // sensor (flagged lowCost), never a monitor. Every value names
+      // its station and distance; never present monitor readings as
+      // conditions at a Cape May address.
       regional: true,
       monitors: aq.features.map((f) => ({
         station: f.title,
         locality: f.locality,
         provider: f.provider,
+        lowCost: f.lowCost === true,
         distanceKm: f.distanceKm,
         status: f.status,
         observedAt: f.observedAt,
@@ -410,6 +413,7 @@ export async function localConditions() {
         ),
       })),
       nearest: aq.summary?.nearest ?? null,
+      localSensor: aq.summary?.localSensor ?? null,
       worst: aq.summary?.worst ?? null,
     },
     trafficIncidents: {
@@ -891,13 +895,13 @@ function conditionsText(c) {
       (m) => m.status === 'observed',
     );
     lines.push(
-      `AIR QUALITY (REGIONAL monitors — none inside Cape May County; values describe the monitor's area, not any Cape May address) ${stamp(c.airQuality)}: ${
+      `AIR QUALITY (REGIONAL monitors — no regulatory monitor inside Cape May County; the one in-county entry is a low-cost sensor, labelled as such; monitor values describe the monitor's area, not any Cape May address) ${stamp(c.airQuality)}: ${
         reporting.length
           ? reporting
               .slice(0, 4)
               .map(
                 (m) =>
-                  `${m.station} (${m.distanceKm} km away): AQI ${m.aqi ?? 'n/a'}${m.aqiCategory ? ` ${m.aqiCategory}` : ''}${m.aqiParameter ? ` (${PARAMETER_LABEL[m.aqiParameter] || m.aqiParameter})` : ''} at ${m.observedAt}`,
+                  `${m.station}${m.lowCost ? ' [low-cost sensor, not a regulatory monitor]' : ''} (${m.distanceKm} km away): AQI ${m.aqi ?? 'n/a'}${m.aqiCategory ? ` ${m.aqiCategory}` : ''}${m.aqiParameter ? ` (${PARAMETER_LABEL[m.aqiParameter] || m.aqiParameter})` : ''} at ${m.observedAt}`,
               )
               .join(' | ')
           : c.airQuality.status === 'unavailable'

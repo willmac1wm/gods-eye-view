@@ -877,6 +877,7 @@ function causewaysCardHtml(c) {
 function airQualityCardBody(aq) {
   const paramLabel = {
     pm25: 'PM2.5',
+    pm1: 'PM1',
     pm10: 'PM10',
     o3: 'ozone',
     no2: 'NO2',
@@ -884,7 +885,7 @@ function airQualityCardBody(aq) {
     co: 'CO',
   };
   const honesty =
-    '<p>No air-quality monitor sits inside Cape May County. These are the nearest government monitors (NJ DEP and Delaware DNREC, via OpenAQ / AirNow) — regional readings, not street-level conditions at any Cape May address.</p>';
+    '<p>No regulatory air-quality monitor sits inside Cape May County. The government monitors listed (NJ DEP and Delaware DNREC, via OpenAQ / AirNow) are regional readings, not street-level conditions at any Cape May address. Any in-county entry is a low-cost sensor, not a regulatory monitor, and is labelled as one.</p>';
   if (aq.status === 'unavailable')
     return `<p>${escapeHtml(aq.note || 'Air quality data is not available.')}</p>`;
   const reporting = (aq.monitors || []).filter((m) => m.status === 'observed');
@@ -894,6 +895,7 @@ function airQualityCardBody(aq) {
     const segments = [
       `<strong>${escapeHtml(m.station)}</strong> (${m.distanceKm} km away)`,
     ];
+    if (m.lowCost) segments.push('low-cost sensor — not a regulatory monitor');
     if (m.aqi != null)
       segments.push(
         `AQI <strong>${m.aqi}</strong> ${escapeHtml(m.aqiCategory || '')}${m.aqiParameter ? ` (${escapeHtml(paramLabel[m.aqiParameter] || m.aqiParameter)})` : ''}`,
