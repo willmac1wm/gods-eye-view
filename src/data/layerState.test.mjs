@@ -581,6 +581,7 @@ test('unknown and forbidden option fields are ignored while missing options use 
     models3dMode: 'all',
     selectedFlightsTrackingId: null,
     selectedMilitaryTrackingId: null,
+    milGovCategories: 'vglcrstundo',
   });
   assert.deepEqual(decoded.options.radio, { filter: 'news', volume: 0.35 });
 
@@ -746,12 +747,14 @@ test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, an
         models3dMode: 'proximity',
         selectedFlightsTrackingId: null,
         selectedMilitaryTrackingId: null,
+        milGovCategories: 'vglcrstundo',
       },
       {
         models3d: true,
         models3dMode: 'proximity',
         selectedFlightsTrackingId: null,
         selectedMilitaryTrackingId: null,
+        milGovCategories: 'vglcrstundo',
       },
     ],
     'a fresh boot restores the watch view, whose 3D params agree with the module initializers below',
@@ -945,10 +948,18 @@ test('a share link that carries 3D OFF still restores OFF at both aircraft layer
     shareCreatedAtMs: 1_000,
   });
   assert.deepEqual(calls.flights, [
-    { models3d: false, models3dMode: 'proximity' },
+    {
+      models3d: false,
+      models3dMode: 'proximity',
+      milGovCategories: 'vglcrstundo',
+    },
   ]);
   assert.deepEqual(calls.military, [
-    { models3d: false, models3dMode: 'proximity' },
+    {
+      models3d: false,
+      models3dMode: 'proximity',
+      milGovCategories: 'vglcrstundo',
+    },
   ]);
   assert.equal(coordinator.getDurableState().options.flights.models3d, false);
   coordinator.destroy();
@@ -1613,6 +1624,7 @@ test('later explicit params during init replace options without cancelling visib
     models3dMode: 'proximity',
     selectedFlightsTrackingId: null,
     selectedMilitaryTrackingId: null,
+    milGovCategories: 'vglcrstundo',
   });
   assert.equal(
     results.find((result) => result.layerId === 'flights').succeeded,
@@ -1667,6 +1679,7 @@ test('explicit navigation preserves unrelated visibility and option restoration'
     {
       models3d: true,
       models3dMode: 'all',
+      milGovCategories: 'vglcrstundo',
     },
   ]);
   assert.equal(
@@ -1734,6 +1747,7 @@ test('startup gesture clears passive Follow but preserves slow layer and display
     models3dMode: 'all',
     irBoost: true,
     selectedFlightsTrackingId: null,
+    milGovCategories: 'vglcrstundo',
   });
   assert.deepEqual(manager.getLayerParams('radio'), {
     filter: 'genre:r&b',
@@ -1807,7 +1821,11 @@ test('shared flight selection is deferred until destination refresh and then fol
   });
   await coordinator.start({ shareLayerState: state, shareCreatedAtMs: 1_000 });
   assert.deepEqual(paramsCalls, [
-    { models3d: true, models3dMode: 'proximity' },
+    {
+      models3d: true,
+      models3dMode: 'proximity',
+      milGovCategories: 'vglcrstundo',
+    },
   ]);
 
   const result = await coordinator.restoreShareTrackingSelection();

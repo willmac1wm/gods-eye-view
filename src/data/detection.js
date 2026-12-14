@@ -933,7 +933,9 @@ function _detectionKey(layerId, sourceId) {
 
 function _semanticPriority(obj) {
   if (obj.skipLabel) return 1000;
-  if (obj.tier === 'military') return 120;
+  // Category-tiered military contacts (cat_*) keep the military priority
+  // their plain 'military' tier had before brackets took category colours.
+  if (obj.tier === 'military' || obj.tier?.startsWith('cat_')) return 120;
   if (obj.type === 'CAM') return 50;
   if (obj.type === 'VEH') return 35;
   if (obj.type === 'AIR') return 30;
@@ -1436,7 +1438,14 @@ function _drawOverlay(frame) {
       cyberMapActive,
     );
     const bracketAlpha = admissionAlpha * sonarFactor;
-    if (bracketAlpha > 0) {
+    // An aircraft earns a bracket only while it is being tracked: followed
+    // individually (skipLabel), or in a military/government category the
+    // operator turned on for tracking in the Layers panel. The aircraft
+    // layers deliver that verdict as `bracket` on each object (see
+    // src/layers/aircraft/categories.js). Objects carrying no verdict —
+    // every non-aircraft layer — keep the bracket they have always had.
+    const bracketWanted = obj.type !== 'AIR' || obj.bracket !== false;
+    if (bracketAlpha > 0 && bracketWanted) {
       const transit = obj.tier?.startsWith('transit_');
       (transit ? appendTransitBracket : appendCornerBracket)(
         pathFor(
@@ -1477,7 +1486,7 @@ function _drawOverlay(frame) {
     }
 
     if (obj.skipLabel) {
-      if (bracketAlpha > 0) protectedVisibleCount++;
+      if (bracketAlpha > 0 && bracketWanted) protectedVisibleCount++;
       continue;
     }
 
