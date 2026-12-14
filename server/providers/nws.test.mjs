@@ -3,9 +3,13 @@ import test from 'node:test';
 import { normalizeNwsAlerts, nwsAlertsUrl, nwsProxy } from './nws.js';
 
 test('nwsAlertsUrl queries the Cape May County zones', () => {
+  // Verified live 2026-12-13: NJZ023 = "Cape May", NJZ024 = "Atlantic
+  // Coastal Cape May", ANZ431 = Delaware Bay south, ANZ453 = Great Egg
+  // Inlet to Cape May, ANZ454 = Cape May to Cape Henlopen (all PHI).
+  // NJZ027 is "Southeastern Burlington" and must not be included.
   assert.equal(
     nwsAlertsUrl(),
-    'https://api.weather.gov/alerts/active?zone=NJZ023,NJZ024',
+    'https://api.weather.gov/alerts/active?zone=NJZ023,NJZ024,ANZ431,ANZ453,ANZ454',
   );
 });
 
