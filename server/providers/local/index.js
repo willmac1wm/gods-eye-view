@@ -15,6 +15,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { nwsAlerts } from './nwsAlerts.js';
 import { gauges } from './gauges.js';
+import { mpingReports, MPING_TERMS_FLAG } from './mping.js';
+import { stormReports } from './stormReports.js';
 import { outages } from './outages.js';
 import {
   facilities,
@@ -28,8 +30,10 @@ import {
   airportRadio,
 } from './marineAir.js';
 import { news } from './news.js';
+import { mesonet } from './mesonet.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
+import { installMediaSubmissionRoutes } from './mediaSubmission.js';
 import { installAuthRoutes } from './auth.js';
 import { installWatchRoutes } from './watchList.js';
 import { eventsRoute, installEventLog } from './eventLog.js';
@@ -125,6 +129,7 @@ const publicSafetyCalls = createSource({
 
 export const LOCAL_SOURCES = {
   'nws-alerts': nwsAlerts,
+  'storm-reports': stormReports,
   'tide-gauges': gauges,
   'power-outages': outages,
   'emergency-facilities': facilities,
@@ -136,6 +141,8 @@ export const LOCAL_SOURCES = {
   'airport-radio': airportRadio,
   'public-safety-calls': publicSafetyCalls,
   'local-news': news,
+  'mping-reports': mpingReports,
+  mesonet,
 };
 
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
@@ -174,21 +181,35 @@ export async function localConditions() {
       return { status: 'unavailable', note: error.message, features: [] };
     }
   };
-  const [alerts, gauge, outage, buoy, metar, incidents, calls, flood] =
-    await Promise.all([
-      get('nws-alerts'),
-      get('tide-gauges'),
-      get('power-outages'),
-      get('marine-buoys'),
-      get('airport-weather'),
-      get('traffic-incidents'),
-      get('public-safety-calls'),
-      predictedFloodingPlan().catch((e) => ({
-        status: 'unavailable',
-        note: e.message,
-        anchors: [],
-      })),
-    ]);
+  const [
+    alerts,
+    gauge,
+    outage,
+    buoy,
+    metar,
+    incidents,
+    calls,
+    flood,
+    storm,
+    meso,
+    mping,
+  ] = await Promise.all([
+    get('nws-alerts'),
+    get('tide-gauges'),
+    get('power-outages'),
+    get('marine-buoys'),
+    get('airport-weather'),
+    get('traffic-incidents'),
+    get('public-safety-calls'),
+    predictedFloodingPlan().catch((e) => ({
+      status: 'unavailable',
+      note: e.message,
+      anchors: [],
+    })),
+    get('storm-reports'),
+    get('mesonet'),
+    get('mping-reports'),
+  ]);
   let eventsSnap = null;
   try {
     const [, evBody] = eventsRoute(new URLSearchParams({ limit: '12' }));
@@ -215,6 +236,17 @@ export async function localConditions() {
         area: a.areaDesc,
         expires: a.expires,
         headline: a.headline,
+      })),
+    },
+    stormReports: {
+      ...meta(storm),
+      count: storm.features.length,
+      items: storm.features.slice(0, 10).map((f) => ({
+        type: f.reportType,
+        place: f.city || f.county || null,
+        magnitude: f.magnitudeText,
+        observedAt: f.observedAt,
+        narrative: f.narrative,
       })),
     },
     floodGauges: {
@@ -321,6 +353,33 @@ export async function localConditions() {
           observedAt: f.observedAt,
           raw: f.rawMetar,
         })),
+    },
+    mping: {
+      ...meta(mping),
+      // Terms flag carried verbatim wherever this source is labelled:
+      // redistribution terms are unverified with NSSL; monitoring/display
+      // use only — never a licensed or redistributable feed.
+      terms: MPING_TERMS_FLAG,
+      count: mping.features.length,
+      items: mping.features.slice(0, 8).map((f) => ({
+        type: f.title,
+        category: f.category,
+        description: f.description,
+        observedAt: f.observedAt || null,
+      })),
+    },
+    mesonet: {
+      ...meta(meso),
+      stations: meso.features.map((f) => ({
+        station: f.title,
+        status: f.status,
+        observedAt: f.observedAt,
+        tempF: f.reading?.tempF ?? null,
+        windMph: f.reading?.windMph ?? null,
+        gustMph: f.reading?.gustMph ?? null,
+        precip24hIn: f.reading?.precip24hIn ?? null,
+      })),
+      maxGust: meso.summary?.maxGust ?? null,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -651,6 +710,8 @@ async function eventEnvelopes() {
 export function localAwarenessProxy() {
   function install(server) {
     installLegalRoutes(server);
+    // Resident media submission door (/submit): private, pending review.
+    installMediaSubmissionRoutes(server);
     installAuthRoutes(server);
     // Members' watched places, and push alerts for incidents near them.
     installWatchRoutes(server, { loadEnvelopes: watchEnvelopes });
@@ -741,6 +802,11 @@ function conditionsText(c) {
   lines.push(
     `NWS ALERTS ${stamp(c.alerts)}: ${c.alerts.active.length ? c.alerts.active.map((a) => `${a.event}${a.severity ? ` (${a.severity})` : ''} for ${a.area || 'area not stated'}, until ${a.expires || 'not stated'}`).join(' | ') : c.alerts.status === 'unavailable' ? 'UNAVAILABLE' : 'none active'}`,
   );
+  if (c.stormReports) {
+    lines.push(
+      `STORM REPORTS (LOCAL STORM REPORTS, LAST 24 H) ${stamp(c.stormReports)}: ${c.stormReports.count ? c.stormReports.items.map((r) => `${r.type}${r.magnitude ? ` ${r.magnitude}` : ''} at ${r.place || 'South Jersey'} (${r.observedAt})${r.narrative ? ` — ${r.narrative.slice(0, 120)}` : ''}`).join(' | ') : c.stormReports.status === 'unavailable' ? 'UNAVAILABLE' : 'none in the last 24 hours'}`,
+    );
+  }
   lines.push(
     `FLOOD GAUGES ${stamp(c.floodGauges)}: ${c.floodGauges.reporting ?? '?'} gauges reporting; at/above flood stage: ${c.floodGauges.atOrAboveFloodStage.length ? c.floodGauges.atOrAboveFloodStage.map((g) => `${g.gauge} ${g.category}${g.observedNow ? ' (OBSERVED now)' : ` (FORECAST for ${g.forecastTime})`}`).join(' | ') : 'none'}`,
   );
@@ -777,6 +843,17 @@ function conditionsText(c) {
   );
   lines.push(
     `AIRPORT WEATHER ${stamp(c.airports)}: ${c.airports.local.map((a) => `${a.airport}: ${a.category || 'n/a'}, wind ${a.windKt ?? 'n/a'}${a.gustKt ? `G${a.gustKt}` : ''} kt, ${a.tempF ?? 'n/a'}F at ${a.observedAt}`).join(' | ') || 'n/a'}`,
+  );
+  lines.push(
+    `MESONET (Rutgers NJWxNet) ${stamp(c.mesonet)}: ${
+      c.mesonet.stations
+        .filter((s) => s.status === 'observed')
+        .map(
+          (s) =>
+            `${s.station}: ${s.tempF ?? 'n/a'}°F, wind ${s.windMph ?? 'n/a'} mph${s.gustMph != null ? ` gusting ${s.gustMph} mph` : ''}, rain 24h ${s.precip24hIn ?? 'n/a'} in at ${s.observedAt}`,
+        )
+        .join(' | ') || 'no stations reporting'
+    }`,
   );
   lines.push(
     `TRAFFIC INCIDENTS ${stamp(c.trafficIncidents)}: ${c.trafficIncidents.count} in the three-county area${

@@ -5,7 +5,7 @@
  * Every source here is keyless and public:
  *   - the county envelopes the Local panel already serves (Fire Wire scanner
  *     calls, traffic incidents, approved community reports, NOAA gauges, NWS
- *     alerts, Atlantic City Electric outages), handed in by index.js;
+ *     alerts, MassOutage outages), handed in by index.js;
  *   - adsb.lol /v2/mil (military-flagged ADS-B), one request per sweep;
  *   - NOAA NHC CurrentStorms.json, at most every 15 minutes;
  *   - FAA NAS Status (airport ground stops and delays), one request per sweep.
@@ -1093,7 +1093,7 @@ export function alertObservations(env, now = Date.now()) {
   return { active, partial };
 }
 
-/** Atlantic City Electric customers out in Cape May County, by threshold band. */
+/** MassOutage-reported customers out in Cape May County, by threshold band. */
 export const OUTAGE_BANDS = [100, 500, 1000, 5000];
 export const outageBand = (out) =>
   OUTAGE_BANDS.filter((threshold) => out >= threshold).length;
@@ -1134,7 +1134,7 @@ export function outageObservations(env) {
         key: OUTAGE_KEY,
         kind: 'outage',
         layer: 'power-outages',
-        source: 'Atlantic City Electric',
+        source: 'MassOutage',
         at: null,
         lat: point?.lat ?? null,
         lon: point?.lon ?? null,

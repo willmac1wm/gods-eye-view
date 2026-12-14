@@ -36,6 +36,9 @@ How to read this:
 | **Esri World Imagery** (ArcGIS Online tile service)                   | The keyless satellite basemap — the default landing when no Google/ion credential is configured, and the "Esri Satellite" map stack | [Esri Master Agreement](https://www.esri.com/en-us/legal/terms/full-master-agreement): the public World Imagery service is usable in public-facing apps with attribution; no key is required for this classic endpoint, but Esri governs and can change access — an app at scale should review current ArcGIS Location Platform terms                 | "Powered by Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community" (provider carries the service's own credit line) |
 | **USGS**                                                              | Earthquakes                                                                                                                         | U.S. public domain                                                                                                                                                                                                                                                                                                                                    | "Data courtesy of the U.S. Geological Survey"                                                                                               |
 | **NOAA CO-OPS**                                                       | Tides & water levels                                                                                                                  | U.S. public domain                                                                                                                                                                                                                                                                                                                                    | "Data courtesy of NOAA CO-OPS"                                                                                                              |
+| **NOAA/NSSL mPING** (`mping.ou.edu` display endpoint) | Crowd-sourced weather reports (precip type, hail, wind damage, flooding) in the South Jersey box, via the Local panel source `/api/local/mping-reports`. **MONITORING/DISPLAY ONLY** | **Redistribution terms are UNVERIFIED with NSSL — monitoring/display use only. This is not a licensed or redistributable feed.** | "NOAA/NSSL mPING (crowd-sourced weather reports) — monitoring/display only" |
+| **Iowa Environmental Mesonet (IEM) / NWS Local Storm Reports** (`mesonet.agron.iastate.edu/geojson/lsr.geojson`) | Storm Reports local layer: structured, geolocated Local Storm Reports (tornado, hail, wind damage, flooding) issued by NWS Mount Holly (PHI) for the South Jersey bbox, polled every ~90 s with a 24 h lookback. Keyless | IEM data may be used freely by anyone for any lawful purpose (including commercial); underlying reports are NWS public domain | "Iowa Environmental Mesonet / NWS" |
+| **Rutgers NJWxNet** (`njweather.org/export/maps`) | Local mesonet stations (`/api/local/mesonet`): the three Cape May County stations — Cape May Court House (148), West Cape May (261), Woodbine (296) — latest temperature, dew point, humidity, pressure, wind/gust and precipitation from the site's own public map exports (`maplayers.json` → newest 5-minute GeoJSON snapshot). Keyless, no account; 5-minute server cache matching the network's 5-minute polling, stale after 15 minutes | Public university data (Office of the NJ State Climatologist, Rutgers University), published for public use at njweather.org; no restrictive data-use terms on the site (checked 2026-12-13); usable with credit. Cost: $0, no key | "Rutgers NJWxNet" — credited in the source envelope, on every station feature, and in the local-conditions summary |
 | **MassOutage** (`massoutage.com`)                                     | Power outages, Cape May County (FIPS 34009): customers out, per-town breakdown, threshold alerts                                                                                                                                                                                                                                                                                                            | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): unofficial aggregate of public utility + government data; keyless tier 5 req/5 min per IP, optional free key (`MASSOUTAGE_API_KEY`) sent as `Authorization: Bearer`; fetched through the same-origin `/api/outages` proxy (5-minute server cache, 3 calls per refresh). PowerOutage.us is NOT a source: its terms prohibit scraping and its API is paid | "MassOutage (massoutage.com), unofficial aggregate, as of <time>" |
 | **U.S. Energy Information Administration (EIA)** (`api.eia.gov/v2`) | Weekly fuel prices: regular gasoline + diesel (Central Atlantic PADD 1B regional proxy — no New Jersey gasoline series exists) and residential heating oil (real New Jersey series). Fetched through the same-origin `/api/fuel` proxy (6-hour server cache, 2 calls per refresh); requires `EIA_API_KEY` — without a key the layer hides its card and never fabricates a price | U.S. public domain (federal data); [EIA Open Data API terms](https://www.eia.gov/opendata/registration.php) — free key, email-only registration, key sent as `X-Api-Key` header (never in the URL or logs) | "U.S. Energy Information Administration (EIA)" |
 | **USGS Water Data API v1** (`api.waterdata.usgs.gov/ogcapi/v1`) | River gauges: gage height + discharge, latest continuous readings for 01411000 (Great Egg Harbor River at Folsom) and 01411300 (Tuckahoe River at Head of River). One batched call per refresh through the same-origin `/api/gauges` proxy (15-minute server cache); keyless, no token needed | U.S. public domain | "Data courtesy of the U.S. Geological Survey" |
@@ -141,6 +144,23 @@ GEV’s browser Local RTL-SDR (broadcast FM + ADS-B WebUSB below) is a separate 
 ### Fire Wire group reports (human-posted scanner reports)
 
 The Cape May County Fire Wire Facebook group is a **detection** source: residents post dispatch details they heard on scanners, and incident escalations arrive as comments on the post. Under William's 2026-12-13 ruling the group is a usable source with per-post attribution. `tools/firewire_poller` reads it read-only through William's own linked Facebook account via the Muse facebook connector (three read subcommands only; it never posts, comments or reacts), parses post + comment text with `sidecar/app/dispatch_parse.py`, and writes a JSON feed (`firewire-group-feed/1`) that `sidecar/app/firewire_group.py` serves at `/api/firewire/*` and folds into `news_alerts`. Every record is labelled "Fire Wire group — human-posted scanner report" with the post author and URL; it is not an official CAD feed and is never presented as one. Public locations are block-level (the as-reported address stays in the internal record). Resident media is linked, never downloaded or re-uploaded; publishable copies arrive only through the resident submission door (`/submit`). No key, no cost. Design: `docs/FIREWIRE-GROUP.md`.
+
+### Dispatch audio archive (sidecar, local receiver only)
+
+The dispatch audio archive (`sidecar/app/audio_archive.py`, design:
+`docs/AUDIO-ARCHIVE.md`) records what the **local** SDR receiver hears —
+there is no fetched service and no upstream: the receiver (SDRTrunk /
+recorder on Legion, hardware pending) drops audio files into the
+sidecar's ingest folder, the sidecar transcribes them with **local**
+Whisper (faster-whisper or an operator STT command; never a cloud speech
+API), parses them with the Fire Wire dispatch grammar, and stores audio +
+transcript + timestamps permanently in its own SQLite store, searchable
+via `/api/audio/*`. Cost: free (local hardware + local models only).
+**Broadcastify is not a source and never will be** (banned Dec 2026).
+NJICS county talkgroups are in the clear; NJSP and Ocean City PD are
+encrypted, so NJSP-covered towns (Upper, Dennis, Woodbine, West Cape
+May, Cape May Point) have no police audio — the archive's status surface
+states that gap rather than implying coverage.
 
 ### Local receiver input (not fetched from a service)
 
@@ -460,14 +480,26 @@ Authority". Open item: `NJ511_API_KEY` — William supplies it from
 The optional nws-alert-card layer is a plain-English card over the
 existing NWS feed — not a new fetch. It reuses the native NWS provider
 that landed in PR #17 (`server/providers/nws.js`, `/api/nws`, zones
-NJZ023 + NJZ024, keyless) and adds plain-language glosses of the 22
+NJZ023 + NJZ024 + marine zones ANZ431 + ANZ453 + ANZ454, keyless) and
+adds plain-language glosses of the 22
 alert types in the layer, plus the NWS `instruction` text shown
 verbatim (safety instructions come from NWS, never paraphrased; when
 NWS sends no instruction the card falls back to the gloss action).
 A9 extends the provider's `normalizeNwsAlerts` with the card fields
 (`instruction`, `description`, `effective`, `expires`, `onset`,
 `senderName`) — additive only; existing tests assert properties, not
-whole objects. Verified live 2026-11-16: `GET
+whole objects. Zone list re-verified live 2026-12-13:
+NJZ023 is the forecast zone "Cape May" and NJZ024 is "Atlantic
+Coastal Cape May" (both NWS Mount Holly / PHI); ANZ431 is the marine
+zone "Delaware Bay waters south of East Point NJ to Slaughter Beach
+DE", ANZ453 is "Coastal waters from Great Egg Inlet to Cape May NJ
+out 20 NM" and ANZ454 is "Coastal waters from Cape May NJ to Cape
+Henlopen DE out 20 NM". NJZ027 is NOT a Cape May zone — live metadata
+names it "Southeastern Burlington" — and is excluded. At
+2026-12-13T14:51Z the land zones had 0 active alerts while the marine
+zones carried a Gale Watch (issued Dec 13 01:46 EST by NWS Mount
+Holly), which the old land-only zone list missed entirely. Verified
+live 2026-11-16: `GET
 https://api.weather.gov/alerts/active?zone=NJZ023` answers HTTP 200
 with `features: []` (0 active — a quiet night, the expected steady
 state); NJZ024 also 200. Past-alert fixtures (Sep 1–Nov 16, 2026): a
@@ -824,8 +856,10 @@ The former bundled 2026-05-25 snapshot was removed 2026-07-16.
 
 APRS / CWOP weather stations are **fetched live at runtime** through the
 same-origin `/api/aprs` server-side proxy, which makes one batched
-`what=wx` call for six Cape May County stations (KC2DUX, DW8913, FW2611,
-K2GFM, CW8812, FW6400) every 5 minutes, only while the layer is enabled
+`what=wx` call for six stations serving Cape May County (KC2DUX, DW8913,
+FW2611 in-county; K2GFM, CW8812, FW6400 just north in Atlantic County —
+the nearest mainland coverage for the county's northern edge, see
+`src/layers/aprs/stations.js`) every 5 minutes, only while the layer is enabled
 (aprs.fi sends no CORS headers, and the key must never reach the browser).
 Requires a free `APRSFI_API_KEY` (aprs.fi account settings); the layer is
 empty without it. The proxy keeps a 5-minute memory cache only — no disk
@@ -854,6 +888,29 @@ incidents, so it is not a runtime source here; the per-town areas
 endpoint (with bounding boxes) carries the map geometry instead.
 Credit: "MassOutage (massoutage.com), unofficial aggregate, as of
 <time>".
+
+The Local panel's town-by-town `power-outages` source
+(`server/providers/local/outages.js`) uses the same MassOutage live API
+for Cape May (34009), Atlantic (34001) and Cumberland (34011) counties:
+county headline + per-town areas per county, 6 calls on a 10-minute TTL,
+town points at the centre of each area bbox. **Removed 2026-12-13:** that
+source previously polled Atlantic City Electric's own outage-map backend
+(Exelon's Kubra Storm Center) with hardcoded view IDs and a browser-style
+User-Agent; Exelon's terms prohibit automated collection from its sites,
+so it is no longer a runtime source anywhere in the local panel.
+Counts in both layers are aggregator-reported, not utility-authoritative.
+
+**EAGLE-I / ODIN check (2026-12-13, live):** DOE's EAGLE-I platform is
+account-gated (accounts for state/local/tribal/territorial emergency
+managers); its public release is the historical 2014–2023 county dataset
+(ORNL, via figshare, CC BY 4.0) — history, not current counts. ORNL's
+ODIN publishes public outage views on its site but no public,
+account-free, fetchable county-level API for current counts was found.
+Neither is a runtime source. MassOutage already reads DOE/ORNL ODIN as
+one of its live sources (visible in the live responses' `meta.sources`),
+so ODIN reporting corroborates the MassOutage figures indirectly;
+EAGLE-I remains the official confirmation path named in the credit
+line above. No accounts were created for this check.
 
 ### EIA — weekly fuel prices (gasoline / diesel / heating oil)
 
@@ -892,7 +949,11 @@ path); the legacy endpoint is NOT used — it retires 2027-02-22. Sites:
 01411300 Tuckahoe River at Head of River (39.3069, -74.8206, in
 county). 01411315 was excluded — it exists as a monitoring location
 but returns zero latest-continuous features (no live telemetry), and
-01411175 was excluded as stale since 2026-09-26. Verified live
+01411175 was excluded as stale since 2026-09-26. 01411320 (Great Egg
+Harbor Bay at Ocean City) was checked 2026-12-13 and also excluded: the
+monitoring location exists, but its latest-continuous feed carries only
+water temperature (00010) and a secondary series (72279) — zero features
+for the 00060/00065 parameters this layer renders. Verified live
 2026-11-16: 01411000 discharge 67.6 ft³/s, gage height 3.76 ft at
 17:00 UTC; 01411300 gage height 3.94 ft at 16:20 UTC, discharge
 17.4 ft³/s at 16:05 UTC, all Provisional. **Gage height is gage
@@ -904,6 +965,12 @@ reading with a real value, and EQUIP-only means missing, never 0. A
 newest reading older than 2 h marks the pin stale (orange; current is
 sky-blue). Data is U.S. public domain.
 Credit: "Data courtesy of the U.S. Geological Survey".
+
+### mPING — NOAA/NSSL crowd-sourced weather reports (MONITORING/DISPLAY ONLY)
+
+**Redistribution terms are UNVERIFIED with NSSL — monitoring/display use only. This is not a licensed or redistributable feed.** That flag is carried verbatim in the source code (`MPING_TERMS_FLAG` in `server/providers/local/mping.js`), in the source envelope's `source.license` and `note`, in every feature's `terms` field, in `/api/local/conditions`, and in the Local panel card label. Nothing in this app may describe mPING as a licensed or redistributable feed until NSSL confirms redistribution terms in writing.
+
+mPING reports (precipitation type, hail, wind damage, flooding) submitted from the public mPING app are **fetched live at runtime** by the server-side local source `mping-reports` (`GET /api/local/mping-reports`, 5-minute cache), filtered to the South Jersey box. Data path, verified live 2026-12-13: the public display at https://mping.ou.edu/display/ loads `/static/mping/js/display.js`, which polls the display's own endpoint `GET https://mping.ou.edu/mping/api/v2/reports.geojson`. A bare request to that endpoint answers **401** — it requires the anonymous session cookie the display page itself sets on visit. No account, key or login exists in the flow; the source performs exactly that handshake (GET the display page, keep its session cookie, GET the GeoJSON). The endpoint returns a national rolling window of roughly the last 4 hours (77 reports on 2026-12-13, obtime range 10:55–14:52 UTC, fields: `id`, Point geometry, `obtime`, `category`, `description`, `description_id`). There were **zero reports in New Jersey** in that live sample — county density is thin on a quiet day and real during storms, and the panel says so when the window is empty. Reports are crowd-sourced and unconfirmed: every feature carries `status: 'unverified'`. Test/None placeholder categories are dropped. Credit: "NOAA/NSSL mPING (crowd-sourced weather reports) — monitoring/display only".
 
 ### FAA NAS Status — airport ground stops, delays and closures
 

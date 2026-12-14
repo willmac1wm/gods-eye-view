@@ -17,6 +17,41 @@ import { createSource, fetchJson, num } from './core.js';
 const NWPS = 'https://api.water.noaa.gov/nwps/v1';
 const BBOX =
   'bbox.xmin=-75.45&bbox.ymin=38.85&bbox.xmax=-74.30&bbox.ymax=39.75&srid=EPSG_4326';
+/**
+ * The in-county NWPS catalog this layer is expected to cover. Coverage was
+ * incidental (whatever the bbox happened to return) until 2026-12-13, when
+ * all seven LIDs were verified live in the bbox response:
+ *   CAPN4 4.59 ft 2026-12-13T14:06Z, SHBN4 4.32 ft 14:18Z,
+ *   ONCN4 3.91 ft 14:24Z, AVLN4 3.73 ft 13:24Z, SICN4 3.94 ft 14:00Z,
+ *   SDNN4 4.67 ft 14:24Z, TUKN4 4.22 ft 14:20Z (all ft MLLW, no_flooding).
+ * The eighth catalog station, CMAN4 (Delaware Bay at Cape May), is NOT an
+ * NWPS expectation here: it is covered by NDBC realtime2 (CMAN4.txt —
+ * uppercase; verified live 2026-12-13, latest row 14:00Z) and by CO-OPS
+ * station 8536110, whose SHEF code is CMAN4. NWPS also lists CMAN4 in the
+ * bbox (4.96 ft 14:30Z on 2026-12-13); that is a bonus, not the pinned path.
+ * load() reports any missing LID in the envelope note instead of letting a
+ * catalog gauge silently vanish.
+ */
+export const NWPS_EXPECTED_LIDS = Object.freeze([
+  'CAPN4',
+  'SHBN4',
+  'ONCN4',
+  'AVLN4',
+  'SICN4',
+  'SDNN4',
+  'TUKN4',
+]);
+
+/** Which expected catalog LIDs a raw NWPS bbox payload does / does not carry. */
+export function nwpsCatalogCoverage(rawGauges) {
+  const present = new Set(
+    (Array.isArray(rawGauges) ? rawGauges : []).map((g) => g?.lid),
+  );
+  return {
+    present: NWPS_EXPECTED_LIDS.filter((lid) => present.has(lid)),
+    missing: NWPS_EXPECTED_LIDS.filter((lid) => !present.has(lid)),
+  };
+}
 const OBS_STALE_MS = 3 * 3600e3;
 const COOPS = 'https://api.tidesandcurrents.noaa.gov/api/prod/datagetter';
 const TIDE_STATIONS = [
@@ -164,6 +199,12 @@ async function load() {
   const notes = [];
   try {
     const d = await fetchJson(`${NWPS}/gauges?${BBOX}`);
+    const coverage = nwpsCatalogCoverage(d.gauges || []);
+    if (coverage.missing.length) {
+      notes.push(
+        `NWPS catalog gauges missing from bbox response: ${coverage.missing.join(', ')}`,
+      );
+    }
     const raw = (d.gauges || []).filter(
       (g) => (g?.state?.abbreviation || 'NJ') === 'NJ',
     );

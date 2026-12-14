@@ -1258,7 +1258,7 @@ test('summary: busy, worst first, each line with its source', () => {
       'NWS',
       'Fire Wire scanner · TomTom traffic',
       'NOAA water gauges',
-      'Atlantic City Electric',
+      'MassOutage',
       'FAA',
       'adsb.lol',
     ],

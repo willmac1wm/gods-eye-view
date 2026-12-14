@@ -23,6 +23,13 @@ rewritten in Node.
   reporter that clusters fresh items, drafts a post, gates it, and stores
   it as `published`/`review` in `news_posts`. One writer pass per 5-min
   cycle; inert without `GEMINI_API_KEY`.
+- **Dispatch audio archive** (`app/audio_archive.py`): the permanent,
+  searchable record of local receiver dispatch audio — audio file +
+  local-Whisper transcript + timestamps + channel/agency + the parsed
+  incident, in its own SQLite store (`sidecar/data/audio_archive.db`).
+  Ingest is a receiver drop folder scanned every 60 s; transcription is
+  local only; retention is permanent. Broadcastify is banned and is not
+  an ingest path. Design: `docs/AUDIO-ARCHIVE.md`.
 - **HTTP front** (`main.py`, FastAPI): the endpoints below, on
   **127.0.0.1:8120 (loopback only)**. The Node app reaches it via
   `server/providers/sidecar.js` (`SIDECAR_URL`, default
@@ -37,6 +44,10 @@ rewritten in Node.
 | GET | `/api/news/status` | `news_ingest.status()` (per-source health) |
 | GET | `/api/alerts?limit=10` | `news_ingest.latest_alerts()` |
 | GET | `/api/alerts/{incident_key}` | one alert + incident report |
+| GET | `/api/audio/status` | `audio_archive.status()` (archive counts + coverage) |
+| GET | `/api/audio/search?q=&channel=&from_ms=&to_ms=` | `audio_archive.search()` |
+| GET | `/api/audio/recent` | newest archived dispatch calls |
+| GET | `/api/audio/{id}` / `/api/audio/{id}.<ext>` | one archive record / its audio |
 | GET | `/news` | published posts (HTML) |
 | GET | `/news/feed.xml` | published posts as RSS 2.0 |
 | GET | `/news/{slug}` | one published article (HTML) |
