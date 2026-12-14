@@ -15,6 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { nwsAlerts } from './nwsAlerts.js';
 import { gauges } from './gauges.js';
+import { mpingReports, MPING_TERMS_FLAG } from './mping.js';
 import { stormReports } from './stormReports.js';
 import { outages } from './outages.js';
 import {
@@ -139,6 +140,7 @@ export const LOCAL_SOURCES = {
   'airport-radio': airportRadio,
   'public-safety-calls': publicSafetyCalls,
   'local-news': news,
+  'mping-reports': mpingReports,
   mesonet,
 };
 
@@ -189,6 +191,7 @@ export async function localConditions() {
     flood,
     storm,
     meso,
+    mping,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -204,6 +207,7 @@ export async function localConditions() {
     })),
     get('storm-reports'),
     get('mesonet'),
+    get('mping-reports'),
   ]);
   let eventsSnap = null;
   try {
@@ -348,6 +352,20 @@ export async function localConditions() {
           observedAt: f.observedAt,
           raw: f.rawMetar,
         })),
+    },
+    mping: {
+      ...meta(mping),
+      // Terms flag carried verbatim wherever this source is labelled:
+      // redistribution terms are unverified with NSSL; monitoring/display
+      // use only — never a licensed or redistributable feed.
+      terms: MPING_TERMS_FLAG,
+      count: mping.features.length,
+      items: mping.features.slice(0, 8).map((f) => ({
+        type: f.title,
+        category: f.category,
+        description: f.description,
+        observedAt: f.observedAt || null,
+      })),
     },
     mesonet: {
       ...meta(meso),

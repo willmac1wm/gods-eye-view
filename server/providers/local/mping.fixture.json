@@ -1,0 +1,141 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "id": 5014745,
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -87.2529432,
+     30.4661367
+    ]
+   },
+   "properties": {
+    "obtime": "2026-12-13T12:03:45Z",
+    "category": "Flood",
+    "description": "Street/road flooding; Street/road closed; Vehicles stranded",
+    "description_id": 41
+   }
+  },
+  {
+   "id": 5014746,
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -84.33487968759668,
+     46.514848993496365
+    ]
+   },
+   "properties": {
+    "obtime": "2026-12-13T12:07:07Z",
+    "category": "Storm Damage",
+    "description": "1\u201d Tree limbs broken",
+    "description_id": 64
+   }
+  },
+  {
+   "id": 5014732,
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -81.10204038333333,
+     39.84830458333333
+    ]
+   },
+   "properties": {
+    "obtime": "2026-12-13T10:55:14Z",
+    "category": "Rain/Snow",
+    "description": "Rain",
+    "description_id": 3
+   }
+  },
+  {
+   "id": 5014740,
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -95.53071296466103,
+     29.637140913887425
+    ]
+   },
+   "properties": {
+    "obtime": "2026-12-13T11:42:02Z",
+    "category": "Reduced Visibility",
+    "description": "Dense Fog",
+    "description_id": 45
+   }
+  },
+  {
+   "id": 5014761,
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -88.9718492,
+     37.5541367
+    ]
+   },
+   "properties": {
+    "obtime": "2026-12-13T12:52:25Z",
+    "category": "Test",
+    "description": "NULL",
+    "description_id": 1
+   }
+  },
+  {
+   "id": 5014734,
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -80.8295209,
+     35.2360428
+    ]
+   },
+   "properties": {
+    "obtime": "2026-12-13T11:04:25Z",
+    "category": "None",
+    "description": "NULL",
+    "description_id": 2
+   }
+  },
+  {
+   "id": 5014738,
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -117.2367732,
+     47.6818011
+    ]
+   },
+   "properties": {
+    "obtime": "2026-12-13T11:14:56Z",
+    "category": "Winter Weather Impacts",
+    "description": "Snow accumulating on roads and sidewalks",
+    "description_id": 59
+   }
+  },
+  {
+   "id": 5014733,
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -81.4795657,
+     40.998422
+    ]
+   },
+   "properties": {
+    "obtime": "2026-12-13T10:59:30Z",
+    "category": "Rain/Snow",
+    "description": "Rain",
+    "description_id": 3
+   }
+  }
+ ]
+}
