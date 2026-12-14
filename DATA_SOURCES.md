@@ -141,6 +141,23 @@ GEV serves `/api/cape/*` from an in-app quiet store (optional legacy `FIREWIRE_U
 
 GEV’s browser Local RTL-SDR (broadcast FM + ADS-B WebUSB below) is a separate hobbyist feature and is **not** the Fire Wire public-safety ingest path.
 
+### Dispatch audio archive (sidecar, local receiver only)
+
+The dispatch audio archive (`sidecar/app/audio_archive.py`, design:
+`docs/AUDIO-ARCHIVE.md`) records what the **local** SDR receiver hears —
+there is no fetched service and no upstream: the receiver (SDRTrunk /
+recorder on Legion, hardware pending) drops audio files into the
+sidecar's ingest folder, the sidecar transcribes them with **local**
+Whisper (faster-whisper or an operator STT command; never a cloud speech
+API), parses them with the Fire Wire dispatch grammar, and stores audio +
+transcript + timestamps permanently in its own SQLite store, searchable
+via `/api/audio/*`. Cost: free (local hardware + local models only).
+**Broadcastify is not a source and never will be** (banned Dec 2026).
+NJICS county talkgroups are in the clear; NJSP and Ocean City PD are
+encrypted, so NJSP-covered towns (Upper, Dennis, Woodbine, West Cape
+May, Cape May Point) have no police audio — the archive's status surface
+states that gap rather than implying coverage.
+
 ### Local receiver input (not fetched from a service)
 
 The optional Local ADS-B layer and the broadcast-FM receiver use radio you receive yourself: a USB RTL-SDR opened in the browser through WebUSB, or the `aircraft.json` of a decoder you run on your own machine or network (`LOCAL_RECEIVER_FEEDS`). Radio samples, audio and the optional receiver location stay in the browser. Decoder feeds are read by your local GEV server and relayed only to your browser, with about a second of in-memory caching. When you select a local aircraft, its ICAO address (and an airline-style callsign) is looked up, and aircraft that qualify for a 3D model are looked up by ICAO address, through the same adsbdb proxy the public flight layers use; your server caches those answers on disk and treats them as fresh for 24 hours. Received radio data is not stored or redistributed. ADS-B is an unauthenticated public broadcast and may be incomplete, delayed, spoofed or decoded in error; it is not suitable for navigation or operational use.

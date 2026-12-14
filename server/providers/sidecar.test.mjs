@@ -75,6 +75,18 @@ test('sidecarAllowed permits news/alert paths, blocks traversal and depth', () =
   assert.equal(sidecarAllowed('/..%2fetc'), false);
 });
 
+test('sidecarAllowed fits the audio archive path shapes', () => {
+  // /api/audio mount: collection reads + one record + its audio file are
+  // all single-segment after the prefix (docs/AUDIO-ARCHIVE.md).
+  assert.equal(sidecarAllowed('/status'), true);
+  assert.equal(sidecarAllowed('/search'), true);
+  assert.equal(sidecarAllowed('/recent'), true);
+  assert.equal(sidecarAllowed('/42'), true);
+  assert.equal(sidecarAllowed('/42.mp3'), true);
+  // The two-segment form is NOT proxied — the archive never links it.
+  assert.equal(sidecarAllowed('/42/audio'), false);
+});
+
 test('middleware proxies the same path to the sidecar and passes the body through', async () => {
   const stub = fakeFetch('{"count":1,"items":[]}');
   const mw = createSidecarMiddleware({
