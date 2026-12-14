@@ -62,7 +62,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // APRS / CWOP weather extends the manifest.
     // Cape May Dispatch: fly-to locationIds are the town quick-jumps
     // (CITY_POIS), and the county's local layers extend the manifest.
-    '8ec85fcab74d296b3d40c902f2edb3379adf5e1e74e98c92abc2aecc282b71eb',
+    // Storm Reports (IEM Local Storm Reports) extends the manifest.
+    '2f11806265e9886d80c00cb7195acae19ddff9cd2a9835757d82483a4714d24a',
   );
 });
 

@@ -208,6 +208,24 @@ const layers = [
     },
   },
   {
+    id: 'storm-reports',
+    aliases: [
+      'storm reports',
+      'local storm reports',
+      'lsrs',
+      'storm damage reports',
+    ],
+    context: false,
+    query: {
+      fields: {
+        title: ['t'],
+        status: ['t'],
+        source: ['t'],
+        observedAt: ['t'],
+      },
+    },
+  },
+  {
     id: 'power-outages',
     aliases: ['power outages', 'outages', 'blackouts'],
     context: false,

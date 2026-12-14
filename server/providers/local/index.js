@@ -15,6 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { nwsAlerts } from './nwsAlerts.js';
 import { gauges } from './gauges.js';
+import { stormReports } from './stormReports.js';
 import { outages } from './outages.js';
 import {
   facilities,
@@ -126,6 +127,7 @@ const publicSafetyCalls = createSource({
 
 export const LOCAL_SOURCES = {
   'nws-alerts': nwsAlerts,
+  'storm-reports': stormReports,
   'tide-gauges': gauges,
   'power-outages': outages,
   'emergency-facilities': facilities,
@@ -176,22 +178,33 @@ export async function localConditions() {
       return { status: 'unavailable', note: error.message, features: [] };
     }
   };
-  const [alerts, gauge, outage, buoy, metar, incidents, calls, flood, meso] =
-    await Promise.all([
-      get('nws-alerts'),
-      get('tide-gauges'),
-      get('power-outages'),
-      get('marine-buoys'),
-      get('airport-weather'),
-      get('traffic-incidents'),
-      get('public-safety-calls'),
-      predictedFloodingPlan().catch((e) => ({
-        status: 'unavailable',
-        note: e.message,
-        anchors: [],
-      })),
-      get('mesonet'),
-    ]);
+  const [
+    alerts,
+    gauge,
+    outage,
+    buoy,
+    metar,
+    incidents,
+    calls,
+    flood,
+    storm,
+    meso,
+  ] = await Promise.all([
+    get('nws-alerts'),
+    get('tide-gauges'),
+    get('power-outages'),
+    get('marine-buoys'),
+    get('airport-weather'),
+    get('traffic-incidents'),
+    get('public-safety-calls'),
+    predictedFloodingPlan().catch((e) => ({
+      status: 'unavailable',
+      note: e.message,
+      anchors: [],
+    })),
+    get('storm-reports'),
+    get('mesonet'),
+  ]);
   let eventsSnap = null;
   try {
     const [, evBody] = eventsRoute(new URLSearchParams({ limit: '12' }));
@@ -218,6 +231,17 @@ export async function localConditions() {
         area: a.areaDesc,
         expires: a.expires,
         headline: a.headline,
+      })),
+    },
+    stormReports: {
+      ...meta(storm),
+      count: storm.features.length,
+      items: storm.features.slice(0, 10).map((f) => ({
+        type: f.reportType,
+        place: f.city || f.county || null,
+        magnitude: f.magnitudeText,
+        observedAt: f.observedAt,
+        narrative: f.narrative,
       })),
     },
     floodGauges: {
@@ -757,6 +781,11 @@ function conditionsText(c) {
   lines.push(
     `NWS ALERTS ${stamp(c.alerts)}: ${c.alerts.active.length ? c.alerts.active.map((a) => `${a.event}${a.severity ? ` (${a.severity})` : ''} for ${a.area || 'area not stated'}, until ${a.expires || 'not stated'}`).join(' | ') : c.alerts.status === 'unavailable' ? 'UNAVAILABLE' : 'none active'}`,
   );
+  if (c.stormReports) {
+    lines.push(
+      `STORM REPORTS (LOCAL STORM REPORTS, LAST 24 H) ${stamp(c.stormReports)}: ${c.stormReports.count ? c.stormReports.items.map((r) => `${r.type}${r.magnitude ? ` ${r.magnitude}` : ''} at ${r.place || 'South Jersey'} (${r.observedAt})${r.narrative ? ` — ${r.narrative.slice(0, 120)}` : ''}`).join(' | ') : c.stormReports.status === 'unavailable' ? 'UNAVAILABLE' : 'none in the last 24 hours'}`,
+    );
+  }
   lines.push(
     `FLOOD GAUGES ${stamp(c.floodGauges)}: ${c.floodGauges.reporting ?? '?'} gauges reporting; at/above flood stage: ${c.floodGauges.atOrAboveFloodStage.length ? c.floodGauges.atOrAboveFloodStage.map((g) => `${g.gauge} ${g.category}${g.observedNow ? ' (OBSERVED now)' : ` (FORECAST for ${g.forecastTime})`}`).join(' | ') : 'none'}`,
   );
