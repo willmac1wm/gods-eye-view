@@ -379,18 +379,33 @@ def api_audio_recent(limit: int = 50, channel: str | None = None) -> dict:
 
 
 @app.get("/api/audio/{segment_ref}")
-def api_audio_segment(segment_ref: str):
+def api_audio_segment(segment_ref: str, clip: str | None = None):
     """One archive record (``<id>``) or its audio (``<id>.<ext>``).
 
     The audio form is a single path segment on purpose: the Node sidecar
     proxy's allowlist rejects deeper paths, and the record's audio_url
-    uses exactly this shape.
+    uses exactly this shape. ``?clip=<start_s>,<end_s>`` on the audio
+    form returns just that slice of the call, with the archive's
+    standard padding applied (2 s pre-roll / 4 s tail — see
+    audio_archive.make_clip); the proxy forwards query strings, so the
+    parameter survives the public path too.
     """
     import re
 
     audio_match = re.fullmatch(r"(\d+)\.(mp3|wav|m4a|ogg|flac)", segment_ref)
     if audio_match:
         segment_id = int(audio_match.group(1))
+        if clip is not None:
+            try:
+                start_s, end_s = (float(p) for p in clip.split(",", 1))
+            except ValueError:
+                return JSONResponse({"error": "bad_clip"}, status_code=400)
+            clip_path = audio_archive.make_clip(segment_id, start_s, end_s)
+            if clip_path is None:
+                return JSONResponse({"error": "clip_unavailable"}, status_code=404)
+            return FileResponse(
+                clip_path, media_type="audio/wav", filename=clip_path.name
+            )
         path = audio_archive.audio_abspath(segment_id)
         if path is None:
             return JSONResponse({"error": "audio_not_found"}, status_code=404)

@@ -11,6 +11,23 @@ Retrieval is by time window, by channel/agency, and by transcript text
 (SQLite FTS5). Records are never deleted by this module; retention is
 permanent by design (see docs/AUDIO-ARCHIVE.md).
 
+Transcript hygiene (app/audio_hygiene.py, lessons from the legacy
+pipeline, improved): the raw Whisper output is kept verbatim in
+`transcript_raw`; `transcript` is the cleaned text — hallucination /
+prompt-echo / repetition / garbage segments filtered, local-name
+phonetic fixes applied from a data table — and every action taken is
+logged on the record (`hygiene_json`). Nothing is discarded silently.
+Confidence is the engine's real per-segment avg_logprob /
+no_speech_prob, never a constant. Spoken (radio) transcripts that the
+typed Fire Wire grammar cannot read fall back to app/radio_parse.py so
+parsed_json is populated for radio traffic too.
+
+Liveness is a first-class output, not a side effect: per-channel
+last-audio / last-decoded heartbeats feed an explicit silence state in
+status() (ok / silent / waiting_on_receiver / encrypted), designed to
+be polled by an external watchdog. The legacy pipeline healed silently
+and told no one when it died; this archive reports silence instead.
+
 SOURCE RULES (hard):
   * Ingest is a LOCAL receiver feed only. The receiver (SDRTrunk or a
     recorder script on Legion, when William's hardware exists) drops
@@ -47,6 +64,11 @@ Env (names only; values from the service environment):
                          the transcript text. Takes precedence over
                          faster-whisper; yields no segment timestamps.
   AUDIO_CHANNELS_JSON    optional JSON list overriding the channel seed.
+  AUDIO_SILENCE_THRESHOLD_S
+                         seconds without a decoded call before a channel
+                         reports silence_state='silent' in status()
+                         (default: 3600). Read on every status() call so
+                         an operator (or a test) can retune it live.
 
 Guardrail inherited from dispatch_parse: the archive stores the full
 transcript as the permanent record; anything PUBLIC built on top of it
@@ -57,6 +79,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -206,12 +229,25 @@ CREATE TABLE IF NOT EXISTS audio_segments (
   source_detail TEXT,
   status TEXT NOT NULL DEFAULT 'archived',
   transcript TEXT,
+  transcript_raw TEXT,
   transcript_json TEXT,
+  hygiene_json TEXT,
+  confidence_json TEXT,
+  sensitive INTEGER NOT NULL DEFAULT 0,
+  sensitivity_json TEXT,
   language TEXT,
   whisper_model TEXT,
   parsed_json TEXT,
   incident_id TEXT,
+  transcribe_attempts INTEGER NOT NULL DEFAULT 0,
+  next_retry_ms INTEGER,
   created_at_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS channel_activity (
+  channel_id TEXT PRIMARY KEY,
+  last_audio_ms INTEGER,
+  last_decoded_ms INTEGER,
+  updated_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_audio_started ON audio_segments(started_at_ms);
 CREATE INDEX IF NOT EXISTS idx_audio_channel_started
@@ -250,12 +286,36 @@ def _channels_seed() -> list[dict[str, Any]]:
     return DEFAULT_CHANNELS
 
 
+#: Columns added after the first archive schema shipped; open_db()
+#: applies them to older DBs in place (SQLite ADD COLUMN, constant
+#: defaults only — existing records are never rewritten by a migration).
+_ADDED_COLUMNS: dict[str, str] = {
+    "transcript_raw": "TEXT",
+    "hygiene_json": "TEXT",
+    "confidence_json": "TEXT",
+    "sensitive": "INTEGER NOT NULL DEFAULT 0",
+    "sensitivity_json": "TEXT",
+    "transcribe_attempts": "INTEGER NOT NULL DEFAULT 0",
+    "next_retry_ms": "INTEGER",
+}
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    existing = {
+        r["name"] for r in con.execute("PRAGMA table_info(audio_segments)")
+    }
+    for name, decl in _ADDED_COLUMNS.items():
+        if name not in existing:
+            con.execute(f"ALTER TABLE audio_segments ADD COLUMN {name} {decl}")
+
+
 def open_db() -> sqlite3.Connection:
     """Open (creating if needed) the archive DB with schema + seed applied."""
     DB_FILE.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(DB_FILE), timeout=30)
     con.row_factory = sqlite3.Row
     con.executescript(_SCHEMA)
+    _migrate(con)
     for ch in _channels_seed():
         con.execute(
             "INSERT OR IGNORE INTO channels"
@@ -296,11 +356,50 @@ def channels() -> list[dict[str, Any]]:
 #   2. faster-whisper, when importable (model AUDIO_WHISPER_MODEL)
 #   3. None — the segment stays 'archived' (audio is the product; the
 #      transcript can be backfilled later by backfill_transcripts()).
+#
+# Retry policy (explicit, bounded): a failed attempt books
+# transcribe_attempts + next_retry_ms with exponential backoff
+# (retry_delay_s); after TRANSCRIBE_MAX_ATTEMPTS the segment rests in
+# the backfill pool — backfill_transcripts() is the operator escalation
+# and ignores the schedule. The background loop retries only what is due.
 # ---------------------------------------------------------------------------
 _whisper_model = None
 
+#: Automatic transcription attempts before a segment rests in backfill.
+TRANSCRIBE_MAX_ATTEMPTS = 3
+RETRY_BASE_S = 60
+RETRY_CAP_S = 3600
 
-def _transcribe_via_cmd(path: Path) -> dict[str, Any] | None:
+#: Long recordings are transcribed in windows of this many seconds;
+#: each call's true start = block start + segment offset within its
+#: window (the legacy pipeline's chunking discipline).
+WINDOW_S = 30.0
+_SAMPLE_RATE = 16000
+
+
+def retry_delay_s(attempts: int) -> int | None:
+    """Seconds to wait before the next automatic attempt, or None when
+    the attempt budget is spent (attempts = failures so far)."""
+    if attempts >= TRANSCRIBE_MAX_ATTEMPTS:
+        return None
+    return min(RETRY_BASE_S * (2 ** (attempts - 1)), RETRY_CAP_S)
+
+
+def build_whisper_prompt() -> str:
+    """Whisper initial prompt — prompt discipline (legacy lesson):
+    place names and unit designators ONLY, built from the hygiene
+    module's vocabulary. Incident/nature words are excluded by
+    construction (app/audio_hygiene.INCIDENT_KEYWORDS) and a test
+    asserts the built prompt stays clean: on dead air the model echoes
+    its prompt, and a prompt containing incident words manufactures
+    fake incidents out of silence.
+    """
+    from app import audio_hygiene
+
+    return audio_hygiene.build_prompt()
+
+
+def _transcribe_via_cmd(path: Path, prompt: str | None = None) -> dict[str, Any] | None:
     template = os.getenv("AUDIO_WHISPER_CMD", "").strip()
     if not template:
         return None
@@ -361,7 +460,58 @@ def _decode_audio_ffmpeg(path: Path):
         return None
 
 
-def _transcribe_via_faster_whisper(path: Path) -> dict[str, Any] | None:
+def _fw_segments(seg_iter: Any) -> list[dict[str, Any]]:
+    """faster-whisper segments -> archive segment dicts, carrying the
+    engine's real per-segment signals (avg_logprob / no_speech_prob).
+    Those signals feed both the hygiene filters and the record's
+    confidence summary — the legacy pipeline's flat 0.65 confidence
+    constant is deliberately NOT reproduced here."""
+    out: list[dict[str, Any]] = []
+    for s in seg_iter:
+        lp = getattr(s, "avg_logprob", None)
+        nsp = getattr(s, "no_speech_prob", None)
+        out.append(
+            {
+                "start_s": round(s.start, 3),
+                "end_s": round(s.end, 3),
+                "text": s.text.strip(),
+                "avg_logprob": round(float(lp), 4) if lp is not None else None,
+                "no_speech_prob": round(float(nsp), 4) if nsp is not None else None,
+            }
+        )
+    return out
+
+
+def _merge_window_segments(
+    windows: list[tuple[float, list[dict[str, Any]]]],
+) -> list[dict[str, Any]]:
+    """Merge per-window segments into block-relative timestamps:
+    true start = window offset + segment offset within the window."""
+    merged: list[dict[str, Any]] = []
+    for offset_s, segs in windows:
+        for s in segs:
+            merged.append(
+                {
+                    **s,
+                    "start_s": (
+                        round(s["start_s"] + offset_s, 3)
+                        if s.get("start_s") is not None
+                        else None
+                    ),
+                    "end_s": (
+                        round(s["end_s"] + offset_s, 3)
+                        if s.get("end_s") is not None
+                        else None
+                    ),
+                }
+            )
+    merged.sort(key=lambda s: s["start_s"] if s.get("start_s") is not None else 0.0)
+    return merged
+
+
+def _transcribe_via_faster_whisper(
+    path: Path, prompt: str | None = None
+) -> dict[str, Any] | None:
     global _whisper_model
     try:
         from faster_whisper import WhisperModel
@@ -370,14 +520,48 @@ def _transcribe_via_faster_whisper(path: Path) -> dict[str, Any] | None:
     model_name = os.getenv("AUDIO_WHISPER_MODEL", "base")
     if _whisper_model is None:
         _whisper_model = WhisperModel(model_name, device="cpu", compute_type="int8")
+    kwargs: dict[str, Any] = {
+        "beam_size": 5,
+        # VAD first (legacy lesson): dead air is filtered before decode
+        # instead of being hallucinated over afterwards.
+        "vad_filter": True,
+        "vad_parameters": {"min_silence_duration_ms": 500},
+        # No conditioning on prior text: stops one garbled segment from
+        # dragging the next into a repetition loop.
+        "condition_on_previous_text": False,
+    }
+    if prompt:
+        kwargs["initial_prompt"] = prompt
     samples = _decode_audio_ffmpeg(path)
-    segments, info = _whisper_model.transcribe(
-        samples if samples is not None else str(path), beam_size=5
-    )
-    segs = [
-        {"start_s": round(s.start, 3), "end_s": round(s.end, 3), "text": s.text.strip()}
-        for s in segments
-    ]
+    if samples is None:
+        # No ffmpeg: hand faster-whisper the file; no windowing possible.
+        segments, info = _whisper_model.transcribe(str(path), **kwargs)
+        segs = _fw_segments(segments)
+        return {
+            "text": " ".join(s["text"] for s in segs).strip(),
+            "segments": segs,
+            "language": getattr(info, "language", None),
+            "model": f"faster-whisper:{model_name}",
+        }
+    total_s = len(samples) / _SAMPLE_RATE
+    if total_s <= WINDOW_S + 5:
+        segments, info = _whisper_model.transcribe(samples, **kwargs)
+        segs = _fw_segments(segments)
+    else:
+        # Long recording: transcribe in ~30 s windows and re-offset the
+        # segments onto the block timeline (see _merge_window_segments).
+        windows: list[tuple[float, list[dict[str, Any]]]] = []
+        info = None
+        step = int(WINDOW_S * _SAMPLE_RATE)
+        for start in range(0, len(samples), step):
+            chunk = samples[start : start + step]
+            if len(chunk) < _SAMPLE_RATE // 10:
+                continue  # sub-0.1 s tail: not worth a decode pass
+            w_segments, w_info = _whisper_model.transcribe(chunk, **kwargs)
+            if info is None:
+                info = w_info
+            windows.append((start / _SAMPLE_RATE, _fw_segments(w_segments)))
+        segs = _merge_window_segments(windows)
     return {
         "text": " ".join(s["text"] for s in segs).strip(),
         "segments": segs,
@@ -386,16 +570,47 @@ def _transcribe_via_faster_whisper(path: Path) -> dict[str, Any] | None:
     }
 
 
-def transcribe_file(path: Path) -> dict[str, Any] | None:
-    """Transcribe one audio file locally. None when no transcriber exists."""
+def transcribe_file(path: Path, prompt: str | None = None) -> dict[str, Any] | None:
+    """Transcribe one audio file locally. None when no transcriber exists.
+
+    `prompt` is the Whisper initial prompt (place names + unit
+    designators only — see build_whisper_prompt). The CMD transcriber
+    takes no prompt; its single-segment output carries no engine
+    signals, and the record says so rather than inventing them.
+    """
     result = _transcribe_via_cmd(Path(path))
     if result is not None:
         return result
     try:
-        return _transcribe_via_faster_whisper(Path(path))
+        return _transcribe_via_faster_whisper(Path(path), prompt)
     except Exception as exc:  # model download / decode failure: archive stands
         log.warning("audio_archive: faster-whisper failed on %s: %s", path, exc)
         return None
+
+
+def _call_transcriber(path: Path, prompt: str | None) -> dict[str, Any] | None:
+    """Call transcribe_file, tolerating single-argument stand-ins.
+
+    Tests (and operator scripts) substitute transcribe_file with fakes
+    that take only a path; inspect the callable instead of masking a
+    TypeError raised inside a real transcriber.
+    """
+    fn = transcribe_file
+    try:
+        params = list(inspect.signature(fn).parameters.values())
+        accepts_prompt = any(p.kind == p.VAR_POSITIONAL for p in params) or (
+            len(
+                [
+                    p
+                    for p in params
+                    if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+                ]
+            )
+            >= 2
+        )
+    except (TypeError, ValueError):
+        accepts_prompt = True
+    return fn(path, prompt) if accepts_prompt else fn(path)
 
 
 def _probe_duration_s(path: Path) -> float | None:
@@ -413,14 +628,30 @@ def _probe_duration_s(path: Path) -> float | None:
 
 
 def _parse_transcript(text: str | None) -> dict[str, Any] | None:
+    """Structured extraction for a cleaned transcript.
+
+    The typed Fire Wire grammar (dispatch_parse) goes first; spoken
+    radio sentences it cannot read fall back to radio_parse, the
+    free-form extractor — the legacy pipeline extracted every
+    transcript it stored, and radio traffic must not come back with an
+    empty parsed_json just because it was spoken instead of typed.
+    """
     if not text:
         return None
     try:
         from app import dispatch_parse
 
-        return dispatch_parse.parse(text)
+        parsed = dispatch_parse.parse(text)
+        if parsed is not None:
+            return parsed
     except Exception as exc:  # parser must never lose an archived call
         log.warning("audio_archive: dispatch_parse failed: %s", exc)
+    try:
+        from app import radio_parse
+
+        return radio_parse.parse_radio_transcript(text)
+    except Exception as exc:
+        log.warning("audio_archive: radio_parse failed: %s", exc)
         return None
 
 
@@ -429,18 +660,28 @@ def _record_dict(row: sqlite3.Row) -> dict[str, Any]:
     rec["call_key"] = f"call:{rec['id']}"
     ext = rec.get("audio_format") or "mp3"
     rec["audio_url"] = f"/api/audio/{rec['id']}.{ext}"
-    for field, key in (("transcript_json", "segments"), ("parsed_json", "parsed")):
+    rec["sensitive"] = bool(rec.get("sensitive"))
+    for field, key in (
+        ("transcript_json", "segments"),
+        ("parsed_json", "parsed"),
+        ("hygiene_json", "hygiene"),
+        ("confidence_json", "confidence"),
+        ("sensitivity_json", "sensitivity"),
+    ):
         raw = rec.get(field)
         rec[key] = json.loads(raw) if raw else None
-        del rec[field]
+        if field in rec:
+            del rec[field]
     return rec
 
 
 _RECORD_COLUMNS = (
     "id, segment_key, channel_id, agency, started_at_ms, ended_at_ms,"
     " duration_s, audio_relpath, audio_format, audio_bytes, source,"
-    " source_detail, status, transcript, transcript_json, language,"
-    " whisper_model, parsed_json, incident_id, created_at_ms"
+    " source_detail, status, transcript, transcript_raw, transcript_json,"
+    " hygiene_json, confidence_json, sensitive, sensitivity_json, language,"
+    " whisper_model, parsed_json, incident_id, transcribe_attempts,"
+    " next_retry_ms, created_at_ms"
 )
 
 
@@ -466,6 +707,99 @@ def audio_abspath(segment_id: int) -> Path | None:
     if ARCHIVE_DIR.resolve() not in path.parents:
         return None  # never serve outside the archive root
     return path if path.exists() else None
+
+
+#: Clip padding (legacy lesson): a sliced call never starts mid-word —
+#: 2 s of pre-roll before the requested start, 4 s of tail after the
+#: requested end, clamped to the recording.
+CLIP_PRE_ROLL_S = 2.0
+CLIP_TAIL_PAD_S = 4.0
+
+
+def make_clip(segment_id: int, start_s: float, end_s: float) -> Path | None:
+    """Slice one call's audio [start_s, end_s] with padding applied.
+
+    Returns a WAV under ARCHIVE_DIR/../audio-clips/ (cached by segment
+    + padded window), or None when the segment, window or ffmpeg is
+    unavailable. WAV out regardless of the stored format: the legacy
+    pipeline learned that some source encodings are refused by browser
+    <audio>; a 16 kHz mono WAV plays everywhere.
+    """
+    src = audio_abspath(segment_id)
+    if src is None:
+        return None
+    try:
+        start_s, end_s = float(start_s), float(end_s)
+    except (TypeError, ValueError):
+        return None
+    if end_s <= start_s:
+        return None
+    duration = _probe_duration_s(src)
+    start = max(0.0, start_s - CLIP_PRE_ROLL_S)
+    end = end_s + CLIP_TAIL_PAD_S
+    if duration:
+        end = min(end, duration)
+    if end <= start:
+        return None
+    clip_dir = ARCHIVE_DIR.parent / "audio-clips"
+    clip_dir.mkdir(parents=True, exist_ok=True)
+    out = clip_dir / f"{segment_id}-{int(start * 1000)}-{int(end * 1000)}.wav"
+    if out.exists():
+        return out
+    try:
+        res = subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", str(src),
+                "-t", f"{end - start:.3f}", "-ac", "1", "-ar", "16000",
+                str(out),
+            ],
+            capture_output=True, timeout=120, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0 or not out.exists():
+        out.unlink(missing_ok=True)
+        return None
+    return out
+
+
+def _touch_activity(
+    channel_id: str,
+    *,
+    audio_ms: int | None = None,
+    decoded_ms: int | None = None,
+) -> None:
+    """Record channel liveness: last audio heard / last audio decoded.
+
+    Tracked separately from incident activity on purpose (legacy
+    lesson): a quiet-but-live channel and a dead receiver look identical
+    in the incident stream, but not here. status() turns these into the
+    per-channel silence state an external watchdog polls.
+    """
+    now_ms = int(time.time() * 1000)
+    with open_db() as con:
+        row = con.execute(
+            "SELECT last_audio_ms, last_decoded_ms FROM channel_activity"
+            " WHERE channel_id = ?",
+            (channel_id,),
+        ).fetchone()
+        last_audio = row["last_audio_ms"] if row else None
+        last_decoded = row["last_decoded_ms"] if row else None
+        if audio_ms is not None:
+            last_audio = max(last_audio or 0, int(audio_ms)) or None
+        if decoded_ms is not None:
+            last_decoded = max(last_decoded or 0, int(decoded_ms)) or None
+        con.execute(
+            "INSERT INTO channel_activity"
+            " (channel_id, last_audio_ms, last_decoded_ms, updated_ms)"
+            " VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(channel_id) DO UPDATE SET"
+            " last_audio_ms = excluded.last_audio_ms,"
+            " last_decoded_ms = excluded.last_decoded_ms,"
+            " updated_ms = excluded.updated_ms",
+            (channel_id, last_audio, last_decoded, now_ms),
+        )
+        con.commit()
 
 
 def ingest_file(
@@ -543,6 +877,7 @@ def ingest_file(
         )
         con.commit()
     tmp_dest.rename(ARCHIVE_DIR / final_rel)
+    _touch_activity(channel_id, audio_ms=started_at_ms)
 
     if transcribe:
         _transcribe_segment(segment_id, ARCHIVE_DIR / final_rel)
@@ -550,19 +885,71 @@ def ingest_file(
     return {**(rec or {}), "duplicate": False}
 
 
-def _transcribe_segment(segment_id: int, audio_path: Path) -> None:
-    result = transcribe_file(audio_path)
+def _transcribe_segment(segment_id: int, audio_path: Path) -> bool:
+    """One transcription attempt for an archived segment.
+
+    On success the record gains: the cleaned transcript (hygiene
+    applied, actions logged), the verbatim raw transcript, the real
+    confidence summary, the sensitivity flag, and parsed_json — plus a
+    last-decoded heartbeat for its channel. On failure the attempt is
+    booked (transcribe_attempts, next_retry_ms per retry_delay_s) and
+    False is returned; the audio stays archived either way — a call is
+    never lost because Whisper was down.
+    """
+    with open_db() as con:
+        row = con.execute(
+            "SELECT channel_id, started_at_ms, transcribe_attempts"
+            " FROM audio_segments WHERE id = ?",
+            (segment_id,),
+        ).fetchone()
+    if row is None:
+        return False
+    prompt = build_whisper_prompt()
+    result = _call_transcriber(audio_path, prompt)
+    now_ms = int(time.time() * 1000)
     if result is None:
-        return  # stays 'archived'; backfill_transcripts() can retry later
-    parsed = _parse_transcript(result["text"])
+        attempts = int(row["transcribe_attempts"] or 0) + 1
+        delay = retry_delay_s(attempts)
+        with open_db() as con:
+            con.execute(
+                "UPDATE audio_segments SET transcribe_attempts = ?,"
+                " next_retry_ms = ? WHERE id = ?",
+                (
+                    attempts,
+                    now_ms + delay * 1000 if delay is not None else None,
+                    segment_id,
+                ),
+            )
+            con.commit()
+        return False
+    from app import audio_hygiene
+
+    raw_text = result.get("text") or ""
+    raw_segments = result.get("segments") or []
+    cleaned_segments, actions = audio_hygiene.clean_segments(
+        raw_segments, prompt=prompt
+    )
+    cleaned_text = " ".join(
+        s["text"] for s in cleaned_segments if s.get("text")
+    ).strip()
+    confidence = audio_hygiene.summarize_confidence(raw_segments)
+    sensitivity = audio_hygiene.detect_sensitivity(cleaned_text or raw_text)
+    parsed = _parse_transcript(cleaned_text) if cleaned_text else None
     with open_db() as con:
         con.execute(
             "UPDATE audio_segments SET status = 'transcribed', transcript = ?,"
-            " transcript_json = ?, language = ?, whisper_model = ?,"
-            " parsed_json = ? WHERE id = ?",
+            " transcript_raw = ?, transcript_json = ?, hygiene_json = ?,"
+            " confidence_json = ?, sensitive = ?, sensitivity_json = ?,"
+            " language = ?, whisper_model = ?, parsed_json = ?,"
+            " next_retry_ms = NULL WHERE id = ?",
             (
-                result["text"] or None,
-                json.dumps(result["segments"]),
+                cleaned_text or None,
+                raw_text or None,
+                json.dumps(cleaned_segments),
+                json.dumps(actions),
+                json.dumps(confidence),
+                1 if sensitivity["sensitive"] else 0,
+                json.dumps(sensitivity),
                 result.get("language"),
                 result.get("model"),
                 json.dumps(parsed) if parsed else None,
@@ -570,10 +957,14 @@ def _transcribe_segment(segment_id: int, audio_path: Path) -> None:
             ),
         )
         con.commit()
+    _touch_activity(row["channel_id"], decoded_ms=int(row["started_at_ms"]))
+    return True
 
 
 def backfill_transcripts(limit: int = 50) -> int:
-    """Transcribe archived-but-untranscribed segments. Returns the count."""
+    """Operator escalation: transcribe archived-but-untranscribed
+    segments regardless of the retry schedule. Returns the count newly
+    transcribed."""
     with open_db() as con:
         rows = con.execute(
             "SELECT id, audio_relpath FROM audio_segments"
@@ -583,11 +974,26 @@ def backfill_transcripts(limit: int = 50) -> int:
     done = 0
     for row in rows:
         path = ARCHIVE_DIR / row["audio_relpath"]
-        if not path.exists():
-            continue
-        _transcribe_segment(int(row["id"]), path)
-        rec = get_segment(int(row["id"]))
-        if rec and rec["status"] == "transcribed":
+        if path.exists() and _transcribe_segment(int(row["id"]), path):
+            done += 1
+    return done
+
+
+def retry_due_transcripts(limit: int = 50) -> int:
+    """Automatic path: retry only the segments whose backoff has come
+    due (next_retry_ms set and <= now). Returns the count transcribed."""
+    now_ms = int(time.time() * 1000)
+    with open_db() as con:
+        rows = con.execute(
+            "SELECT id, audio_relpath FROM audio_segments"
+            " WHERE status = 'archived' AND next_retry_ms IS NOT NULL"
+            " AND next_retry_ms <= ? ORDER BY started_at_ms LIMIT ?",
+            (now_ms, int(limit)),
+        ).fetchall()
+    done = 0
+    for row in rows:
+        path = ARCHIVE_DIR / row["audio_relpath"]
+        if path.exists() and _transcribe_segment(int(row["id"]), path):
             done += 1
     return done
 
@@ -674,12 +1080,16 @@ def scan_ingest_dir() -> dict[str, Any]:
 
 
 async def _background_scanner() -> None:
-    """main.py loop: pick up receiver drops every SCAN_INTERVAL_S."""
+    """main.py loop: pick up receiver drops every SCAN_INTERVAL_S, and
+    retry transcriptions whose backoff has come due."""
     while True:
         try:
             res = await asyncio.to_thread(scan_ingest_dir)
             if res["ingested"] or res["errors"]:
                 log.info("audio_archive scan: %s", res)
+            retried = await asyncio.to_thread(retry_due_transcripts)
+            if retried:
+                log.info("audio_archive retry: %s transcribed", retried)
         except Exception as exc:  # never kill the loop
             log.warning("audio_archive scan error: %s", exc)
         await asyncio.sleep(SCAN_INTERVAL_S)
@@ -734,7 +1144,47 @@ def recent(limit: int = 50, channel_id: str | None = None) -> list[dict[str, Any
     return search(None, channel_id=channel_id, limit=limit)
 
 
+def silence_threshold_s() -> int:
+    """Seconds without a decoded call before a channel is 'silent'.
+
+    Read from the environment on every call so an operator (or a test)
+    can retune the watchdog contract without a restart.
+    """
+    try:
+        return max(0, int(os.getenv("AUDIO_SILENCE_THRESHOLD_S", "3600")))
+    except ValueError:
+        return 3600
+
+
+def _silence_state(
+    encrypted: bool,
+    last_audio_ms: int | None,
+    last_decoded_ms: int | None,
+    now_ms: int,
+    threshold_s: int,
+) -> tuple[str, float | None]:
+    """The per-channel silence state an external watchdog acts on.
+
+    States: encrypted (no audio can ever exist) / waiting_on_receiver
+    (no audio yet) / awaiting_transcription (audio heard, none decoded
+    yet) / ok / silent (decoded audio exists but nothing new for
+    longer than the threshold). The archive reports silence; it never
+    heals silently and tells no one — that was the legacy pipeline's
+    fatal flaw.
+    """
+    if encrypted:
+        return "encrypted", None
+    if last_audio_ms is None:
+        return "waiting_on_receiver", None
+    if last_decoded_ms is None:
+        return "awaiting_transcription", None
+    silent_for = max(0.0, (now_ms - last_decoded_ms) / 1000)
+    return ("silent" if silent_for > threshold_s else "ok"), round(silent_for, 1)
+
+
 def status() -> dict[str, Any]:
+    now_ms = int(time.time() * 1000)
+    threshold = silence_threshold_s()
     with open_db() as con:
         totals = con.execute(
             "SELECT COUNT(*) AS n, COALESCE(SUM(duration_s), 0) AS dur,"
@@ -754,9 +1204,52 @@ def status() -> dict[str, Any]:
                 "SELECT status, COUNT(*) AS n FROM audio_segments GROUP BY status"
             ).fetchall()
         }
+        activity = {
+            r["channel_id"]: r
+            for r in con.execute(
+                "SELECT channel_id, last_audio_ms, last_decoded_ms"
+                " FROM channel_activity"
+            ).fetchall()
+        }
+        # Archives that predate the heartbeat table: derive liveness
+        # from the segments themselves rather than reporting amnesia.
+        derived = {
+            r["channel_id"]: r
+            for r in con.execute(
+                "SELECT channel_id, MAX(started_at_ms) AS last_audio,"
+                " MAX(CASE WHEN status = 'transcribed'"
+                "     THEN started_at_ms END) AS last_decoded"
+                " FROM audio_segments GROUP BY channel_id"
+            ).fetchall()
+        }
     chans = channels()
+    silent_channels: list[str] = []
+    awaiting_channels: list[str] = []
     for ch in chans:
-        ch["archived_segments"] = by_channel.get(ch["channel_id"], 0)
+        cid = ch["channel_id"]
+        ch["archived_segments"] = by_channel.get(cid, 0)
+        act = activity.get(cid)
+        d = derived.get(cid)
+        last_audio = (act["last_audio_ms"] if act else None) or (
+            d["last_audio"] if d else None
+        )
+        last_decoded = (act["last_decoded_ms"] if act else None) or (
+            d["last_decoded"] if d else None
+        )
+        state, silent_for = _silence_state(
+            bool(ch["encrypted"]), last_audio, last_decoded, now_ms, threshold
+        )
+        ch["heartbeat"] = {
+            "last_audio_ms": last_audio,
+            "last_decoded_ms": last_decoded,
+            "silence_state": state,
+            "silent_for_s": silent_for,
+            "silence_threshold_s": threshold,
+        }
+        if state == "silent":
+            silent_channels.append(cid)
+        elif state == "awaiting_transcription":
+            awaiting_channels.append(cid)
     return {
         "service": "dispatch-audio-archive",
         "segments": totals["n"],
@@ -770,6 +1263,16 @@ def status() -> dict[str, Any]:
         "state": "archiving" if totals["n"] else "waiting_on_receiver",
         "channels": chans,
         "coverage_notes": COVERAGE_NOTES,
+        # Watchdog contract (docs/AUDIO-ARCHIVE.md): poll this object.
+        # A channel in silent_channels has produced no decoded audio
+        # for longer than silence_threshold_s — that is the alarm the
+        # legacy pipeline never raised. The archive does not page
+        # anyone itself; raising the alarm is the watchdog's job.
+        "watchdog": {
+            "silence_threshold_s": threshold,
+            "silent_channels": silent_channels,
+            "awaiting_transcription_channels": awaiting_channels,
+        },
     }
 
 
