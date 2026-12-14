@@ -112,6 +112,12 @@ export function releaseViewer(viewer) {
 /**
  * Free the context when the page goes away or the render loop dies, and let
  * a lost context recover when the browser restores it.
+ *
+ * The pagehide handler destroys the viewer even when the page is only being
+ * frozen into the back/forward cache. A cache restore re-runs no boot code,
+ * so the document comes back holding a destroyed viewer and the globe can
+ * never resume: the pageshow handler reloads instead, so the app boots
+ * fresh. A normal load's pageshow is not persisted and never reloads.
  * @returns {() => void} Remove the listeners.
  */
 export function bindGraphicsLifecycle(
@@ -146,10 +152,15 @@ export function bindGraphicsLifecycle(
   };
   windowRef?.addEventListener?.('pagehide', onPageGone);
   windowRef?.addEventListener?.('unload', onPageGone);
+  const onPageShow = (event) => {
+    if (event?.persisted) windowRef?.location?.reload?.();
+  };
+  windowRef?.addEventListener?.('pageshow', onPageShow);
   return () => {
     canvas?.removeEventListener?.('webglcontextlost', onLost);
     removeRenderError?.();
     windowRef?.removeEventListener?.('pagehide', onPageGone);
     windowRef?.removeEventListener?.('unload', onPageGone);
+    windowRef?.removeEventListener?.('pageshow', onPageShow);
   };
 }
