@@ -616,11 +616,6 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled-only',
   }),
   Object.freeze({
-    id: 'storm-reports',
-    token: '1s',
-    disposition: 'enabled-only',
-  }),
-  Object.freeze({
     id: 'air-quality',
     token: '4',
     disposition: 'enabled-only',
@@ -960,6 +955,11 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled-only',
   }),
   Object.freeze({
+    id: 'storm-reports',
+    token: '1s',
+    disposition: 'enabled-only',
+  }),
+  Object.freeze({
     id: 'street-level',
     token: '0',
     disposition: 'enabled+options',
@@ -1289,7 +1289,6 @@ const STANDARD_VIEW_LAYER_STATE = Object.freeze({
     'scanner-calls',
     'sea-marks',
     'sigmet',
-    'storm-reports',
     'tide-gauges',
     'traffic',
     'traffic-cameras',
