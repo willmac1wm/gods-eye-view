@@ -226,6 +226,25 @@ const layers = [
     },
   },
   {
+    id: 'ebird-notable',
+    aliases: [
+      'notable birds',
+      'ebird',
+      'bird sightings',
+      'rare birds',
+      'notable bird sightings',
+    ],
+    context: false,
+    query: {
+      fields: {
+        title: ['t'],
+        status: ['t'],
+        source: ['t'],
+        observedAt: ['t'],
+      },
+    },
+  },
+  {
     id: 'power-outages',
     aliases: ['power outages', 'outages', 'blackouts'],
     context: false,

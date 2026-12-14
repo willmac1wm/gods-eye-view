@@ -458,6 +458,33 @@ export const LOCAL_LAYER_DEFINITIONS = [
       note: 'Shared by a resident and reviewed for publication. Not a confirmed fact unless marked VERIFIED.',
     }),
   },
+  {
+    id: 'ebird-notable',
+    name: 'Notable Birds',
+    icon: '🦅',
+    sourceLabel: 'eBird',
+    endpoint: 'ebird',
+    updateInterval: 1800000,
+    labelLimit: 24,
+    toRecord: (f, env) => ({
+      kindLabel: 'NOTABLE BIRD SIGHTING',
+      title: f.title,
+      status: f.status,
+      timeLabel: 'Observed',
+      observedAt: f.observedAt,
+      ...src(env),
+      link: f.link,
+      fields: [
+        ['Species', f.sighting?.sciName],
+        ['Location', f.sighting?.locName],
+        [
+          'Count',
+          f.sighting?.howMany != null ? String(f.sighting.howMany) : null,
+        ],
+      ],
+      note: 'Birder-reported sighting via the eBird API. Notable records can be unreviewed — treat as a lead, not a confirmation. Needs a free EBIRD_API_KEY on the server; without one this layer stays empty.',
+    }),
+  },
 ];
 
 export function callRecord(f, env) {

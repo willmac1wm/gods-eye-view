@@ -31,6 +31,7 @@ import {
 } from './marineAir.js';
 import { news } from './news.js';
 import { mesonet } from './mesonet.js';
+import { ebird } from './ebird.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -143,6 +144,7 @@ export const LOCAL_SOURCES = {
   'local-news': news,
   'mping-reports': mpingReports,
   mesonet,
+  ebird,
 };
 
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
@@ -193,6 +195,7 @@ export async function localConditions() {
     storm,
     meso,
     mping,
+    birds,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -209,6 +212,7 @@ export async function localConditions() {
     get('storm-reports'),
     get('mesonet'),
     get('mping-reports'),
+    get('ebird'),
   ]);
   let eventsSnap = null;
   try {
@@ -380,6 +384,15 @@ export async function localConditions() {
         precip24hIn: f.reading?.precip24hIn ?? null,
       })),
       maxGust: meso.summary?.maxGust ?? null,
+    },
+    ebird: {
+      ...meta(birds),
+      configured: birds.summary?.configured ?? false,
+      recentSpecies: birds.summary?.recentSpecies ?? 0,
+      recentObservations: birds.summary?.recentObservations ?? 0,
+      recentSample: birds.summary?.recentSample ?? [],
+      notable: birds.summary?.notable ?? [],
+      notableCount: birds.summary?.notableCount ?? 0,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -855,6 +868,16 @@ function conditionsText(c) {
         .join(' | ') || 'no stations reporting'
     }`,
   );
+  if (c.ebird) {
+    const eb = c.ebird;
+    lines.push(
+      `BIRDS (eBird) ${stamp(eb)}: ${
+        eb.configured
+          ? `${eb.recentSpecies} species reported within 50 km in the last 14 days (${eb.recentObservations} observations); ${eb.notableCount} notable sighting(s)${eb.notable.length ? `: ${eb.notable.map((n) => `${n.comName} at ${n.locName || 'unknown location'} (${n.obsDt || 'time n/a'})`).join('; ')}` : ''}`
+          : 'not configured — a free EBIRD_API_KEY on the server enables county bird sightings'
+      }`,
+    );
+  }
   lines.push(
     `TRAFFIC INCIDENTS ${stamp(c.trafficIncidents)}: ${c.trafficIncidents.count} in the three-county area${
       c.trafficIncidents.items.length

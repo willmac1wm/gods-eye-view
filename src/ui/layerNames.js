@@ -22,6 +22,7 @@ export const LAYER_NAME_KEYS = Object.freeze({
   'nws-alerts': msg('NWS Alerts'),
   'tide-gauges': msg('Tide & Flood Gauges'),
   'storm-reports': msg('Storm Reports'),
+  'ebird-notable': msg('Notable Birds'),
   'power-outages': msg('Power Outages'),
   'traffic-incidents': msg('Traffic Incidents'),
   'emergency-composite': msg('Emergency composite'),
