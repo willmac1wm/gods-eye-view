@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseRealtime2, ndbcStationUrl } from './ndbc.js';
+import { NDBC_STATIONS, parseRealtime2, ndbcStationUrl } from './ndbc.js';
 
 const SAMPLE_44009 = `#YY  MM DD hh mm WDIR WSPD GST  WVHT   DPD   APD MWD   PRES  ATMP  WTMP  DEWP  VIS PTDY  TIDE
 #yr  mo dy hr mn degT m/s  m/s     m   sec   sec degT   hPa  degC  degC  degC  nmi  hPa    ft
@@ -22,6 +22,22 @@ test('ndbcStationUrl uppercases the station id (cman4.txt 404s)', () => {
     ndbcStationUrl('44009'),
     'https://www.ndbc.noaa.gov/data/realtime2/44009.txt',
   );
+});
+
+test('CMAN4 is pinned as the eighth water-catalog station (NDBC side, verified live 2026-12-13)', () => {
+  // The water catalog is eight stations: seven NWPS LIDs (pinned in
+  // server/providers/local/gauges.test.mjs) plus CMAN4 here. CMAN4 is a
+  // coastal station at Cape May Point with wind/pressure/temperature and
+  // no wave sensor; live 2026-12-13 the realtime2 file's latest row was
+  // 14:00 UTC (wind 4.1 m/s, gust 6.2 m/s, pressure 1028.9 hPa).
+  assert.deepEqual(NDBC_STATIONS.cman4, {
+    name: 'Cape May Point, NJ',
+    kind: 'coastal station',
+    lat: 38.968,
+    lng: -74.96,
+  });
+  const parsed = parseRealtime2(SAMPLE_CMAN4);
+  assert.equal(parsed.wave_height_m, null);
 });
 
 test('parseRealtime2 reads the most recent row with header-driven columns', () => {

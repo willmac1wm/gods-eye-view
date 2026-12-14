@@ -1,32 +1,51 @@
 /**
- * Atlantic City Electric power outages for Cape May, Atlantic and Cumberland
- * counties, town by town (the utility's public outage map, Kubra Storm
- * Center). Counts are customers out as the utility reports them; towns are
- * placed at their OpenStreetMap/Nominatim centroid (geocoded once, cached).
- * Ported from Cape Dispatch's power_outages.py.
+ * Power outages for Cape May, Atlantic and Cumberland counties, town by
+ * town, from MassOutage.com — the same lawful aggregator the globe
+ * outages layer uses (server/providers/outages.js).
+ *
+ * REMOVED 2026-12-13: this source used to poll Atlantic City Electric's
+ * own outage-map backend (Exelon's Kubra Storm Center) with hardcoded
+ * view IDs and a browser-style User-Agent. Exelon's terms prohibit
+ * automated collection from its sites, so that upstream is gone
+ * entirely — no Kubra IDs, no ACE outage-map URLs, no browser-UA
+ * spoofing anywhere in this file.
+ *
+ * Upstream (base https://massoutage.com/api/v1/live/counties):
+ *   GET /<fips>                 county headline (customers out / tracked)
+ *   GET /<fips>/areas?active=true   per-town breakdown (with bbox)
+ * for FIPS 34009 (Cape May), 34001 (Atlantic) and 34011 (Cumberland).
+ * Town map points are the centre of the area bbox MassOutage publishes —
+ * no geocoding step is needed any more.
+ *
+ * MassOutage data is licensed CC BY 4.0 and is an unofficial aggregate of
+ * public utility + government data (its live sources include DOE/ORNL
+ * ODIN). Counts are aggregator-reported, NOT utility-authoritative: for
+ * operational decisions confirm with the utility / NJOEM / DOE EAGLE-I.
+ * PowerOutage.us is NOT a source: its terms prohibit scraping and its
+ * API is paid.
+ *
+ * Auth/rate budget: keyless works; an optional free key
+ * (MASSOUTAGE_API_KEY, same env var as the globe proxy) is sent as
+ * `Authorization: Bearer` when set. This source makes 6 upstream calls
+ * per refresh on a 10-minute TTL (the globe proxy makes 3 per 5 min);
+ * on a keyless 429 the shared createSource backoff (15 min) serves the
+ * last good envelope instead of hammering the upstream.
  */
-import {
-  createSource,
-  fetchJson,
-  fetchText,
-  readDiskCache,
-  writeDiskCache,
-} from './core.js';
+import { createSource, fetchJson } from './core.js';
 
-const BASE = 'https://phi-ace.outagemaps.com/bpu/sc5';
-const MAP_PAGE = 'https://outagemap.atlanticcityelectric.com/';
-const ids = {
-  sc: '4b4c1b8f-d2fe-4d2a-877d-a704f764db98',
-  view: '7f053cec-c706-4e9b-90d7-cc001b17e38b',
-  report: '378fe3e0-908c-444b-9221-3aa8c1cd28c2',
-};
-const REGION = ['CAPE MAY', 'ATLANTIC', 'CUMBERLAND'];
-const BROWSER_UA = {
-  'User-Agent': 'Mozilla/5.0 (compatible; GodsEyeView/0.3)',
-};
+export const OUTAGE_COUNTIES = Object.freeze([
+  Object.freeze({ fips: '34009', name: 'Cape May' }),
+  Object.freeze({ fips: '34001', name: 'Atlantic' }),
+  Object.freeze({ fips: '34011', name: 'Cumberland' }),
+]);
 
-let centroids = readDiskCache('town-centroids') || {};
-let geocodeQueue = Promise.resolve();
+const BASE = 'https://massoutage.com/api/v1/live/counties';
+export const MASSOUTAGE_SOURCE = Object.freeze({
+  name: 'MassOutage (massoutage.com), unofficial aggregate',
+  url: 'https://massoutage.com',
+  license:
+    'CC BY 4.0 (MassOutage, massoutage.com) — unofficial aggregate of public utility and government outage data; counts are aggregator-reported, not utility-authoritative',
+});
 
 function townLabel(name) {
   return String(name || '')
@@ -36,106 +55,105 @@ function townLabel(name) {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** Nominatim, at most one request a second, cached on disk forever. */
-function geocode(town, county) {
-  const key = `${town}|${county}`;
-  if (key in centroids) return Promise.resolve(centroids[key]);
-  geocodeQueue = geocodeQueue.then(async () => {
-    if (key in centroids) return;
-    await new Promise((r) => setTimeout(r, 1100));
-    try {
-      const q = encodeURIComponent(`${town}, ${county} County, New Jersey`);
-      const rows = await fetchJson(
-        `https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1&countrycodes=us`,
-      );
-      const row = rows?.[0];
-      centroids[key] = row
-        ? { lat: Number(row.lat), lon: Number(row.lon) }
-        : null;
-    } catch {
-      return; // retry on a later refresh
-    }
-    writeDiskCache('town-centroids', centroids);
+function finiteOr(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** Centre of a MassOutage area bbox [west, south, east, north], or null. */
+function bboxCentre(bbox) {
+  if (!Array.isArray(bbox) || bbox.length !== 4) return null;
+  const [west, south, east, north] = bbox.map(Number);
+  if (![west, south, east, north].every(Number.isFinite)) return null;
+  return { lat: (south + north) / 2, lon: (west + east) / 2 };
+}
+
+function outageColor(out) {
+  return out === 0
+    ? '#4cc9f0'
+    : out < 50
+      ? '#ffd43b'
+      : out < 500
+        ? '#ff9f1a'
+        : '#ff3b3b';
+}
+
+/**
+ * Shape one county's MassOutage payloads into the local source's county
+ * summary row + town features. Pure — unit-tested in outages.test.mjs.
+ * `countyPayload` is the /<fips> response, `areasPayload` the
+ * /<fips>/areas response; either may be null (treated as empty).
+ */
+export function shapeCountyOutages(
+  { fips, name },
+  countyPayload,
+  areasPayload,
+) {
+  const data = countyPayload?.data || {};
+  const out = finiteOr(data.customers_out, 0);
+  const county = {
+    county: name,
+    out,
+    served: finiteOr(data.customers_tracked, null),
+    outages: finiteOr(data.incident_count, 0),
+    etr: data.worst_etr ?? null,
+  };
+  const rows = Array.isArray(areasPayload?.data) ? areasPayload.data : [];
+  const features = rows.map((row) => {
+    const town = townLabel(row?.name);
+    const townOut = finiteOr(row?.customers_out, 0);
+    const served = finiteOr(row?.customers_served, null);
+    const pct = finiteOr(row?.pct_out, null);
+    return {
+      id: `massoutage:${fips}:${String(row?.name || '')}`,
+      kind: 'outage-town',
+      geometry: (() => {
+        const centre = bboxCentre(row?.bbox);
+        return centre
+          ? { type: 'Point', lat: centre.lat, lon: centre.lon }
+          : null;
+      })(),
+      title: town,
+      county: name,
+      customersOut: townOut,
+      customersServed: served,
+      percentOut:
+        pct != null
+          ? Math.round(pct * 10) / 10
+          : served
+            ? Math.round((1000 * townOut) / served) / 10
+            : null,
+      outageCount: finiteOr(row?.incident_count, 0),
+      etr: row?.etr ?? null,
+      status: 'reported',
+      observedAt: row?.as_of ?? areasPayload?.as_of ?? data.as_of ?? null,
+      color: outageColor(townOut),
+      label: townOut
+        ? `${town} · ${townOut.toLocaleString('en-US')} out`
+        : `${town} · 0 out`,
+      showOnMap: townOut > 0,
+    };
   });
-  return geocodeQueue.then(() => centroids[key] ?? null);
+  return { county, features };
 }
 
-async function rediscover() {
-  const html = await fetchText(MAP_PAGE, { headers: BROWSER_UA });
-  const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
-  const found = html.match(uuid) || [];
-  if (found[0]) ids.sc = found[0];
-  if (found[1]) ids.view = found[1];
-}
-
-async function currentInterval() {
-  const url = () =>
-    `${BASE}/stormcenter/api/v1/stormcenters/${ids.sc}/views/${ids.view}/currentState`;
-  try {
-    return (await fetchJson(url(), { headers: BROWSER_UA })).data
-      .interval_generation_data;
-  } catch {
-    await rediscover();
-    return (await fetchJson(url(), { headers: BROWSER_UA })).data
-      .interval_generation_data;
-  }
-}
-
-async function load() {
-  const interval = await currentInterval();
-  const report = await fetchJson(
-    `${BASE}/${interval}/public/reports/${ids.report}_report.json`,
-    {
-      headers: BROWSER_UA,
-    },
-  );
-  const generated = report?.file_title || report?.file_data?.generated || null;
+/** Shape all counties' payloads into the { features, summary } load result. */
+export function shapeLocalOutages(entries) {
   const counties = [];
   const features = [];
-  for (const c of report?.file_data?.areas || []) {
-    const cname = String(c.name || '').toUpperCase();
-    if (!REGION.includes(cname)) continue;
-    const county = townLabel(cname);
-    counties.push({
-      county,
-      out: c.cust_a?.val || 0,
-      served: c.cust_s ?? null,
-      outages: c.n_out || 0,
-      etr: c.etr || null,
-    });
-    for (const a of c.areas || []) {
-      const out = a.cust_a?.val || 0;
-      const town = townLabel(a.name);
-      const centroid = await geocode(town, county);
-      features.push({
-        id: `ace:${cname}:${a.name}`,
-        kind: 'outage-town',
-        geometry: centroid
-          ? { type: 'Point', lat: centroid.lat, lon: centroid.lon }
-          : null,
-        title: town,
-        county,
-        customersOut: out,
-        customersServed: a.cust_s ?? null,
-        percentOut: a.cust_s ? Math.round((1000 * out) / a.cust_s) / 10 : null,
-        outageCount: a.n_out || 0,
-        etr: a.etr && a.etr !== 'ETR-NULL' ? a.etr : null,
-        status: 'reported',
-        observedAt: null,
-        color:
-          out === 0
-            ? '#4cc9f0'
-            : out < 50
-              ? '#ffd43b'
-              : out < 500
-                ? '#ff9f1a'
-                : '#ff3b3b',
-        label: out
-          ? `${town} · ${out.toLocaleString('en-US')} out`
-          : `${town} · 0 out`,
-        showOnMap: out > 0,
-      });
-    }
+  let reportGenerated = null;
+  for (const entry of entries || []) {
+    const { county, features: countyFeatures } = shapeCountyOutages(
+      entry.county,
+      entry.countyPayload,
+      entry.areasPayload,
+    );
+    counties.push(county);
+    features.push(...countyFeatures);
+    const asOf =
+      entry.countyPayload?.data?.as_of || entry.areasPayload?.as_of || null;
+    if (asOf && (!reportGenerated || asOf > reportGenerated))
+      reportGenerated = asOf;
   }
   if (!counties.length) throw new Error('Outage report had no shore counties');
   features.sort((a, b) => b.customersOut - a.customersOut);
@@ -144,21 +162,31 @@ async function load() {
     summary: {
       counties,
       totalOut: counties.reduce((n, c) => n + c.out, 0),
-      reportGenerated: generated,
+      reportGenerated,
       townsWithOutages: features.filter((f) => f.customersOut > 0).length,
     },
   };
 }
 
+async function load() {
+  const key = String(process.env.MASSOUTAGE_API_KEY || '').trim();
+  const headers = key ? { Authorization: `Bearer ${key}` } : {};
+  const entries = await Promise.all(
+    OUTAGE_COUNTIES.map(async (county) => {
+      const [countyPayload, areasPayload] = await Promise.all([
+        fetchJson(`${BASE}/${county.fips}`, { headers }),
+        fetchJson(`${BASE}/${county.fips}/areas?active=true`, { headers }),
+      ]);
+      return { county, countyPayload, areasPayload };
+    }),
+  );
+  return shapeLocalOutages(entries);
+}
+
 export const outages = createSource({
   name: 'power-outages',
-  source: {
-    name: 'Atlantic City Electric outage map',
-    url: MAP_PAGE,
-    license:
-      'Public utility outage map; customer counts as reported by the utility',
-  },
-  ttlMs: 5 * 60e3,
+  source: MASSOUTAGE_SOURCE,
+  ttlMs: 10 * 60e3,
   staleAfterMs: 30 * 60e3,
   load,
 });

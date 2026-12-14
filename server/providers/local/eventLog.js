@@ -158,7 +158,7 @@ const SOURCES = Object.freeze([
   },
   {
     id: 'outages',
-    name: 'Atlantic City Electric outages',
+    name: 'MassOutage outages',
     envelope: 'outages',
     adapter: outageObservations,
     misses: 2,
@@ -938,7 +938,7 @@ export function summarize(log, now = Date.now()) {
     push(3, {
       text: `Power out for ${fmtInt(outages.out)} customer${outages.out === 1 ? '' : 's'} in Cape May County`,
       tone: OUTAGE_TONE[outageBand(outages.out)],
-      source: 'Atlantic City Electric',
+      source: 'MassOutage',
       eventId: item?.status === 'active' ? item.lastEventId : null,
     });
   }
