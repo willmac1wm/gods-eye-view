@@ -149,6 +149,7 @@ export function createSidecarMiddleware({
 const SIDECAR_MOUNTS = [
   '/api/news',
   '/api/alerts',
+  '/api/firewire',
   '/api/credibility',
   '/api/history',
   '/api/audio',

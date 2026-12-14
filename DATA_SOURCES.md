@@ -141,6 +141,10 @@ GEV serves `/api/cape/*` from an in-app quiet store (optional legacy `FIREWIRE_U
 
 GEV’s browser Local RTL-SDR (broadcast FM + ADS-B WebUSB below) is a separate hobbyist feature and is **not** the Fire Wire public-safety ingest path.
 
+### Fire Wire group reports (human-posted scanner reports)
+
+The Cape May County Fire Wire Facebook group is a **detection** source: residents post dispatch details they heard on scanners, and incident escalations arrive as comments on the post. Under William's 2026-12-13 ruling the group is a usable source with per-post attribution. `tools/firewire_poller` reads it read-only through William's own linked Facebook account via the Muse facebook connector (three read subcommands only; it never posts, comments or reacts), parses post + comment text with `sidecar/app/dispatch_parse.py`, and writes a JSON feed (`firewire-group-feed/1`) that `sidecar/app/firewire_group.py` serves at `/api/firewire/*` and folds into `news_alerts`. Every record is labelled "Fire Wire group — human-posted scanner report" with the post author and URL; it is not an official CAD feed and is never presented as one. Public locations are block-level (the as-reported address stays in the internal record). Resident media is linked, never downloaded or re-uploaded; publishable copies arrive only through the resident submission door (`/submit`). No key, no cost. Design: `docs/FIREWIRE-GROUP.md`.
+
 ### Dispatch audio archive (sidecar, local receiver only)
 
 The dispatch audio archive (`sidecar/app/audio_archive.py`, design:
