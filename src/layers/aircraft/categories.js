@@ -35,10 +35,10 @@ import { MIL_GOV_CATEGORY_IDS } from '../../data/aircraftCategoryMask.js';
  * The colour is the category's identity on the map: the detection overlay
  * paints a tracked aircraft's bracket in it (through the `cat_*` tier keys
  * in DETECTION_THEME_MAP, which carry these exact values in every theme —
- * the transit tiers set that precedent), and the Layers panel legend shows
- * the same swatches beside the category names. `other-military` has no
- * colour of its own: it keeps each theme's existing `military` colour, and
- * civilian contacts keep `civil`.
+ * the transit tiers set that precedent), and the Layers panel's category
+ * chips carry the same colour as swatch, border and tint, so each chip is
+ * its own key. `other-military` has no colour of its own: it keeps each
+ * theme's existing `military` colour, and civilian contacts keep `civil`.
  */
 export const MIL_GOV_CATEGORY_DISPLAY = Object.freeze({
   vip: Object.freeze({

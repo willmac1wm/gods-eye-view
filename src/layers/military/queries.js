@@ -378,11 +378,13 @@ export function createQueries({
      * The tracking-category filter this layer's Layers-panel row offers:
      * one ALL chip that tracks/untracks the whole Military/Government group
      * (half-lit while only some categories are on), then one chip per
-     * category. Each chip's params merge into the shared registry through
-     * setParams, so the flights layer's military contacts follow the same
-     * choice. The info line carries the honesty note: categories beyond
-     * the feed's own military identity are estimates.
-     * @returns {{chips: Array<Object>, legend: Array<Object>, info: string, infoTitle: string}}
+     * category. Each category chip carries its bracket colour, so the chip
+     * is its own key and the row needs no separate legend. Each chip's
+     * params merge into the shared registry through setParams, so the
+     * flights layer's military contacts follow the same choice. The info
+     * line carries the honesty note: categories beyond the feed's own
+     * military identity are estimates.
+     * @returns {{chips: Array<Object>, info: string, infoTitle: string}}
      */
     getRowControls() {
       const choice = militaryRegistry.trackedCategories();
@@ -406,6 +408,11 @@ export function createQueries({
         ...MIL_GOV_CATEGORY_IDS.map((id) => ({
           id: `track-${id}`,
           label: t(MIL_GOV_CATEGORY_DISPLAY[id].label),
+          // The colour this category's brackets paint in; the chip renders
+          // it as its swatch, border and tint, in both states, so the chip
+          // doubles as the colour key. Other Military keeps each detection
+          // style's own military colour, so it carries no fixed colour.
+          color: MIL_GOV_CATEGORY_DISPLAY[id].color,
           active: choice[id] === true,
           state: choice[id] === true ? 'active' : 'idle',
           title: t(MIL_GOV_CATEGORY_DISPLAY[id].blurb),
@@ -414,15 +421,6 @@ export function createQueries({
       ];
       return {
         chips,
-        // The bracket colour each category paints in, beside its name, so
-        // the map reads at a glance. Other Military keeps each detection
-        // style's own military colour, so it has no fixed swatch here.
-        legend: MIL_GOV_CATEGORY_IDS.filter(
-          (id) => MIL_GOV_CATEGORY_DISPLAY[id].color,
-        ).map((id) => ({
-          label: t(MIL_GOV_CATEGORY_DISPLAY[id].label),
-          color: MIL_GOV_CATEGORY_DISPLAY[id].color,
-        })),
         info: t(
           'Categories are estimated from type, callsign and operator where published',
         ),
