@@ -98,7 +98,7 @@ const publicSafetyCalls = createSource({
     let note = null;
     if (!calls.length) {
       note =
-        'Police/fire/EMS Broadcastify scanner feed is currently paused. Airport tower radio (KACY) remains live.';
+        'Police/fire/EMS scanner audio is not reporting yet — local SDR ingest is not online. Airport tower radio (KACY) remains live.';
     }
     return {
       status: 'live',
