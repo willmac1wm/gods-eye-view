@@ -14,6 +14,10 @@ of rewriting them in Node. It serves ONLY the news/alert surface:
   GET /api/history/aircraft  stored aircraft/ship positions in a window
   GET /api/history/feed      stored feed items in a window
   GET /api/history/status    stored row counts + the honest window
+  GET /api/audio/status      dispatch audio archive counts + coverage
+  GET /api/audio/search      archived calls by transcript text/time/channel
+  GET /api/audio/recent      newest archived dispatch calls
+  GET /api/audio/{id}        one archive record; /api/audio/{id}.<ext> its audio
   GET /news                  published blog posts (HTML, via news_blog router)
   GET /news/feed.xml         published posts as RSS 2.0
   GET /news/{slug}           one published article (HTML)
@@ -44,6 +48,11 @@ Env (names only; values come from the service environment / .env):
                     rate, daily budget, breaker threshold/cooldown — the
                     writer, brief, Q&A and forecaster share one pool
   NEWS_SOURCES_JSON optional override of the news source allowlist (JSON)
+  AUDIO_ARCHIVE_DB_FILE / AUDIO_ARCHIVE_DIR / AUDIO_INGEST_DIR /
+  AUDIO_WHISPER_MODEL / AUDIO_WHISPER_CMD / AUDIO_CHANNELS_JSON
+                    dispatch audio archive (app/audio_archive.py,
+                    docs/AUDIO-ARCHIVE.md): local receiver drops only,
+                    local Whisper transcription only, permanent retention
 """
 from __future__ import annotations
 
@@ -63,12 +72,13 @@ os.environ.setdefault(
 )
 
 from fastapi import FastAPI, Query  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 
 from app import (  # noqa: E402
     acars_watch,
     adsb_watch,
     ai_situation,
+    audio_archive,
     credibility,
     daily_brief,
     history,
@@ -333,6 +343,70 @@ def api_lightning_status() -> dict:
         return JSONResponse({"error": "lightning_unavailable"}, status_code=503)
 
 
+@app.get("/api/audio/status")
+def api_audio_status() -> dict:
+    """Dispatch audio archive: counts, channels, honest coverage state.
+
+    The archive is empty (state: waiting_on_receiver) until William's
+    local SDR receiver is connected — it never implies coverage it does
+    not have. See docs/AUDIO-ARCHIVE.md.
+    """
+    return audio_archive.status()
+
+
+@app.get("/api/audio/search")
+def api_audio_search(
+    q: str | None = None,
+    channel: str | None = None,
+    agency: str | None = None,
+    from_ms: int | None = None,
+    to_ms: int | None = None,
+    limit: int = 50,
+) -> dict:
+    """Search archived dispatch calls by transcript text + time/channel."""
+    hits = audio_archive.search(
+        q, channel_id=channel, agency=agency,
+        from_ms=from_ms, to_ms=to_ms, limit=limit,
+    )
+    return {"count": len(hits), "results": hits}
+
+
+@app.get("/api/audio/recent")
+def api_audio_recent(limit: int = 50, channel: str | None = None) -> dict:
+    """Newest archived dispatch calls (optionally one channel)."""
+    hits = audio_archive.recent(limit=limit, channel_id=channel)
+    return {"count": len(hits), "results": hits}
+
+
+@app.get("/api/audio/{segment_ref}")
+def api_audio_segment(segment_ref: str):
+    """One archive record (``<id>``) or its audio (``<id>.<ext>``).
+
+    The audio form is a single path segment on purpose: the Node sidecar
+    proxy's allowlist rejects deeper paths, and the record's audio_url
+    uses exactly this shape.
+    """
+    import re
+
+    audio_match = re.fullmatch(r"(\d+)\.(mp3|wav|m4a|ogg|flac)", segment_ref)
+    if audio_match:
+        segment_id = int(audio_match.group(1))
+        path = audio_archive.audio_abspath(segment_id)
+        if path is None:
+            return JSONResponse({"error": "audio_not_found"}, status_code=404)
+        return FileResponse(
+            path,
+            media_type=audio_archive.MEDIA_TYPES.get(path.suffix.lower(), "audio/mpeg"),
+            filename=path.name,
+        )
+    if segment_ref.isdigit():
+        rec = audio_archive.get_segment(int(segment_ref))
+        if rec is None:
+            return JSONResponse({"error": "segment_not_found"}, status_code=404)
+        return rec
+    return JSONResponse({"error": "segment_not_found"}, status_code=404)
+
+
 async def _writer_loop() -> None:
     """One writer pass per 5-min cycle over the freshest items.
 
@@ -436,6 +510,7 @@ async def _startup() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     news_ingest._init_db()
     news_blog.init_posts_db()
+    audio_archive.init_db()
     if news_writer.get_api_key():
         log.info("sidecar: blog writer enabled (GEMINI_API_KEY set)")
     else:
@@ -445,6 +520,7 @@ async def _startup() -> None:
     asyncio.create_task(acars_watch._background_refresher())
     asyncio.create_task(ipaws_watch._background_refresher())
     asyncio.create_task(lightning_watch._background_refresher())
+    asyncio.create_task(audio_archive._background_scanner())
     asyncio.create_task(_writer_loop())
     asyncio.create_task(_brief_loop())
     asyncio.create_task(_snapshot_loop())
