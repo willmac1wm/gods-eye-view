@@ -31,6 +31,7 @@ import {
 } from './marineAir.js';
 import { news } from './news.js';
 import { mesonet } from './mesonet.js';
+import { telraam } from './telraam.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -143,6 +144,7 @@ export const LOCAL_SOURCES = {
   'local-news': news,
   'mping-reports': mpingReports,
   mesonet,
+  telraam,
 };
 
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
@@ -193,6 +195,7 @@ export async function localConditions() {
     storm,
     meso,
     mping,
+    telr,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -209,6 +212,7 @@ export async function localConditions() {
     get('storm-reports'),
     get('mesonet'),
     get('mping-reports'),
+    get('telraam'),
   ]);
   let eventsSnap = null;
   try {
@@ -380,6 +384,14 @@ export async function localConditions() {
         precip24hIn: f.reading?.precip24hIn ?? null,
       })),
       maxGust: meso.summary?.maxGust ?? null,
+    },
+    telraam: {
+      ...meta(telr),
+      configured: telr.summary?.configured ?? false,
+      segmentsInArea: telr.summary?.segmentsInArea ?? 0,
+      segmentsTotal: telr.summary?.segmentsTotal ?? 0,
+      totals: telr.summary?.totals ?? null,
+      newestSnapshot: telr.summary?.newestSnapshot ?? null,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -855,6 +867,18 @@ function conditionsText(c) {
         .join(' | ') || 'no stations reporting'
     }`,
   );
+  if (c.telraam) {
+    const tr = c.telraam;
+    lines.push(
+      `TRAFFIC COUNTS (Telraam) ${stamp(tr)}: ${
+        !tr.configured
+          ? 'not configured — a free TELRAAM_API_KEY on the server enables citizen traffic counts; local segment coverage is unverifiable without one (API returns 403 keyless, network is Europe-first)'
+          : tr.segmentsInArea
+            ? `${tr.segmentsInArea} segment(s) in the county area; latest snapshot totals — cars ${tr.totals?.car ?? 0}, bikes ${tr.totals?.bike ?? 0}, pedestrians ${tr.totals?.pedestrian ?? 0}, lorries ${tr.totals?.lorry ?? 0}`
+            : 'configured, but zero Telraam segments exist inside the county box — no local coverage'
+      }`,
+    );
+  }
   lines.push(
     `TRAFFIC INCIDENTS ${stamp(c.trafficIncidents)}: ${c.trafficIncidents.count} in the three-county area${
       c.trafficIncidents.items.length
