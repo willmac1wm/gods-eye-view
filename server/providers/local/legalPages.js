@@ -319,7 +319,7 @@ export function renderSupportHtml() {
 
 <h2>4. Why does a tide gauge or scanner feed show &ldquo;not reporting&rdquo; or &ldquo;offline&rdquo;?</h2>
 <p>
-  ${APP_NAME} labels every data layer with its live upstream source and timestamp (NOAA, NWS, USGS, MassOutage, TomTom, Broadcastify/Fire Wire). When an upstream station or feed stops reporting, the app explicitly displays that status rather than guessing or showing stale readings as current.
+  ${APP_NAME} labels every data layer with its live upstream source and timestamp (NOAA, NWS, USGS, MassOutage, TomTom, Fire Wire (local SDR)). When an upstream station or feed stops reporting, the app explicitly displays that status rather than guessing or showing stale readings as current.
 </p>
 
 <h2>5. How do I share a specific incident?</h2>
