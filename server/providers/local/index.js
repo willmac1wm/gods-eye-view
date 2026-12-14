@@ -31,6 +31,8 @@ import {
 } from './marineAir.js';
 import { news } from './news.js';
 import { mesonet } from './mesonet.js';
+import { createPatternReasoning } from './patternReasoning.js';
+import { resolveSidecarUrl } from '../sidecar.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -128,6 +130,10 @@ const publicSafetyCalls = createSource({
   },
 });
 
+/** AI pattern reasoning over the fused picture (patternReasoning.js).
+ * Ships disabled; the service owns its store + twice-daily scheduler. */
+const patternReasoningService = createPatternReasoning();
+
 export const LOCAL_SOURCES = {
   'nws-alerts': nwsAlerts,
   'storm-reports': stormReports,
@@ -144,7 +150,28 @@ export const LOCAL_SOURCES = {
   'local-news': news,
   'mping-reports': mpingReports,
   mesonet,
+  'pattern-reasoning': patternReasoningService.source,
 };
+
+/**
+ * The sidecar's stored alerts (news_alerts: Fire Wire incidents, the
+ * squawk/IPAWS watchers, the forecaster's inputs) for the pattern pass.
+ * Read over HTTP from the sidecar's own API — never its database. A
+ * sidecar that is down simply contributes no incidents to the pass.
+ */
+async function fetchSidecarAlerts() {
+  try {
+    const body = await fetchJson(
+      `${resolveSidecarUrl()}/api/alerts?limit=100`,
+      {
+        timeoutMs: 8000,
+      },
+    );
+    return Array.isArray(body?.alerts) ? body.alerts : [];
+  } catch {
+    return [];
+  }
+}
 
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
 const REPORT_CATEGORIES = [
@@ -194,6 +221,7 @@ export async function localConditions() {
     storm,
     meso,
     mping,
+    patterns,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -210,6 +238,7 @@ export async function localConditions() {
     get('storm-reports'),
     get('mesonet'),
     get('mping-reports'),
+    get('pattern-reasoning'),
   ]);
   let eventsSnap = null;
   try {
@@ -400,6 +429,33 @@ export async function localConditions() {
         location: f.location || f.municipality || null,
         summary: f.summary || null,
         observedAt: f.observedAt || null,
+      })),
+    },
+    patterns: {
+      ...meta(patterns),
+      // AI-generated HYPOTHESES from a twice-daily Gemini pass over the
+      // sections above — never confirmed facts, never official guidance.
+      disclaimer:
+        'AI-generated pattern notes: hypotheses to check, not confirmed facts and not official guidance.',
+      state: patterns.summary?.state || null,
+      model: patterns.summary?.model || null,
+      lastPassAt: patterns.summary?.lastPassAt || null,
+      nextPassAt: patterns.summary?.nextPassAt || null,
+      passesToday: patterns.summary?.passesToday ?? 0,
+      estUsdToday: patterns.summary?.estUsdToday ?? 0,
+      items: patterns.features.map((f) => ({
+        title: f.title,
+        description: f.description,
+        job: f.job,
+        confidence: f.confidence,
+        confidenceLabel: f.confidenceLabel,
+        watch: f.watch || '',
+        generatedAt: f.generatedAt,
+        evidence: (f.evidence || []).map((e) => ({
+          source: e.source,
+          at: e.at || null,
+          label: e.label,
+        })),
       })),
     },
     eventFeed: eventsSnap
@@ -720,6 +776,12 @@ export function localAwarenessProxy() {
     installWatchRoutes(server, { loadEnvelopes: watchEnvelopes });
     // The county event log: a sweep every 2 minutes (GEV_EVENT_LOG=0 turns it off).
     installEventLog({ loadEnvelopes: eventEnvelopes });
+    // AI pattern reasoning: twice-daily Gemini passes (08:00 + 20:00 ET),
+    // only when GEV_PATTERN_REASONING_ENABLED is set; ships disabled.
+    patternReasoningService.install({
+      getConditions: localConditions,
+      getAlerts: fetchSidecarAlerts,
+    });
     installIncidentRoutes(server, {
       localSources: LOCAL_SOURCES,
       reportDir: REPORT_DIR,

@@ -1,0 +1,720 @@
+/**
+ * The pattern-reasoning service against fixture data only. The METAR
+ * rows are trimmed copies of the live aviationweather.gov response
+ * fetched 2026-12-14 (KMIV/KACY verbatim in shape; KWWD built to the
+ * same shape), the NDBC block is the head of the live CMAN4 5-day file,
+ * and the NJWxNet snapshots follow mesonet.test.mjs's live-verified
+ * shape. The Gemini seam is a fake — no live model call happens here.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  assembleSummary,
+  createPatternReasoning,
+  createPatternStore,
+  estimateCostUsd,
+  estimateTokens,
+  fetchCman4Series,
+  fetchMesonetSeries,
+  fetchMetarHistory,
+  fitSummary,
+  nextPassAt,
+  nyWallToUtcMs,
+  parseMesonetSeries,
+  parseMetarHistory,
+  parseNdbcSeries,
+  parsePatternNotes,
+  patternConfig,
+  runPatternPass,
+  summarizeStationSeries,
+} from './patternReasoning.js';
+
+const NOW = Date.parse('2026-12-14T21:30:00Z'); // 16:30 EST
+
+// ------------------------------------------------------------- fixtures ----
+const H = 3600;
+const T0 = Date.UTC(2026, 11, 14, 18, 0, 0) / 1000; // 2026-12-14T18:00Z
+
+function metarRow(icaoId, hoursAfter, fields) {
+  return {
+    icaoId,
+    obsTime: T0 + hoursAfter * H,
+    reportTime: new Date((T0 + hoursAfter * H) * 1000).toISOString(),
+    temp: 15,
+    dewp: 13,
+    wdir: 140,
+    wspd: 12,
+    wgst: null,
+    visib: 10,
+    altim: 1010,
+    wxString: null,
+    fltCat: 'VFR',
+    rawOb: '',
+    lat: 39.4,
+    lon: -74.8,
+    name: `${icaoId}, NJ, US`,
+    ...fields,
+  };
+}
+
+const METAR_ROWS = [
+  metarRow('KMIV', 0, { temp: 16.1, dewp: 14.4, wdir: 140, wspd: 17, wgst: 28, altim: 1009.6, wxString: '-RA' }),
+  metarRow('KMIV', 2, { temp: 11.0, dewp: 8.0, wdir: 230, wspd: 22, wgst: 31, altim: 1006.2, wxString: 'RA' }),
+  metarRow('KACY', 0, { temp: 15.6, dewp: 14.4, wdir: 130, wspd: 15, altim: 1010.6, wxString: '-RA' }),
+  metarRow('KACY', 3, { temp: 12.2, dewp: 9.1, wdir: 225, wspd: 19, altim: 1007.0, wxString: null }),
+  metarRow('KWWD', 0, { temp: 16.7, dewp: 15.0, wdir: 150, wspd: 11, altim: 1010.9, wxString: null }),
+  metarRow('KWWD', 3, { temp: 15.9, dewp: 14.2, wdir: 'VRB', wspd: 6, altim: 1008.4, wxString: null }),
+  metarRow('KPHL', 0, { temp: 14.0 }), // outside the station line: ignored
+];
+
+const NDBC_TEXT = `#YY  MM DD hh mm WDIR WSPD GST  WVHT   DPD   APD MWD   PRES  ATMP  WTMP  DEWP  VIS PTDY  TIDE
+#yr  mo dy hr mn degT m/s  m/s     m   sec   sec degT   hPa  degC  degC  degC  nmi  hPa    ft
+2026 12 14 20 00 100  9.3 11.3    MM    MM    MM  MM 1009.8  14.4  10.3    MM   MM -7.4    MM
+2026 12 14 19 54 100  8.2 11.3    MM    MM    MM  MM 1010.7  14.6  10.3    MM   MM   MM    MM
+2026 12 14 19 48 100  7.2  9.3    MM    MM    MM  MM 1011.2    MM    MM    MM   MM   MM    MM
+2026 12 14 18 00  90  6.0  8.0    MM    MM    MM  MM 1013.0  15.0  10.4    MM   MM   MM    MM`;
+
+function mesonetSnapshot(obDate, { woodbine, cmch, westCapeMay }) {
+  const station = (name, id, coords, props) => ({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: coords },
+    properties: {
+      name,
+      link: `https://www.njweather.org/station/${id}`,
+      ob_date: obDate,
+      ...props,
+    },
+  });
+  return {
+    type: 'FeatureCollection',
+    features: [
+      station('Woodbine', '296', [-74.794427, 39.218389], woodbine),
+      station('Cape May Court House', '148', [-74.787329, 39.124648], cmch),
+      station('West Cape May', '261', [-74.944112, 38.942264], westCapeMay),
+    ],
+  };
+}
+
+const MESO_OLD = mesonetSnapshot('2026-12-14T08:00:00', {
+  woodbine: { temperature: '52', dewpoint: '45', pressure: '30.42', winddir: '150', windsp: '9', precip_1hour: '0.00' },
+  cmch: { temperature: '53', dewpoint: '44', pressure: '30.42', winddir: '155', windsp: '7', precip_1hour: '0.00' },
+  westCapeMay: { temperature: '54', dewpoint: '45', pressure: '30.42', winddir: '160', windsp: '6', precip_1hour: '0.00' },
+});
+const MESO_NEW = mesonetSnapshot('2026-12-14T15:00:00', {
+  woodbine: { temperature: '47', dewpoint: '40', pressure: '30.20', winddir: '235', windsp: '14', precip_1hour: '0.04' },
+  cmch: { temperature: '50', dewpoint: '42', pressure: '30.21', winddir: '220', windsp: '10', precip_1hour: '0.01' },
+  westCapeMay: { temperature: '52', dewpoint: '44', pressure: '30.22', winddir: '205', windsp: '8', precip_1hour: '0.00' },
+});
+
+const CONDITIONS = {
+  generatedAt: new Date(NOW).toISOString(),
+  alerts: {
+    source: 'National Weather Service',
+    updated: new Date(NOW - 600e3).toISOString(),
+    updatedAgo: '10 min ago',
+    status: 'live',
+    note: null,
+    active: [
+      {
+        event: 'Wind Advisory',
+        severity: 'Moderate',
+        area: 'Atlantic Coastal Cape May',
+        expires: '2026-12-15T05:00:00Z',
+        headline: 'South winds 20 to 30 mph with gusts up to 50 mph expected',
+      },
+    ],
+  },
+  stormReports: {
+    source: 'IEM Local Storm Reports',
+    updated: new Date(NOW - 900e3).toISOString(),
+    status: 'live',
+    note: null,
+    count: 1,
+    items: [
+      { type: 'FLOOD', place: 'North Wildwood', magnitude: 'water over road', observedAt: '2026-12-14T19:05:00Z', narrative: 'Street flooding reported' },
+    ],
+  },
+  floodGauges: {
+    source: 'NOAA / USGS',
+    updated: new Date(NOW - 600e3).toISOString(),
+    status: 'live',
+    note: null,
+    reporting: 7,
+    atOrAboveFloodStage: [
+      { gauge: 'Cape May Harbor', category: 'Minor', observedNow: true, forecastTime: null },
+    ],
+    tideStations: [
+      { station: 'Cape May', observedFtMLLW: 6.4, observedAt: '2026-12-14T21:00:00Z', nextTides: [] },
+    ],
+  },
+  predictedFlooding: { source: 'NOAA', status: 'live', note: null, anchors: [] },
+  powerOutages: {
+    source: 'MassOutage',
+    updated: new Date(NOW - 600e3).toISOString(),
+    status: 'live',
+    note: null,
+    byCounty: [{ county: 'Cape May', out: 412, served: 62100 }],
+    topTowns: [{ town: 'Wildwood', out: 210 }],
+  },
+  marine: {
+    source: 'NOAA NDBC',
+    updated: new Date(NOW - 600e3).toISOString(),
+    status: 'live',
+    note: null,
+    stations: [
+      { station: 'Cape May (CMAN4)', status: 'observed', observedAt: '2026-12-14T21:00:00Z', waveHeightFt: null, waterTempF: 50, windKt: 18 },
+    ],
+    aisVessels: { countInBayAndCoast: 3, notable: [] },
+  },
+  airports: {
+    source: 'NOAA AWC',
+    updated: new Date(NOW - 600e3).toISOString(),
+    status: 'live',
+    note: null,
+    local: [],
+  },
+  mesonet: {
+    source: 'Rutgers NJWxNet',
+    updated: new Date(NOW - 300e3).toISOString(),
+    status: 'live',
+    note: null,
+    stations: [],
+    maxGust: null,
+  },
+  mping: {
+    source: 'NOAA/NSSL mPING',
+    updated: new Date(NOW - 600e3).toISOString(),
+    status: 'live',
+    note: null,
+    terms: 'monitoring only',
+    count: 0,
+    items: [],
+  },
+  trafficIncidents: {
+    source: 'NJ511',
+    updated: new Date(NOW - 600e3).toISOString(),
+    status: 'live',
+    note: null,
+    count: 1,
+    items: [{ type: 'Crash', road: 'NJ 47', from: null, description: 'One lane blocked' }],
+  },
+  publicSafetyCalls: {
+    source: 'Fire Wire scanner',
+    updated: new Date(NOW - 300e3).toISOString(),
+    status: 'live',
+    note: null,
+    count: 1,
+    items: [
+      { type: 'Structure Fire', location: '83rd St, Stone Harbor', summary: 'Working fire, second alarm', observedAt: '2026-12-14T20:19:00Z' },
+    ],
+  },
+  eventFeed: null,
+  radar: { status: 'not-summarized', note: 'n/a' },
+};
+
+const ALERTS = [
+  {
+    incident_key: 'fw-2026-12-14-stone-harbor',
+    rule_id: 'firewire_group',
+    severity: 'high',
+    title: 'Structure fire — Stone Harbor',
+    summary: 'Second alarm, mutual aid responding',
+    first_seen: NOW / 1000 - 4500,
+    last_seen: NOW / 1000 - 4200,
+    sources: [{ name: 'Fire Wire group' }],
+  },
+  {
+    incident_key: 'adsb-7700-abc123',
+    rule_id: 'adsb_watch',
+    severity: 'moderate',
+    title: 'Squawk 7700 — general emergency',
+    summary: 'Aircraft squawking 7700 over Delaware Bay',
+    first_seen: NOW / 1000 - 3000,
+    last_seen: NOW / 1000 - 2700,
+    sources: ['adsb_watch'],
+  },
+  {
+    incident_key: 'old-one',
+    rule_id: 'firewire_group',
+    severity: 'low',
+    title: 'Old incident outside the window',
+    summary: 'Should be filtered out',
+    first_seen: NOW / 1000 - 30 * 3600,
+    last_seen: NOW / 1000 - 30 * 3600,
+    sources: ['Fire Wire group'],
+  },
+];
+
+function fixtureSeries() {
+  return {
+    metar: parseMetarHistory(METAR_ROWS),
+    cman4: parseNdbcSeries(NDBC_TEXT, { sinceMs: 0 }),
+    mesonet: parseMesonetSeries([MESO_NEW, MESO_OLD]),
+  };
+}
+
+function tmpStore() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-'));
+  return createPatternStore(dir);
+}
+
+// ---------------------------------------------------------------- config ----
+test('patternConfig: ships disabled, then not-configured, then ready', () => {
+  assert.equal(patternConfig({}).state, 'disabled');
+  assert.equal(
+    patternConfig({ GEV_PATTERN_REASONING_ENABLED: '1' }).state,
+    'not-configured',
+  );
+  const ready = patternConfig({
+    GEV_PATTERN_REASONING_ENABLED: '1',
+    GEMINI_API_KEY: 'k',
+  });
+  assert.equal(ready.state, 'ready');
+  assert.equal(ready.model, 'gemini-4-carbon');
+  assert.equal(ready.dailyUsdCap, 1);
+  assert.equal(ready.lookbackHours, 14);
+  assert.deepEqual(ready.times, ['08:00', '20:00']);
+  // The kill switch wins over the feature flag.
+  assert.equal(
+    patternConfig({
+      GEV_PATTERN_REASONING_ENABLED: '1',
+      GEMINI_API_KEY: 'k',
+      GEV_LLM_DISABLED: '1',
+    }).state,
+    'disabled',
+  );
+});
+
+test('nextPassAt: 08:00 and 20:00 New York, DST-safe', () => {
+  // 07:00 EST → today 08:00 EST.
+  assert.equal(
+    nextPassAt(Date.parse('2026-12-14T12:00:00Z')),
+    Date.parse('2026-12-14T13:00:00Z'),
+  );
+  // 09:00 EST → today 20:00 EST.
+  assert.equal(
+    nextPassAt(Date.parse('2026-12-14T14:00:00Z')),
+    Date.parse('2026-12-15T01:00:00Z'),
+  );
+  // 21:00 EST → tomorrow 08:00 EST.
+  assert.equal(
+    nextPassAt(Date.parse('2026-12-15T02:00:00Z')),
+    Date.parse('2026-12-15T13:00:00Z'),
+  );
+  // Exactly on a slot → the NEXT slot (strictly after).
+  assert.equal(
+    nextPassAt(Date.parse('2026-12-14T13:00:00Z')),
+    Date.parse('2026-12-15T01:00:00Z'),
+  );
+  // Summer (EDT, UTC-4): 07:00 EDT → 08:00 EDT = 12:00Z.
+  assert.equal(
+    nextPassAt(Date.parse('2026-07-01T11:00:00Z')),
+    Date.parse('2026-07-01T12:00:00Z'),
+  );
+  // NY wall → UTC round trip.
+  assert.equal(
+    nyWallToUtcMs({ year: 2026, month: 12, day: 14, hour: 8 }),
+    Date.parse('2026-12-14T13:00:00Z'),
+  );
+});
+
+test('estimateCostUsd: carbon worst case at the design caps', () => {
+  const cost = estimateCostUsd(
+    { inputTokens: 6000, outputTokens: 3072 },
+    'gemini-4-carbon',
+  );
+  assert.ok(Math.abs(cost - 0.08544) < 1e-9, `got ${cost}`);
+  // Unlisted models price as carbon, never cheaper.
+  assert.equal(
+    estimateCostUsd({ inputTokens: 1e6, outputTokens: 0 }, 'unknown-x'),
+    4,
+  );
+});
+
+// ---------------------------------------------------------------- parsers ----
+test('parseMetarHistory: per-station series, sorted, VRB-safe', () => {
+  const series = parseMetarHistory(METAR_ROWS);
+  assert.deepEqual(Object.keys(series).sort(), ['KACY', 'KMIV', 'KWWD']);
+  assert.equal(series.KMIV.length, 2);
+  assert.equal(series.KMIV[0].tempF, 61); // 16.1 °C
+  assert.equal(series.KMIV[0].dewpointF, 57.9);
+  assert.equal(series.KMIV[0].presentWeather, '-RA');
+  assert.equal(series.KMIV[1].windDirDeg, 230);
+  assert.equal(series.KWWD[1].windDirDeg, null); // VRB
+  assert.ok(series.KACY[0].at < series.KACY[1].at);
+});
+
+test('parseNdbcSeries: ascending, MM → null, and NO dewpoint, ever', () => {
+  const points = parseNdbcSeries(NDBC_TEXT, { sinceMs: 0 });
+  assert.equal(points.length, 4);
+  assert.ok(points[0].at < points[points.length - 1].at);
+  assert.equal(points[points.length - 1].pressureHpa, 1009.8);
+  assert.equal(points[points.length - 1].airTempF, 57.9);
+  for (const p of points) assert.ok(!('dewpointF' in p), 'CMAN4 must not carry dewpoint');
+  // Window filter.
+  const later = parseNdbcSeries(NDBC_TEXT, {
+    sinceMs: Date.parse('2026-12-14T19:50:00Z'),
+  });
+  assert.equal(later.length, 2);
+});
+
+test('parseMesonetSeries: snapshots → series, inHg → hPa, deduped', () => {
+  const series = parseMesonetSeries([MESO_NEW, MESO_OLD, MESO_NEW]);
+  assert.equal(series['296'].length, 2);
+  assert.equal(series['296'][0].pressureHpa, 1030.1); // 30.42 inHg
+  assert.equal(series['296'][1].windDirDeg, 235);
+  assert.ok(series['148'][0].at < series['148'][1].at);
+});
+
+test('fetch wrappers route through the injected fetchers', async () => {
+  const metar = await fetchMetarHistory({
+    fetchJsonImpl: async (url) => {
+      assert.match(url, /ids=KMIV,KACY,KWWD/);
+      assert.match(url, /hours=14/);
+      return METAR_ROWS;
+    },
+    hours: 14,
+  });
+  assert.equal(metar.KMIV.length, 2);
+  const cman4 = await fetchCman4Series({
+    fetchTextImpl: async () => NDBC_TEXT,
+    lookbackHours: 14,
+    now: Date.parse('2026-12-14T21:00:00Z'),
+  });
+  assert.equal(cman4.length, 4);
+  const meso = await fetchMesonetSeries({
+    fetchJsonImpl: async (url) => {
+      if (url.endsWith('maplayers.json'))
+        return {
+          maplayers: {
+            geojson: Array.from({ length: 25 }, (_, i) => `p${i}`),
+          },
+        };
+      return url.endsWith('p0') ? MESO_NEW : MESO_OLD;
+    },
+    lookbackHours: 14,
+  });
+  assert.equal(meso['261'].length, 2);
+});
+
+test('summarizeStationSeries: pressure trend + biggest wind shift', () => {
+  const s = summarizeStationSeries('KMIV', parseMetarHistory(METAR_ROWS).KMIV);
+  assert.equal(s.pressureTrendHpa, -3.4); // 1009.6 → 1006.2
+  assert.equal(s.windShift.changeDeg, 90); // 140 → 230
+  assert.equal(s.precipitationReported, true);
+  assert.deepEqual(s.tempRangeF, [51.8, 61]);
+});
+
+// ---------------------------------------------------------------- summary ----
+test('assembleSummary: evidence registry, station line order, windowing', () => {
+  const { summary, evidence } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts: ALERTS,
+    series: fixtureSeries(),
+    now: NOW,
+    lookbackHours: 14,
+  });
+  // Station line is inland → coast, all seven stations reporting.
+  assert.deepEqual(
+    summary.stationLine.map((s) => s.id),
+    ['wx:KMIV', 'wx:KACY', 'wx:mesonet:296', 'wx:mesonet:148', 'wx:mesonet:261', 'wx:KWWD', 'wx:CMAN4'],
+  );
+  // Every station id is citable evidence.
+  for (const id of summary.stationLine.map((s) => s.id))
+    assert.ok(evidence.has(id), id);
+  // The old alert fell outside the 14 h window.
+  assert.equal(summary.incidents.length, 2);
+  assert.ok(evidence.has('alert:fw-2026-12-14-stone-harbor'));
+  assert.ok(!evidence.has('alert:old-one'));
+  // The squawk watcher is broken out as its own stream.
+  assert.deepEqual(summary.squawkAlerts, ['alert:adsb-7700-abc123']);
+  // CMAN4's summary points carry no dewpoint field.
+  const cman4 = summary.stationLine.find((s) => s.id === 'wx:CMAN4');
+  assert.ok(!cman4.fields.includes('dewpointF'));
+  assert.ok(!('dewpointF' in cman4.points[0]));
+  // Air quality is honestly absent until a provider lands.
+  assert.equal(summary.airQuality, null);
+  assert.ok(
+    summary.sourceHealth.some(
+      (h) => h.section === 'air-quality' && h.status === 'not-yet-available',
+    ),
+  );
+  assert.equal(summary.counts.nwsAlerts, 1);
+});
+
+test('fitSummary: staged reductions bring an oversized summary under cap', () => {
+  const fat = {
+    window: { from: 'a', to: 'b', lookbackHours: 14 },
+    incidents: Array.from({ length: 25 }, (_, i) => ({
+      id: `alert:x${i}`,
+      title: 'x'.repeat(140),
+      summary: 'y'.repeat(200),
+    })),
+    scannerCalls: Array.from({ length: 12 }, () => ({ summary: 'z'.repeat(160) })),
+    stormReports: Array.from({ length: 10 }, () => ({ narrative: 'n'.repeat(140) })),
+    stationLine: [
+      {
+        id: 'wx:KMIV',
+        points: Array.from({ length: 40 }, (_, i) => ({ at: `t${i}`, windKt: 10 })),
+      },
+    ],
+    marine: [{ station: 'x' }],
+    mping: [{ type: 'Rain' }],
+    trafficIncidents: [{ type: 'Crash' }],
+    sourceHealth: [],
+  };
+  const before = estimateTokens(JSON.stringify(fat));
+  const fitted = fitSummary(fat, 1000);
+  assert.ok(before > 1000);
+  assert.ok(fitted.tokens <= 1000, `still ${fitted.tokens}`);
+  assert.ok(fitted.truncated.length >= 2);
+  assert.equal(fat.incidents.length, 10);
+});
+
+// ------------------------------------------------------------------ notes ----
+test('parsePatternNotes: citation discipline + the two named jobs', () => {
+  const { evidence } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts: ALERTS,
+    series: fixtureSeries(),
+    now: NOW,
+    lookbackHours: 14,
+  });
+  const reply = JSON.stringify({
+    notes: [
+      {
+        title: 'Front crossed the county this evening',
+        description: 'Wind shifted southwest and pressure bottomed first at Millville, then at the coast.',
+        confidence: 0.72,
+        job: 'front-passage',
+        watch: 'Watch for clearing and a wind shift at CMAN4.',
+        evidence: ['wx:KMIV', 'wx:KWWD'],
+      },
+      {
+        title: 'Bubble kept the Cape drier',
+        description: 'Inland rain, coast dry.',
+        confidence: 'high',
+        job: 'cape-may-bubble',
+        watch: '',
+        evidence: ['wx:KMIV'], // inland only → must be dropped
+      },
+      {
+        title: 'Invented evidence',
+        description: 'Cites a record that does not exist.',
+        confidence: 0.5,
+        job: 'general',
+        watch: '',
+        evidence: ['alert:does-not-exist'],
+      },
+      {
+        title: 'Outages cluster near the fire',
+        description: 'Outage reports and the structure fire overlap in the barrier islands.',
+        confidence: 0.5,
+        job: 'general',
+        watch: 'Watch outage counts in Stone Harbor.',
+        evidence: ['alert:fw-2026-12-14-stone-harbor'],
+      },
+    ],
+  });
+  const { notes, dropped } = parsePatternNotes(reply, evidence);
+  assert.equal(notes.length, 2);
+  assert.equal(notes[0].job, 'front-passage');
+  assert.equal(notes[0].confidenceLabel, 'high');
+  assert.equal(notes[0].evidence[0].source, 'Millville (KMIV)');
+  assert.equal(notes[1].title, 'Outages cluster near the fire');
+  assert.equal(dropped.length, 2);
+  // A bubble note citing BOTH sides survives.
+  const both = parsePatternNotes(
+    JSON.stringify({
+      notes: [
+        {
+          title: 'Bubble',
+          description: 'Inland wet, coast dry.',
+          confidence: 0.6,
+          job: 'cape-may-bubble',
+          watch: '',
+          evidence: ['wx:KMIV', 'wx:CMAN4'],
+        },
+      ],
+    }),
+    evidence,
+  );
+  assert.equal(both.notes.length, 1);
+  // "No pattern" is a first-class result.
+  assert.deepEqual(parsePatternNotes('{"notes": []}', evidence).notes, []);
+  assert.equal(parsePatternNotes('not json', evidence).notes.length, 0);
+});
+
+// ------------------------------------------------------------------ store ----
+test('store: passes stamp notes, metering accumulates per UTC day', () => {
+  const store = tmpStore();
+  const note = {
+    title: 'T',
+    description: 'D',
+    confidence: 0.5,
+    confidenceLabel: 'moderate',
+    job: 'general',
+    watch: '',
+    evidence: [],
+  };
+  const stamped = store.addPass({
+    at: NOW,
+    model: 'gemini-4-carbon',
+    usage: { inputTokens: 5000, outputTokens: 1500 },
+    costUsd: 0.05,
+    notes: [note],
+  });
+  assert.equal(stamped[0].id, `pn-${NOW}-0`);
+  assert.equal(store.listNotes().length, 1);
+  assert.equal(store.lastPassAt(), NOW);
+  const meter = store.meteringFor('2026-12-14');
+  assert.equal(meter.passes, 1);
+  assert.equal(meter.usd, 0.05);
+  assert.equal(meter.inputTokens, 5000);
+});
+
+// -------------------------------------------------------------- the pass ----
+const READY_ENV = {
+  GEV_PATTERN_REASONING_ENABLED: '1',
+  GEMINI_API_KEY: 'test-key',
+};
+
+function fakeDeps(store, geminiBody) {
+  return {
+    env: READY_ENV,
+    now: NOW,
+    store,
+    getConditions: async () => CONDITIONS,
+    getAlerts: async () => ALERTS,
+    fetchJsonImpl: async (url) => {
+      if (url.includes('aviationweather')) return METAR_ROWS;
+      if (url.endsWith('maplayers.json'))
+        return { maplayers: { geojson: Array.from({ length: 25 }, (_, i) => `p${i}`) } };
+      return url.endsWith('p0') ? MESO_NEW : MESO_OLD;
+    },
+    fetchTextImpl: async () => NDBC_TEXT,
+    geminiFetch: async (url, init) => {
+      assert.match(url, /gemini-4-carbon:generateContent/);
+      assert.equal(init.headers['x-goog-api-key'], 'test-key');
+      const body = JSON.parse(init.body);
+      assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
+      assert.equal(body.generationConfig.maxOutputTokens, 3072);
+      return { ok: true, status: 200, json: async () => geminiBody };
+    },
+  };
+}
+
+const GEMINI_REPLY = {
+  candidates: [
+    {
+      content: {
+        parts: [
+          {
+            text: JSON.stringify({
+              notes: [
+                {
+                  title: 'Front crossed the county this evening',
+                  description: 'Wind shifted and pressure fell first inland, then at the coast.',
+                  confidence: 0.72,
+                  job: 'front-passage',
+                  watch: 'Watch CMAN4 pressure recovery.',
+                  evidence: ['wx:KMIV', 'wx:KWWD'],
+                },
+              ],
+            }),
+          },
+        ],
+      },
+    },
+  ],
+  usageMetadata: {
+    promptTokenCount: 5000,
+    candidatesTokenCount: 900,
+    thoughtsTokenCount: 600,
+  },
+};
+
+test('runPatternPass: disabled / not-configured / kill-switch refusals', async () => {
+  const store = tmpStore();
+  assert.deepEqual(
+    await runPatternPass({ env: {}, store, getConditions: async () => CONDITIONS }),
+    { ran: false, reason: 'disabled' },
+  );
+  assert.deepEqual(
+    await runPatternPass({
+      env: { GEV_PATTERN_REASONING_ENABLED: '1' },
+      store,
+      getConditions: async () => CONDITIONS,
+    }),
+    { ran: false, reason: 'not-configured' },
+  );
+  const killed = await runPatternPass({
+    env: { ...READY_ENV, GEV_LLM_DISABLED: '1' },
+    store,
+    getConditions: async () => CONDITIONS,
+  });
+  assert.equal(killed.ran, false);
+  assert.equal(killed.reason, 'disabled');
+});
+
+test('runPatternPass: a full pass stores cited notes and meters cost', async () => {
+  const store = tmpStore();
+  const result = await runPatternPass(fakeDeps(store, GEMINI_REPLY));
+  assert.equal(result.ran, true);
+  assert.equal(result.notes.length, 1);
+  assert.equal(result.notes[0].job, 'front-passage');
+  // 5000 in @ $4/1M + (900+600) out @ $20/1M = $0.02 + $0.03.
+  assert.ok(Math.abs(result.costUsd - 0.05) < 1e-9);
+  assert.equal(store.listNotes().length, 1);
+  assert.equal(store.meteringFor('2026-12-14').passes, 1);
+});
+
+test('runPatternPass: the feature daily cap stops further passes', async () => {
+  const store = tmpStore();
+  const first = await runPatternPass(fakeDeps(store, GEMINI_REPLY));
+  assert.equal(first.ran, true);
+  const capped = await runPatternPass({
+    ...fakeDeps(store, GEMINI_REPLY),
+    env: { ...READY_ENV, GEV_PATTERN_DAILY_USD_CAP: '0.01' },
+  });
+  assert.equal(capped.ran, false);
+  assert.equal(capped.reason, 'feature-daily-cap');
+});
+
+test('runPatternPass: a Gemini HTTP failure is a clean refusal', async () => {
+  const store = tmpStore();
+  const deps = fakeDeps(store, GEMINI_REPLY);
+  deps.geminiFetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
+  const result = await runPatternPass(deps);
+  assert.equal(result.ran, false);
+  assert.equal(result.reason, 'gemini-http-500');
+  assert.equal(store.listNotes().length, 0);
+});
+
+// --------------------------------------------------------------- envelope ----
+test('source envelope: disabled and ready states, notes as features', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-env-'));
+  const off = createPatternReasoning({ env: {}, storeDir: dir });
+  const offEnv = await off.source.get();
+  assert.equal(offEnv.status, 'unavailable');
+  assert.equal(offEnv.summary.state, 'disabled');
+  assert.deepEqual(offEnv.features, []);
+
+  const ready = createPatternReasoning({
+    env: READY_ENV,
+    storeDir: dir,
+  });
+  const pass = await runPatternPass({
+    ...fakeDeps(ready.store, GEMINI_REPLY),
+  });
+  assert.equal(pass.ran, true);
+  const env2 = await ready.source.get();
+  assert.equal(env2.summary.state, 'ready');
+  assert.equal(env2.features.length, 1);
+  assert.equal(env2.features[0].kind, 'pattern-note');
+  assert.equal(env2.features[0].status, 'hypothesis');
+  assert.equal(env2.summary.passesToday, 1);
+});

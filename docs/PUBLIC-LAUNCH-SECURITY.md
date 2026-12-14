@@ -40,6 +40,9 @@ Set these on the NSSM service. Do not commit the real `.env`.
 | `GEV_LLM_DAILY_REQUEST_CAP` | `800` (default in public mode) |
 | `GEV_LLM_DAILY_TOKEN_CAP` | `1500000` (default in public mode) |
 | `GEV_LLM_DAILY_USD_CAP` | `5` (default in public mode, a rough dollar estimate, not your provider's bill) |
+| `GEV_PATTERN_REASONING_ENABLED` | Leave unset/`0`. `1` enables the twice-daily (08:00/20:00 New York) Gemini pattern-notes passes over the app's own local summary; needs `GEMINI_API_KEY`, is still stopped by `GEV_LLM_DISABLED=1` and both caps, and its notes are labelled hypotheses in the Local panel |
+| `GEMINI_PATTERN_MODEL` | `gemini-4-carbon` (default) |
+| `GEV_PATTERN_DAILY_USD_CAP` | `1` (default) — feature-level daily ceiling under the global caps |
 | `GEV_ADMIN_ENABLED` | `0` unless you need the key screen |
 | `GEV_ADMIN_TOKEN` | At least 24 random characters, only if admin is enabled |
 | `GEV_ADMIN_PORT` | `4174` if admin is enabled. Do not add this port to the tunnel |
