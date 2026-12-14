@@ -873,6 +873,40 @@ function causewaysCardHtml(c) {
   );
 }
 
+/** The Air quality card body (regional OpenAQ monitors). */
+function airQualityCardBody(aq) {
+  const paramLabel = {
+    pm25: 'PM2.5',
+    pm10: 'PM10',
+    o3: 'ozone',
+    no2: 'NO2',
+    so2: 'SO2',
+    co: 'CO',
+  };
+  const honesty =
+    '<p>No air-quality monitor sits inside Cape May County. These are the nearest government monitors (NJ DEP and Delaware DNREC, via OpenAQ / AirNow) — regional readings, not street-level conditions at any Cape May address.</p>';
+  if (aq.status === 'unavailable')
+    return `<p>${escapeHtml(aq.note || 'Air quality data is not available.')}</p>`;
+  const reporting = (aq.monitors || []).filter((m) => m.status === 'observed');
+  if (!reporting.length)
+    return `<p>No regional air-quality monitors are reporting right now.</p>${honesty}`;
+  const items = reporting.slice(0, 4).map((m) => {
+    const segments = [
+      `<strong>${escapeHtml(m.station)}</strong> (${m.distanceKm} km away)`,
+    ];
+    if (m.aqi != null)
+      segments.push(
+        `AQI <strong>${m.aqi}</strong> ${escapeHtml(m.aqiCategory || '')}${m.aqiParameter ? ` (${escapeHtml(paramLabel[m.aqiParameter] || m.aqiParameter)})` : ''}`,
+      );
+    const pm = m.readings?.pm25;
+    if (pm) segments.push(`PM2.5 ${pm.value} ${escapeHtml(pm.units)}`);
+    const o3 = m.readings?.o3;
+    if (o3) segments.push(`ozone ${o3.value} ${escapeHtml(o3.units)}`);
+    return `<li>${segments.join(' · ')}</li>`;
+  });
+  return `<ul>${items.join('')}</ul>${honesty}`;
+}
+
 /** The County tab's conditions cards (/api/local/conditions). */
 function conditionsHtml(c) {
   const town = getMyTown();
@@ -918,6 +952,7 @@ function conditionsHtml(c) {
       ${card('Power outages', c.powerOutages, c.powerOutages.byCounty.length ? li(c.powerOutages.byCounty.map((k) => `${escapeHtml(k.county)}: <strong>${Number(k.out).toLocaleString('en-US')}</strong> customers out of ${Number(k.served || 0).toLocaleString('en-US')}`)) : '<p>No outage data.</p>')}
       ${card('Traffic incidents', c.trafficIncidents, `<p><strong>${c.trafficIncidents.count}</strong> crashes, closures and road works reported across Cape May, Atlantic and Cumberland counties.</p>`)}
       ${c.mping ? card('mPING crowd weather reports (monitoring only)', { status: c.mping.status, source: `NOAA/NSSL mPING — ${c.mping.terms}`, updatedAgo: c.mping.updatedAgo }, c.mping.items.length ? li(c.mping.items.map((r) => `<strong>${escapeHtml(r.type)}</strong> — ${escapeHtml(easternTime(r.observedAt) || 'n/a')} (crowd-sourced, unverified)`)) : '<p>No mPING reports in the county area in the current window. County density is thin on quiet days and real during storms.</p>') : ''}
+      ${c.airQuality ? card('Air quality (regional monitors)', c.airQuality, airQualityCardBody(c.airQuality)) : ''}
       ${card(
         'Marine',
         c.marine,

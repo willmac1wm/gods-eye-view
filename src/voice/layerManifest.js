@@ -239,6 +239,26 @@ const layers = [
     },
   },
   {
+    id: 'air-quality-monitors',
+    aliases: [
+      'air quality monitors',
+      'air monitors',
+      'aqi',
+      'ozone',
+      'pm2.5',
+      'openaq',
+    ],
+    context: false,
+    query: {
+      fields: {
+        title: ['t'],
+        status: ['t'],
+        source: ['t'],
+        observedAt: ['t'],
+      },
+    },
+  },
+  {
     id: 'traffic-incidents',
     aliases: ['traffic incidents', 'crashes', 'road closures', 'accidents'],
     context: false,

@@ -722,9 +722,11 @@ test('the Realtime prompt stays within its size budget', () => {
   // ceiling as the deixis prompt lint. Voice geometry adds resolve_area,
   // find_imagery and the analyst area scopes (osm_query only with an
   // operator Overpass).
+  // Air Quality Monitors (OpenAQ regional government monitors) extends the
+  // manifest: measured 57,639 with Overpass; the ceiling moves to 57,750.
   const size = (overpass) =>
     realtimeInstructions(undefined, { overpass }).length +
     JSON.stringify(realtimeTools({ overpass })).length;
-  assert.ok(size(false) <= 57_500, `default prompt ${size(false)} chars`);
-  assert.ok(size(true) <= 57_500, `with Overpass ${size(true)} chars`);
+  assert.ok(size(false) <= 57_750, `default prompt ${size(false)} chars`);
+  assert.ok(size(true) <= 57_750, `with Overpass ${size(true)} chars`);
 });

@@ -31,6 +31,7 @@ import {
 } from './marineAir.js';
 import { news } from './news.js';
 import { mesonet } from './mesonet.js';
+import { airQuality, PARAMETER_LABEL } from './openaq.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -143,6 +144,7 @@ export const LOCAL_SOURCES = {
   'local-news': news,
   'mping-reports': mpingReports,
   mesonet,
+  'air-quality-monitors': airQuality,
 };
 
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
@@ -193,6 +195,7 @@ export async function localConditions() {
     storm,
     meso,
     mping,
+    aq,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -209,6 +212,7 @@ export async function localConditions() {
     get('storm-reports'),
     get('mesonet'),
     get('mping-reports'),
+    get('air-quality-monitors'),
   ]);
   let eventsSnap = null;
   try {
@@ -380,6 +384,33 @@ export async function localConditions() {
         precip24hIn: f.reading?.precip24hIn ?? null,
       })),
       maxGust: meso.summary?.maxGust ?? null,
+    },
+    airQuality: {
+      ...meta(aq),
+      // Regional by construction: the nearest government monitor is
+      // ~34 km from the county centre and none is inside the county.
+      // Every value names its monitor and distance; never present these
+      // readings as conditions at a Cape May address.
+      regional: true,
+      monitors: aq.features.map((f) => ({
+        station: f.title,
+        locality: f.locality,
+        provider: f.provider,
+        distanceKm: f.distanceKm,
+        status: f.status,
+        observedAt: f.observedAt,
+        aqi: f.aqi,
+        aqiCategory: f.aqiCategory,
+        aqiParameter: f.aqiParameter,
+        readings: Object.fromEntries(
+          Object.entries(f.readings || {}).map(([param, r]) => [
+            param,
+            { value: r.value, units: r.units, aqi: r.aqi, at: r.at },
+          ]),
+        ),
+      })),
+      nearest: aq.summary?.nearest ?? null,
+      worst: aq.summary?.worst ?? null,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -855,6 +886,26 @@ function conditionsText(c) {
         .join(' | ') || 'no stations reporting'
     }`,
   );
+  if (c.airQuality) {
+    const reporting = c.airQuality.monitors.filter(
+      (m) => m.status === 'observed',
+    );
+    lines.push(
+      `AIR QUALITY (REGIONAL monitors — none inside Cape May County; values describe the monitor's area, not any Cape May address) ${stamp(c.airQuality)}: ${
+        reporting.length
+          ? reporting
+              .slice(0, 4)
+              .map(
+                (m) =>
+                  `${m.station} (${m.distanceKm} km away): AQI ${m.aqi ?? 'n/a'}${m.aqiCategory ? ` ${m.aqiCategory}` : ''}${m.aqiParameter ? ` (${PARAMETER_LABEL[m.aqiParameter] || m.aqiParameter})` : ''} at ${m.observedAt}`,
+              )
+              .join(' | ')
+          : c.airQuality.status === 'unavailable'
+            ? 'UNAVAILABLE'
+            : 'no regional monitors reporting'
+      }`,
+    );
+  }
   lines.push(
     `TRAFFIC INCIDENTS ${stamp(c.trafficIncidents)}: ${c.trafficIncidents.count} in the three-county area${
       c.trafficIncidents.items.length
