@@ -34,6 +34,7 @@ import { mesonet } from './mesonet.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
+import { installPropertyRoutes } from './propertyPage.js';
 import { installAuthRoutes } from './auth.js';
 import { installWatchRoutes } from './watchList.js';
 import { eventsRoute, installEventLog } from './eventLog.js';
@@ -712,6 +713,8 @@ export function localAwarenessProxy() {
     installLegalRoutes(server);
     // Resident media submission door (/submit): private, pending review.
     installMediaSubmissionRoutes(server);
+    // Property File page (/property): light page, no globe.
+    installPropertyRoutes(server);
     installAuthRoutes(server);
     // Members' watched places, and push alerts for incidents near them.
     installWatchRoutes(server, { loadEnvelopes: watchEnvelopes });

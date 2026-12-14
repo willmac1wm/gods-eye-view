@@ -1,6 +1,6 @@
 // Cape Dispatch news sidecar proxy:
 // /api/news/*, /api/alerts/*, /api/credibility/*, /api/history/*,
-// /api/audio/*, /news, /news/feed.xml, /news/<slug>, /blog
+// /api/audio/*, /api/property/*, /news, /news/feed.xml, /news/<slug>, /blog
 //   -> ${SIDECAR_URL}/<same path>
 // The sidecar is the Python news/alert service (sidecar/, loopback 8120):
 // news ingest + auto-catch alerts, ADS-B/ACARS/IPAWS/lightning watchers,
@@ -153,6 +153,7 @@ const SIDECAR_MOUNTS = [
   '/api/credibility',
   '/api/history',
   '/api/audio',
+  '/api/property',
   '/api/lightning',
   '/api/qa',
   '/api/predictions',
