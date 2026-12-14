@@ -14,6 +14,8 @@ of rewriting them in Node. It serves ONLY the news/alert surface:
   GET /api/history/aircraft  stored aircraft/ship positions in a window
   GET /api/history/feed      stored feed items in a window
   GET /api/history/status    stored row counts + the honest window
+  GET /api/firewire/status   Fire Wire group feed health + counts
+  GET /api/firewire/incidents  Fire Wire group incidents (map-ready)
   GET /news                  published blog posts (HTML, via news_blog router)
   GET /news/feed.xml         published posts as RSS 2.0
   GET /news/{slug}           one published article (HTML)
@@ -44,6 +46,10 @@ Env (names only; values come from the service environment / .env):
                     rate, daily budget, breaker threshold/cooldown — the
                     writer, brief, Q&A and forecaster share one pool
   NEWS_SOURCES_JSON optional override of the news source allowlist (JSON)
+  FIREWIRE_GROUP_FEED_FILE
+                    Fire Wire group poller feed (app/firewire_group.py,
+                    docs/FIREWIRE-GROUP.md): a JSON file written by
+                    tools/firewire_poller; read-only here, inert when absent
 """
 from __future__ import annotations
 
@@ -71,6 +77,7 @@ from app import (  # noqa: E402
     ai_situation,
     credibility,
     daily_brief,
+    firewire_group,
     history,
     ipaws_watch,
     lightning_watch,
@@ -186,6 +193,23 @@ def api_ipaws_alerts(limit: int = 10) -> dict:
     alerter — so the delay rides the response, not the caller's memory."""
     alerts = news_ingest.latest_source_alerts("ipaws_watch", limit)
     return {"count": len(alerts), "delayedByH": 24, "alerts": alerts}
+
+
+@app.get("/api/firewire/status")
+def api_firewire_status() -> dict:
+    """Fire Wire group bridge: feed presence + incident counts.
+
+    The feed is written by tools/firewire_poller (which runs where
+    William's linked Facebook account lives); this sidecar only reads
+    it. Incidents also fold into news_alerts on a 5-min loop, so they
+    surface through /api/alerts with their source attribution."""
+    return firewire_group.status()
+
+
+@app.get("/api/firewire/incidents")
+def api_firewire_incidents(limit: int = 50) -> dict:
+    rows = firewire_group.incidents(limit=limit)
+    return {"count": len(rows), "incidents": rows}
 
 
 @app.get("/api/alerts/{incident_key}")
@@ -445,6 +469,7 @@ async def _startup() -> None:
     asyncio.create_task(acars_watch._background_refresher())
     asyncio.create_task(ipaws_watch._background_refresher())
     asyncio.create_task(lightning_watch._background_refresher())
+    asyncio.create_task(firewire_group._background_sync())
     asyncio.create_task(_writer_loop())
     asyncio.create_task(_brief_loop())
     asyncio.create_task(_snapshot_loop())

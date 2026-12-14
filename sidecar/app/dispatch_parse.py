@@ -13,11 +13,14 @@ matches the town by longest alias first. Verified against the spec's
 8 sample dispatches: 8/8.
 
 Input is typed-up dispatch text — from a human share-sheet tap, a
-radio transcript (later, when SDR hardware exists), or an agency
-repost. It is NOT a Facebook scraper: there is no sanctioned way to
-read the Fire Wire group automatically (Groups API retired Apr 2024;
-scrapers violate Meta's terms; group posts are private individuals'
-reports, often with addresses/injuries).
+radio transcript (later, when SDR hardware exists), an agency repost,
+or a Fire Wire group post read by tools/firewire_poller. The poller
+reads the group through William's own linked Facebook account via
+the Muse facebook connector (read-only; no posting, no scraping of
+anything but the group's post/comment text), under William's
+2026-12-13 ruling that the group is a usable source with per-post
+attribution. This module itself does no network I/O — it only parses
+text it is handed.
 
 Guardrails, from the spec: block-level addresses only (no house
 numbers on the public map or in posts — the parser keeps the raw
@@ -50,6 +53,28 @@ TOWN_ALIASES: dict[str, str] = {
     "CORBIN CITY": "Corbin City",
     "WOODBINE": "Woodbine",
     "DENNISVILLE": "Dennisville",
+    # Full names, as group posts often spell the town out
+    # ("STONE HARBOR 316 83rd"). Longest-alias-first matching keeps
+    # these from shadowing the abbreviations above.
+    "STONE HARBOR": "Stone Harbor",
+    "AVALON": "Avalon",
+    "WILDWOOD": "Wildwood",
+    "NORTH WILDWOOD": "North Wildwood",
+    "WEST WILDWOOD": "West Wildwood",
+    "SEA ISLE CITY": "Sea Isle City",
+    "CAPE MAY COURT HOUSE": "Cape May Court House",
+    "CAPE MAY POINT": "Cape May Point",
+    "WEST CAPE MAY": "West Cape May",
+    "CAPE MAY": "Cape May",
+    "VILLAS": "Villas",
+    "ERMA": "Erma",
+    "RIO GRANDE": "Rio Grande",
+    "DEL HAVEN": "Del Haven",
+    "NORTH CAPE MAY": "North Cape May",
+    "MIDDLE TWP": "Middle Township",
+    "LOWER TWP": "Lower Township",
+    "DENNIS TWP": "Dennis Township",
+    "UPPER TWP": "Upper Township",
     "UPPER TOWNSHIP": "Upper Township",
     "MIDDLE TOWNSHIP": "Middle Township",
     "LOWER TOWNSHIP": "Lower Township",
@@ -155,6 +180,61 @@ def _call_type(call_raw: str, qualifiers: list[str]) -> str:
     return "other"
 
 
+_ALARM_RE = re.compile(r"(\d+)\s*(?:st|nd|rd|th)\s*alarm", re.I)
+_FIREBOAT_RE = re.compile(r"(?:(\d+)s?\s+)?fire\s?boat\s*(\d+)?", re.I)
+
+
+def _alarm_level(text: str) -> int | None:
+    """Highest alarm level mentioned anywhere in the text
+    ('*2nd alarm', '3rd alarm assignment'). None if unmentioned —
+    an unmentioned alarm is a first alarm by convention, but the
+    parser records only what was written."""
+    levels = [int(m.group(1)) for m in _ALARM_RE.finditer(text or "")]
+    return max(levels) if levels else None
+
+
+def _special_requests(text: str) -> list[str]:
+    """Special resources requested in the text: fireboat (with its
+    unit number when written, '61s fireboat' / 'fireboat2') and
+    mutual aid. Returned as stable slugs, e.g. 'fireboat_61'."""
+    low = (text or "").lower()
+    out: list[str] = []
+    for m in _FIREBOAT_RE.finditer(low):
+        unit = m.group(1) or m.group(2)
+        slug = f"fireboat_{unit}" if unit else "fireboat"
+        if slug not in out:
+            out.append(slug)
+    if "mutual aid" in low and "mutual_aid" not in out:
+        out.append("mutual_aid")
+    return out
+
+
+def classify_major(parsed: dict[str, Any] | None) -> dict[str, Any]:
+    """Major-incident classification for a parsed dispatch.
+
+    A structure fire, a second-or-higher alarm, or a critical
+    severity (entrapment / working fire) is a major incident —
+    tier 'county_top'. Classification is deliberately independent
+    of distance from any one home: a second-alarm fire anywhere in
+    the county is a top county incident even when it sits outside
+    a personal alert radius.
+    """
+    if not parsed:
+        return {"major": False, "tier": "standard", "reasons": []}
+    reasons: list[str] = []
+    if parsed.get("call_type") == "structure_fire":
+        reasons.append("structure_fire")
+    if (parsed.get("alarm_level") or 0) >= 2:
+        reasons.append("multi_alarm")
+    if parsed.get("severity") == "critical":
+        reasons.append("critical_severity")
+    return {
+        "major": bool(reasons),
+        "tier": "county_top" if reasons else "standard",
+        "reasons": reasons,
+    }
+
+
 def _severity(call_type: str, qualifiers: list[str]) -> str:
     if "entrapment" in qualifiers or "working_fire" in qualifiers:
         return "critical"
@@ -205,6 +285,106 @@ def parse_status(text: str) -> dict[str, Any] | None:
     }
 
 
+_CONDITION_RE = re.compile(
+    r"^(heavy fire|smoke showing|fire showing|bulk knocked|knocked down|"
+    r"fire knocked down)\b",
+    re.I,
+)
+_UNIT_ONLY_RE = re.compile(
+    r"^(?:(?:ST|Sq|L|E|Engine|R|Amb|Medic)\s?\d+(?:\s+(?:(?:ST|Sq|L|E|Engine|R|Amb|Medic)\s?)?\d+)*|\d{1,3})$",
+    re.I,
+)
+_SUPPORT_RE = re.compile(r"^(\d+-\d+)\s+(rehab|cascade|air unit)\b", re.I)
+_NEED_UNIT_RE = re.compile(
+    r"\bneed\s+(?:a\s+)?(squad|engine|ladder|station|st|sq|e|l)\s?(\d+)"
+    r"(?:\s+from\s+([a-z ]+))?",
+    re.I,
+)
+_REQUESTING_RE = re.compile(r"\brequesting\s+(.+)$", re.I)
+
+
+def parse_update(text: str) -> dict[str, Any] | None:
+    """Parse one Fire Wire comment into incident-update signals.
+
+    Incident threads carry the escalation in the comments, not the
+    post: '2nd alarm', 'Requesting 61s fireboat', 'ST 74' (another
+    station responding), 'Heavy fire C side', 'Bulk knocked',
+    'Under control, will be on scene for quite a while'. Most
+    comments are chatter and prayers — those return None, they are
+    not guessed at. A short status update in the parse_status()
+    grammar is folded in as a 'status' signal. Never raises.
+    """
+    t = (text or "").strip()
+    if not t or len(t) > 300:
+        return None
+    low = t.lower()
+    signals: list[dict[str, Any]] = []
+
+    alarm = _alarm_level(t)
+    if alarm is not None:
+        signals.append({"signal": "alarm", "alarm_level": alarm})
+    for req in _special_requests(t):
+        signals.append({"signal": "special_request", "request": req})
+    m = _REQUESTING_RE.search(t)
+    if m and not any(s["signal"] == "special_request" for s in signals):
+        signals.append(
+            {"signal": "special_request", "request": "requested", "detail": m.group(1).strip()}
+        )
+    m = _NEED_UNIT_RE.search(t)
+    if m:
+        kind = {
+            "SQUAD": "squad",
+            "ENGINE": "engine",
+            "LADDER": "ladder",
+            "STATION": "station",
+            "ST": "station",
+            "SQ": "squad",
+            "E": "engine",
+            "L": "ladder",
+        }.get(m.group(1).upper(), "unit")
+        entry: dict[str, Any] = {
+            "signal": "unit_request",
+            "unit": {"type": kind, "number": m.group(2), "raw": f"{m.group(1)}{m.group(2)}"},
+        }
+        if m.group(3):
+            entry["from_town"] = m.group(3).strip().title()
+        signals.append(entry)
+    if "under control" in low:
+        signals.append({"signal": "under_control"})
+    elif _CONDITION_RE.match(t):
+        signals.append({"signal": "condition", "detail": t})
+    m = _SUPPORT_RE.match(t)
+    if m:
+        signals.append(
+            {
+                "signal": "support",
+                "unit": {"type": m.group(2).lower(), "number": m.group(1), "raw": m.group(1)},
+            }
+        )
+    elif _UNIT_ONLY_RE.match(t):
+        units = _parse_units(t)
+        if units:
+            signals.append({"signal": "additional_units", "units": units})
+        elif t.isdigit():
+            # A bare number alone in an incident thread is a station
+            # number as written ("73"). Copied exactly, flagged bare
+            # so a consumer can weigh it.
+            signals.append(
+                {
+                    "signal": "additional_units",
+                    "units": [{"type": "station", "number": t, "raw": t, "bare": True}],
+                }
+            )
+    st = parse_status(t)
+    if st is not None:
+        signals.append(
+            {"signal": "status", "status_signal": st["status_signal"], "units": st["units"]}
+        )
+    if not signals:
+        return None
+    return {"is_update": True, "signals": signals, "raw": t}
+
+
 def parse_dispatch(text: str) -> dict[str, Any] | None:
     """Parse one typed-up dispatch into structured data.
 
@@ -242,6 +422,10 @@ def parse_dispatch(text: str) -> dict[str, Any] | None:
     if not units:
         return None
     rest = m.group("rest").strip()
+    # Group posts carry stray tokens between the units and the town
+    # ("ST 13 11 70 ? STONE HARBOR 316 83rd") — drop leading tokens
+    # that are not part of any town name.
+    rest = re.sub(r"^(?:[?*#!]+\s*)+", "", rest).strip()
     rest_up = rest.upper()
     town: str | None = None
     town_raw: str | None = None
@@ -263,7 +447,7 @@ def parse_dispatch(text: str) -> dict[str, Any] | None:
         return None
     quals = _qualifiers(call_raw + " " + location)
     call_type = _call_type(call_raw, quals)
-    return {
+    parsed: dict[str, Any] = {
         "is_incident": True,
         "is_status_update": False,
         "units": units,
@@ -276,9 +460,13 @@ def parse_dispatch(text: str) -> dict[str, Any] | None:
         "qualifiers": quals,
         "mutual_aid_out_of_county": out_of_area or town_raw in OUT_OF_COUNTY,
         "severity": _severity(call_type, quals),
+        "alarm_level": _alarm_level(text),
+        "special_requests": _special_requests(text),
         "source_kind": "radio_transcript",
         "raw": text,
     }
+    parsed.update(classify_major(parsed))
+    return parsed
 
 
 def parse(text: str) -> dict[str, Any] | None:
