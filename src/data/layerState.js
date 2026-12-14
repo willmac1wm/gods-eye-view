@@ -760,12 +760,12 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     token: '0s',
     disposition: 'enabled-only',
   }),
+  Object.freeze({ id: 'earthquakes', token: 'e', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'ebird-notable',
     token: '1t',
     disposition: 'enabled-only',
   }),
-  Object.freeze({ id: 'earthquakes', token: 'e', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'emergency-composite',
     token: '1q',
