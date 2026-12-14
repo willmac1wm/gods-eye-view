@@ -641,6 +641,11 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled-only',
   }),
   Object.freeze({
+    id: 'air-quality-sensors',
+    token: '1t',
+    disposition: 'enabled-only',
+  }),
+  Object.freeze({
     id: 'airport-radio',
     token: '1b',
     disposition: 'enabled-only',

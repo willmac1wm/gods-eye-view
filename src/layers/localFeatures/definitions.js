@@ -458,6 +458,44 @@ export const LOCAL_LAYER_DEFINITIONS = [
       note: 'Shared by a resident and reviewed for publication. Not a confirmed fact unless marked VERIFIED.',
     }),
   },
+  {
+    id: 'air-quality-sensors',
+    name: 'Air Quality Sensors',
+    icon: '🌫️',
+    sourceLabel: 'Sensor.Community',
+    endpoint: 'air-quality-sensors',
+    updateInterval: 600000,
+    labelLimit: 24,
+    toRecord: (f, env) => ({
+      kindLabel: 'CITIZEN AIR-QUALITY SENSOR',
+      title: f.title,
+      status: f.status,
+      timeLabel: 'Observed',
+      observedAt: f.observedAt,
+      ...src(env),
+      link: f.link,
+      fields: [
+        ['PM2.5', f.reading?.pm25 != null ? `${f.reading.pm25} µg/m³` : null],
+        ['PM10', f.reading?.pm10 != null ? `${f.reading.pm10} µg/m³` : null],
+        [
+          'Temperature',
+          f.reading?.tempC != null ? `${f.reading.tempC} °C` : null,
+        ],
+        [
+          'Humidity',
+          f.reading?.humidityPct != null ? `${f.reading.humidityPct}%` : null,
+        ],
+        [
+          'Pressure',
+          f.reading?.pressureHPa != null
+            ? `${f.reading.pressureHPa} hPa`
+            : null,
+        ],
+        ['Sensor types', f.sensorTypes?.join(', ')],
+      ],
+      note: 'Citizen-run low-cost sensors (Sensor.Community open data). Indicative readings, not regulatory monitors — official air quality is the Air Quality layer (AirNow / NJ DEP).',
+    }),
+  },
 ];
 
 export function callRecord(f, env) {

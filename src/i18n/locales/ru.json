@@ -7,6 +7,7 @@
   "Google 3D Tiles unavailable ({detail}). Loading the keyless globe...": "Google 3D Tiles недоступны ({detail}). Загрузка глобуса без ключа...",
   "Close data attribution": "Закрыть атрибуцию данных",
   "Storm Reports": "Отчёты о штормах",
+  "Air Quality Sensors": "Датчики качества воздуха",
   "observed or mapped nearby context": "наблюдаемая или картографическая обстановка",
   "no observed or mapped objects in current feeds": "нет наблюдаемых или картографированных объектов в текущих потоках",
   "feed unavailable": "поток данных недоступен",

@@ -31,6 +31,7 @@ import {
 } from './marineAir.js';
 import { news } from './news.js';
 import { mesonet } from './mesonet.js';
+import { sensorCommunity } from './sensorCommunity.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -143,6 +144,7 @@ export const LOCAL_SOURCES = {
   'local-news': news,
   'mping-reports': mpingReports,
   mesonet,
+  'air-quality-sensors': sensorCommunity,
 };
 
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
@@ -193,6 +195,7 @@ export async function localConditions() {
     storm,
     meso,
     mping,
+    airSensors,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -209,6 +212,7 @@ export async function localConditions() {
     get('storm-reports'),
     get('mesonet'),
     get('mping-reports'),
+    get('air-quality-sensors'),
   ]);
   let eventsSnap = null;
   try {
@@ -380,6 +384,11 @@ export async function localConditions() {
         precip24hIn: f.reading?.precip24hIn ?? null,
       })),
       maxGust: meso.summary?.maxGust ?? null,
+    },
+    airQualitySensors: {
+      ...meta(airSensors),
+      stationsInArea: airSensors.summary?.stationsInArea ?? 0,
+      nearest: airSensors.summary?.nearest ?? null,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -855,6 +864,21 @@ function conditionsText(c) {
         .join(' | ') || 'no stations reporting'
     }`,
   );
+  if (c.airQualitySensors) {
+    const aq = c.airQualitySensors;
+    const n = aq.nearest;
+    lines.push(
+      `AIR QUALITY — CITIZEN SENSORS (Sensor.Community) ${stamp(aq)}: ${
+        aq.stationsInArea
+          ? `${aq.stationsInArea} sensor station(s) reporting in the county area`
+          : 'no citizen air-quality sensors reporting in Cape May County'
+      }${
+        n
+          ? `; nearest reporting station is ${n.distanceKm} km away (${n.lat}, ${n.lon}) — NOT a local reading: PM2.5 ${n.pm25 ?? 'n/a'} µg/m³, PM10 ${n.pm10 ?? 'n/a'} µg/m³ at ${n.observedAt || 'n/a'}`
+          : ''
+      }`,
+    );
+  }
   lines.push(
     `TRAFFIC INCIDENTS ${stamp(c.trafficIncidents)}: ${c.trafficIncidents.count} in the three-county area${
       c.trafficIncidents.items.length
