@@ -1405,6 +1405,23 @@ still cannot enter the renderer. Source replacement
 and disposal abort pending work and clear retained identities; construction
 starts no network request. Both standalone aircraft layers use one registry.
 
+The registry also owns the military/government tracking-category choice
+(`src/layers/aircraft/categories.js`): eleven categories — VIP/presidential,
+government, FBI/law-enforcement, Coast Guard, ISR/reconnaissance, special
+operations, tankers, gunships, drones, foreign state aircraft and other
+military — classified from the feed's operator text, callsign conventions and
+ICAO type designators, in that order of strength; the panel row is honest
+that the split is an estimate. The Layers panel's Military/Government row
+carries the filter as chips (an ALL chip, half-lit while only some categories
+are on), and the choice persists as the flights-owned `milGovCategories`
+layer-state option. The detection overlay brackets an aircraft only while it
+is tracked — followed individually, or in a category the filter has on;
+drones are a category of their own in either aircraft layer's feed. A shown
+bracket paints in its category's colour (the `cat_*` detection tiers, the
+same in every style; other military keeps the military colour and civilian
+contacts the civil colour), and the panel legend lists the colours beside
+the category names.
+
 ## Civil-flight components
 
 `gods-eye-view/layers/flights` exports `createCivilFlightLayer`. Each instance

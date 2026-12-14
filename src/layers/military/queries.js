@@ -11,6 +11,15 @@ import {
 } from '../../data/contactMatch.js';
 import { LANDED_ALT_MAX_FT, LANDED_SPEED_MAX_MPS } from './policy.js';
 import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
+import {
+  MIL_GOV_CATEGORY_DISPLAY,
+  MIL_GOV_CATEGORY_IDS,
+  allMilGovCategoriesTracked,
+  classifyMilGovCategory,
+  noMilGovCategoriesTracked,
+  tierForMilGovCategory,
+} from '../aircraft/categories.js';
+import { decodeMilGovCategoryMask } from '../../data/aircraftCategoryMask.js';
 
 export function createQueries({
   flightState,
@@ -22,6 +31,7 @@ export function createQueries({
   const { tr3bAircraftClass, tr3bTypeLabel } = services.aircraftPresentation;
   const { formatFlightLevel } = services.labels;
   const { applyTrackedCameraFrame } = services.camera;
+  const militaryRegistry = services.militaryRegistry;
 
   /**
    * Coerce a value to a finite number, returning null if not possible.
@@ -251,7 +261,11 @@ export function createQueries({
      * MODEL_ALT_CEIL_M. The TRACKED contact is NOT gated by this — it takes its 3D model by
      * camera distance regardless (see `_trackedModelRegimeActive` / trackedModelRegime.js).
      * `models3dMode` is 'proximity' (nearest MODEL_MAX in view) or 'all' (every in-view plane).
-     * @param {{models3d?: boolean, models3dMode?: 'proximity'|'all', selectedMilitaryTrackingId?: string|null}} params
+     * `milGovCategories` is the tracking-category choice (a partial object of
+     * booleans from a panel chip, a whole object, or the codec's mask string):
+     * it lives in the SHARED military registry, so this layer and the flights
+     * layer can never disagree about which categories are tracked.
+     * @param {{models3d?: boolean, models3dMode?: 'proximity'|'all', selectedMilitaryTrackingId?: string|null, milGovCategories?: string|Record<string, boolean>}} params
      */
     setParams(params = {}, { origin = 'programmatic' } = {}) {
       if (
@@ -298,6 +312,33 @@ export function createQueries({
         // cold and thermal-reactive variants directly (mirror of flights.js).
         parts.tracking._refreshTr3bForStyle();
       }
+      if (Object.hasOwn(params, 'milGovCategories')) {
+        // A chip request arrives as a partial object ({isr: false}) and
+        // merges over the current choice; a restore arrives as the whole
+        // choice (object or mask string) and replaces it the same way,
+        // because a category the value leaves out then keeps the value the
+        // restore's own full object carries. Garbage is ignored whole.
+        const requested =
+          typeof params.milGovCategories === 'string'
+            ? decodeMilGovCategoryMask(params.milGovCategories)
+            : params.milGovCategories;
+        if (requested && typeof requested === 'object') {
+          const next = { ...militaryRegistry.trackedCategories() };
+          for (const id of MIL_GOV_CATEGORY_IDS) {
+            if (typeof requested[id] === 'boolean') next[id] = requested[id];
+          }
+          if (
+            militaryRegistry.setTrackedCategories(next) &&
+            typeof flightState._rowControlsListener === 'function'
+          ) {
+            try {
+              flightState._rowControlsListener();
+            } catch {
+              // a broken panel listener must never break the param write
+            }
+          }
+        }
+      }
       if (Object.hasOwn(params, 'selectedMilitaryTrackingId')) {
         const requested = _normalizeTrackedIcao(
           params.selectedMilitaryTrackingId,
@@ -329,7 +370,77 @@ export function createQueries({
         models3dMode: flightState._models3dMode,
         irBoost: flightState._irBoost,
         selectedMilitaryTrackingId: flightState._trackedIcao,
+        milGovCategories: militaryRegistry.trackedCategories(),
       };
+    },
+
+    /**
+     * The tracking-category filter this layer's Layers-panel row offers:
+     * one ALL chip that tracks/untracks the whole Military/Government group
+     * (half-lit while only some categories are on), then one chip per
+     * category. Each chip's params merge into the shared registry through
+     * setParams, so the flights layer's military contacts follow the same
+     * choice. The info line carries the honesty note: categories beyond
+     * the feed's own military identity are estimates.
+     * @returns {{chips: Array<Object>, legend: Array<Object>, info: string, infoTitle: string}}
+     */
+    getRowControls() {
+      const choice = militaryRegistry.trackedCategories();
+      const all = allMilGovCategoriesTracked(choice);
+      const none = noMilGovCategoriesTracked(choice);
+      const chips = [
+        {
+          id: 'track-all',
+          label: t('ALL'),
+          active: all,
+          state: all ? 'active' : none ? 'idle' : 'partial',
+          title: all
+            ? t('Tracking every category — select to track none')
+            : t('Track every category'),
+          params: {
+            milGovCategories: Object.fromEntries(
+              MIL_GOV_CATEGORY_IDS.map((id) => [id, !all]),
+            ),
+          },
+        },
+        ...MIL_GOV_CATEGORY_IDS.map((id) => ({
+          id: `track-${id}`,
+          label: t(MIL_GOV_CATEGORY_DISPLAY[id].label),
+          active: choice[id] === true,
+          state: choice[id] === true ? 'active' : 'idle',
+          title: t(MIL_GOV_CATEGORY_DISPLAY[id].blurb),
+          params: { milGovCategories: { [id]: choice[id] !== true } },
+        })),
+      ];
+      return {
+        chips,
+        // The bracket colour each category paints in, beside its name, so
+        // the map reads at a glance. Other Military keeps each detection
+        // style's own military colour, so it has no fixed swatch here.
+        legend: MIL_GOV_CATEGORY_IDS.filter(
+          (id) => MIL_GOV_CATEGORY_DISPLAY[id].color,
+        ).map((id) => ({
+          label: t(MIL_GOV_CATEGORY_DISPLAY[id].label),
+          color: MIL_GOV_CATEGORY_DISPLAY[id].color,
+        })),
+        info: t(
+          'Categories are estimated from type, callsign and operator where published',
+        ),
+        infoTitle: t(
+          'Military identity comes from the military feed. The category of each flight is estimated from its type, callsign and operator where the feed publishes them; law-enforcement, government and state flights rest on callsign patterns alone.',
+        ),
+      };
+    },
+
+    /**
+     * Register the row-controls refresh callback (the panel's repaint), so
+     * a category change made through either aircraft layer repaints this
+     * row's chips immediately.
+     * @param {Function|null} listener
+     */
+    setRowControlsListener(listener) {
+      flightState._rowControlsListener =
+        typeof listener === 'function' ? listener : null;
     },
 
     /**
@@ -498,6 +609,26 @@ export function createQueries({
         if (!pos) continue;
         object.position = pos;
         object.skipLabel = isTracked;
+        // The detection overlay boxes this aircraft only while it is
+        // tracked: individually (skipLabel) or because its
+        // military/government category is turned on for tracking. The
+        // classification is cached on the pooled object and recomputed
+        // only when the identity fields it reads actually change.
+        const categoryKey = `${callsign || ''}|${info?.type || ''}|${info?.klass || ''}|${info?.operator || ''}`;
+        if (object._categoryKey !== categoryKey) {
+          object._categoryKey = categoryKey;
+          object.category = classifyMilGovCategory({
+            callsign,
+            typeCode: info?.type,
+            klass: info?.klass,
+            operator: info?.operator,
+          });
+        }
+        object.bracket =
+          isTracked || militaryRegistry.isCategoryTracked(object.category);
+        // The bracket paints in the category's colour: the tier carries it.
+        const tier = tierForMilGovCategory(object.category);
+        if (object.tier !== tier) object.tier = tier;
         const id = callsign || registration || icao24;
         if (object.id !== id) object.id = id;
         // Card surface: detectionDraw composes its secondary line from

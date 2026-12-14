@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createQueries } from './queries.js';
 import { createRendering } from './rendering.js';
+import { createMilitaryRegistry } from '../aircraft/classification.js';
 
 function fixture() {
   const info = {
@@ -25,7 +26,7 @@ function fixture() {
       tr3bTypeLabel: (icao24, name = null) => name,
       tr3bAircraftClass: (icao24, klass = null) => klass,
     },
-    militaryRegistry: {},
+    militaryRegistry: createMilitaryRegistry(),
     camera: {},
     focus: {},
     recession: {},
@@ -43,7 +44,15 @@ function fixture() {
   };
   parts.rendering = createRendering({ flightState, services, parts });
   const queries = createQueries({ flightState, services, parts }).methods;
-  return { flightState, info, bb, parts, queries, formats: () => formats };
+  return {
+    flightState,
+    info,
+    bb,
+    parts,
+    queries,
+    services,
+    formats: () => formats,
+  };
 }
 
 test('candidate text follows in-place enrichment without freezing identity or positions', () => {
@@ -217,4 +226,58 @@ test('layer stats label names the MLAT and FLARM share of the fleet', () => {
   const beforeFirstPoll = f.queries.getStats();
   assert.equal(beforeFirstPoll.countLabel, undefined);
   assert.equal(beforeFirstPoll.sourceCounts, null);
+});
+
+test('detection bracket follows tracking: individual, category, or neither', () => {
+  const f = fixture();
+  const [civil] = f.queries.getDetectableObjects();
+  assert.equal(
+    civil.bracket,
+    false,
+    'an untracked civilian contact earns no bracket',
+  );
+
+  // The same contact, now known military and shaped like a tanker: the
+  // category is tracked by default, so the bracket appears — painted in
+  // the tanker category colour, carried by its tier.
+  f.services.militaryRegistry.registerMilitaryIcaos(['abc123']);
+  f.info.typeCode = 'K35R';
+  const [tanker] = f.queries.getDetectableObjects();
+  assert.equal(tanker.category, 'tanker');
+  assert.equal(tanker.bracket, true, 'a tracked category earns the bracket');
+  assert.equal(tanker.tier, 'cat_tanker');
+
+  // Turning the tanker category off in the filter removes just its bracket.
+  f.queries.setParams({ milGovCategories: { tanker: false } });
+  const [untrackedTanker] = f.queries.getDetectableObjects();
+  assert.equal(untrackedTanker.category, 'tanker');
+  assert.equal(untrackedTanker.bracket, false);
+
+  // Individual tracking wins over the category filter.
+  f.flightState._trackedIcao = 'abc123';
+  const [tracked] = f.queries.getDetectableObjects();
+  assert.equal(tracked.skipLabel, true);
+  assert.equal(tracked.bracket, true);
+});
+
+test('drones are their own category in the civil feed, colour included', () => {
+  const f = fixture();
+  // Not military, never registered: an uncrewed contact still classifies
+  // as a drone, follows the drone category in the filter, and paints in
+  // the drone colour.
+  f.info.klass = 'uav';
+  const [drone] = f.queries.getDetectableObjects();
+  assert.equal(drone.category, 'drone');
+  assert.equal(drone.bracket, true, 'the drone category is tracked by default');
+  assert.equal(drone.tier, 'cat_drone');
+
+  f.queries.setParams({ milGovCategories: { drone: false } });
+  const [untrackedDrone] = f.queries.getDetectableObjects();
+  assert.equal(untrackedDrone.bracket, false);
+
+  // And an ordinary civilian contact never takes a category tier.
+  f.info.klass = 'airliner';
+  const [civil] = f.queries.getDetectableObjects();
+  assert.equal(civil.bracket, false);
+  assert.equal(civil.tier, 'civil');
 });

@@ -911,6 +911,15 @@ html:not([lang='en'])
   background: rgba(255, 60, 60, 0.08);
 }
 
+/* Tri-state parent chip (some, not all, of its group on): accent-tinted but
+   dashed, so it reads as neither fully on nor fully off. */
+.data-toggle-chip.chip-partial {
+  color: var(--accent);
+  border-color: var(--accent);
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.04);
+}
+
 .data-toggle-legend-item {
   display: inline-flex;
   align-items: center;

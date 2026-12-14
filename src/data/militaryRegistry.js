@@ -7,6 +7,10 @@ export const setMilitaryLayerActive = registry.setMilitaryLayerActive;
 export const onMilitaryLayerActiveChange = registry.onMilitaryLayerActiveChange;
 export const registerMilitaryIcaos = registry.registerMilitaryIcaos;
 export const isMilitaryIcao = registry.isMilitaryIcao;
+export const setTrackedCategories = registry.setTrackedCategories;
+export const isCategoryTracked = registry.isCategoryTracked;
+export const trackedCategories = registry.trackedCategories;
+export const trackedCategoryMask = registry.trackedCategoryMask;
 export const refreshMilitaryRegistryIfStale =
   registry.refreshMilitaryRegistryIfStale;
 

@@ -17,6 +17,14 @@ import {
 } from './policy.js';
 import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import {
+  classifyMilGovCategory,
+  tierForMilGovCategory,
+} from '../aircraft/categories.js';
+import {
+  MIL_GOV_CATEGORY_IDS,
+  decodeMilGovCategoryMask,
+} from '../../data/aircraftCategoryMask.js';
+import {
   formatPositionSourceCounts,
   positionSourceLabel,
 } from '../../data/positionSource.js';
@@ -30,7 +38,8 @@ export function createQueries({
 }) {
   const { tr3bTypeLabel, tr3bAircraftClass } = services.aircraftPresentation;
   const { formatFlightLevel } = services.labels;
-  const { isMilitaryIcao } = services.militaryRegistry;
+  const militaryRegistry = services.militaryRegistry;
+  const { isMilitaryIcao } = militaryRegistry;
   const { applyTrackedCameraFrame } = services.camera;
   const {
     setFocusDeemphasisParams,
@@ -333,7 +342,11 @@ export function createQueries({
      * The TRACKED contact is NOT gated by this — it takes its 3D model by camera distance
      * regardless (see `_trackedModelRegimeActive` / trackedModelRegime.js).
      * `models3dMode` is 'proximity' (nearest MODEL_MAX in view) or 'all' (every in-view plane).
-     * @param {{models3d?: boolean, models3dMode?: 'proximity'|'all', selectedFlightsTrackingId?: string|null}} params
+     * `milGovCategories` is the military/government tracking-category choice
+     * (owned by the flights options in the layer-state codec, applied by both
+     * aircraft layers): it lives in the SHARED military registry, so this
+     * layer and the military layer can never disagree about it.
+     * @param {{models3d?: boolean, models3dMode?: 'proximity'|'all', selectedFlightsTrackingId?: string|null, milGovCategories?: string|Record<string, boolean>}} params
      */
     setParams(params = {}, { origin = 'programmatic' } = {}) {
       if (
@@ -382,6 +395,23 @@ export function createQueries({
         // own conversions, so this never touches the ordinary fleet.
         parts.tracking._refreshTr3bForStyle();
       }
+      if (Object.hasOwn(params, 'milGovCategories')) {
+        // Same merge as the military layer's setParams (a partial chip
+        // object merges over the current choice; a restore's whole choice
+        // replaces it). Both layers write the one shared registry, so the
+        // order the coordinator applies them in cannot matter.
+        const requested =
+          typeof params.milGovCategories === 'string'
+            ? decodeMilGovCategoryMask(params.milGovCategories)
+            : params.milGovCategories;
+        if (requested && typeof requested === 'object') {
+          const next = { ...militaryRegistry.trackedCategories() };
+          for (const id of MIL_GOV_CATEGORY_IDS) {
+            if (typeof requested[id] === 'boolean') next[id] = requested[id];
+          }
+          militaryRegistry.setTrackedCategories(next);
+        }
+      }
       if (Object.hasOwn(params, 'selectedFlightsTrackingId')) {
         const requested = _normalizeTrackedIcao(
           params.selectedFlightsTrackingId,
@@ -413,6 +443,7 @@ export function createQueries({
         models3dMode: flightState._models3dMode,
         irBoost: flightState._irBoost,
         selectedFlightsTrackingId: flightState._trackedIcao,
+        milGovCategories: militaryRegistry.trackedCategories(),
       };
     },
 
@@ -509,6 +540,38 @@ export function createQueries({
         if (!pos) continue;
         object.position = pos;
         object.skipLabel = isTracked;
+        // The detection overlay boxes this aircraft only while it is
+        // tracked: individually (skipLabel), or because its category is
+        // turned on for tracking in the Layers panel. The categories live
+        // in the Military/Government filter, but they reach into this
+        // layer's feed two ways: a contact the military registry knows,
+        // classified by the shared classifier, and any uncrewed aircraft —
+        // drones are a category of their own whichever feed carries them.
+        // Ordinary civilian contacts are never category-tracked. The
+        // bracket paints in the category's colour, carried by the tier.
+        // Classification is cached on the pooled object, keyed by the
+        // identity fields it reads.
+        const military = isMilitaryIcao(icao24);
+        if (military || info?.klass === 'uav') {
+          const categoryKey = `${info?.callsign || ''}|${info?.typeCode || ''}|${info?.klass || ''}|${info?.airline || ''}`;
+          if (object._categoryKey !== categoryKey) {
+            object._categoryKey = categoryKey;
+            object.category = military
+              ? classifyMilGovCategory({
+                  callsign: info?.callsign,
+                  typeCode: info?.typeCode,
+                  klass: info?.klass,
+                  operator: info?.airline,
+                })
+              : 'drone';
+            object.tier = tierForMilGovCategory(object.category);
+          }
+          object.bracket =
+            isTracked || militaryRegistry.isCategoryTracked(object.category);
+        } else {
+          object.bracket = isTracked;
+          if (object.tier !== 'civil') object.tier = 'civil';
+        }
         // Card text only — declutter/cohort identity is `object.sourceId` (icao24).
         const callsign = info?.callsign;
         const registration = info?.registration;

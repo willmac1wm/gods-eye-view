@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createMilitaryFlightLayer } from './index.js';
 import { createFlightState } from './state.js';
 import { createTracking } from './tracking.js';
+import { createMilitaryRegistry } from '../aircraft/classification.js';
 
 function services() {
   const names = [
@@ -24,6 +25,10 @@ function services() {
   ];
   return {
     ...Object.fromEntries(names.map((name) => [name, {}])),
+    // The registry is a real instance, not a stub: the layer reads its
+    // tracked-category choice in getParams, and a stub would drift from
+    // the contract every time the registry grows a method.
+    militaryRegistry: createMilitaryRegistry(),
     groundSnap: { createGroundSnap: () => ({ clear() {} }) },
   };
 }
@@ -47,7 +52,7 @@ async function sceneServices() {
     groundFloor: await import('../../data/groundFloor.js'),
     groundSnap: await import('../../data/groundSnap.js'),
     meshFloor: { sampleMeshFloorCells: () => {} },
-    militaryRegistry: { registerMilitaryIcaos: () => {} },
+    militaryRegistry: createMilitaryRegistry(),
   };
 }
 

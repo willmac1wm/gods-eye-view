@@ -273,6 +273,7 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     models3dMode: 'proximity',
     selectedFlightsTrackingId: null,
     selectedMilitaryTrackingId: null,
+    milGovCategories: 'vglcrstundo',
   }),
   satellites: Object.freeze({
     catalog: 'core',

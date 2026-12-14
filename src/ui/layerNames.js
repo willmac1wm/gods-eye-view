@@ -117,6 +117,10 @@ export const LAYER_NAME_KEYS = Object.freeze({
 
 /** The layer panel's own English names, where they differ from the module's. */
 export const PANEL_LABEL_KEYS = Object.freeze({
+  // The row carries the tracking-category filter for the whole
+  // military/government group, so the panel names the group, not just the
+  // layer's own flights. The module/voice name stays 'Military Flights'.
+  military: msg('Military/Government'),
   'ais-live-vessels': msg('Live Vessels'),
   bikeshare: msg('Bike Share'),
   cctv: msg('Cameras'),

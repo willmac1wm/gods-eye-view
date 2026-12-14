@@ -3,6 +3,10 @@
 const msg = (text) => text;
 import { normalizeIdSwitches, patchRequestedIdSwitches } from './idSwitches.js';
 import { normalizeSatelliteClassMask } from './satelliteClassMask.js';
+import {
+  DEFAULT_MIL_GOV_CATEGORY_MASK,
+  normalizeMilGovCategoryMask,
+} from './aircraftCategoryMask.js';
 import reservationRows from './layerStateTokenReservations.json' with { type: 'json' };
 
 const VALID_DISPOSITIONS = new Set([
@@ -410,6 +414,22 @@ const OPTION_GROUPS = Object.freeze({
     }),
     trackingIdOption('selectedFlightsTrackingId', 't', null),
     trackingIdOption('selectedMilitaryTrackingId', 'u', null),
+    // Which military/government categories the detection overlay boxes as
+    // tracked (src/layers/aircraft/categories.js), as category letters like
+    // the satellites `classes` mask. Every category is tracked unless the
+    // operator turns it off in the Layers panel, so the default is every
+    // letter — and it must stay in lockstep with the tracked-category
+    // default in the shared military registry (classification.js), which is
+    // what a fresh boot actually starts with.
+    Object.freeze({
+      key: 'milGovCategories',
+      token: 'g',
+      defaultValue: DEFAULT_MIL_GOV_CATEGORY_MASK,
+      normalize: normalizeMilGovCategoryMask,
+      encode: (value) => value,
+      decode: (value) =>
+        typeof value === 'string' ? normalizeMilGovCategoryMask(value) : null,
+    }),
   ]),
   satellites: Object.freeze([
     enumOption('catalog', 'c', 'core', ['core', 'dense'], {
@@ -1313,6 +1333,7 @@ const STANDARD_VIEW_LAYER_STATE = Object.freeze({
       models3dMode: 'proximity',
       selectedFlightsTrackingId: null,
       selectedMilitaryTrackingId: null,
+      milGovCategories: DEFAULT_MIL_GOV_CATEGORY_MASK,
     }),
     'local-firms': Object.freeze({ minFrp: 0, confidence: 'all' }),
     radio: Object.freeze({ filter: 'all', volume: 0.8 }),
