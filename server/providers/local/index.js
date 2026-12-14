@@ -31,6 +31,7 @@ import {
 } from './marineAir.js';
 import { news } from './news.js';
 import { mesonet } from './mesonet.js';
+import { safecast } from './safecast.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -143,6 +144,7 @@ export const LOCAL_SOURCES = {
   'local-news': news,
   'mping-reports': mpingReports,
   mesonet,
+  safecast,
 };
 
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
@@ -193,6 +195,7 @@ export async function localConditions() {
     storm,
     meso,
     mping,
+    scast,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -209,6 +212,7 @@ export async function localConditions() {
     get('storm-reports'),
     get('mesonet'),
     get('mping-reports'),
+    get('safecast'),
   ]);
   let eventsSnap = null;
   try {
@@ -380,6 +384,12 @@ export async function localConditions() {
         precip24hIn: f.reading?.precip24hIn ?? null,
       })),
       maxGust: meso.summary?.maxGust ?? null,
+    },
+    safecast: {
+      ...meta(scast),
+      nearest: scast.summary?.nearest ?? null,
+      newest: scast.summary?.newest ?? null,
+      measurementsInPull: scast.summary?.measurementsInPull ?? 0,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -855,6 +865,17 @@ function conditionsText(c) {
         .join(' | ') || 'no stations reporting'
     }`,
   );
+  if (c.safecast) {
+    const sc = c.safecast;
+    const n = sc.nearest;
+    lines.push(
+      `RADIATION BASELINE (Safecast) ${stamp(sc)}: ${
+        n
+          ? `nearest measurement ${n.value} ${n.unit} at (${n.lat}, ${n.lon}), ${Math.round(n.distanceKm)} km away, captured ${n.capturedAt} — HISTORICAL (${n.ageDays} days old, 2017 mobile survey), NOT a current local reading; no Safecast sensor operates within 200 km of the county`
+          : 'no Safecast measurements within 200 km of the county'
+      }`,
+    );
+  }
   lines.push(
     `TRAFFIC INCIDENTS ${stamp(c.trafficIncidents)}: ${c.trafficIncidents.count} in the three-county area${
       c.trafficIncidents.items.length
