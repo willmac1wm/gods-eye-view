@@ -1,8 +1,23 @@
 // Native NWS alerts for the cape-nws layer — api.weather.gov, keyless.
 // Replaces the old app's /api/hazards + /api/feeds for this layer: the
-// alerts come from the same source the old site used (NWS Mount Holly,
-// Cape May County zones NJZ023 + NJZ024), but the new app fetches them
-// directly instead of through the retired Python backend.
+// alerts come from the same source the old site used (NWS Mount Holly /
+// PHI), but the new app fetches them directly instead of through the
+// retired Python backend.
+//
+// Zone list verified live against api.weather.gov on 2026-12-13:
+//   NJZ023  forecast zone "Cape May" (PHI)
+//   NJZ024  forecast zone "Atlantic Coastal Cape May" (PHI)
+//   ANZ431  marine zone "Delaware Bay waters south of East Point NJ to
+//           Slaughter Beach DE" (PHI)
+//   ANZ453  marine zone "Coastal waters from Great Egg Inlet to Cape May
+//           NJ out 20 NM" (PHI)
+//   ANZ454  marine zone "Coastal waters from Cape May NJ to Cape
+//           Henlopen DE out 20 NM" (PHI)
+// NJZ027 is NOT a Cape May zone: live metadata names it "Southeastern
+// Burlington" (PHI), so it is deliberately excluded. Before this fix the
+// provider polled only the two land zones, so marine alerts (e.g. the
+// Gale Watch active for ANZ431/ANZ453/ANZ454 on 2026-12-13 while the
+// land zones had zero active alerts) never reached this layer.
 //
 // The payload keeps the shape src/layers/capeDispatch/model.js mapNws()
 // already consumes: { nws_alerts: [{ id, event, headline, area, severity,
@@ -14,7 +29,7 @@
 import { readResponseJsonCapped } from './common/http.js';
 import { makeRateLimiter, clientKey } from './common/rate-limit.js';
 
-const NWS_ZONES = 'NJZ023,NJZ024';
+const NWS_ZONES = 'NJZ023,NJZ024,ANZ431,ANZ453,ANZ454';
 const NWS_URL = `https://api.weather.gov/alerts/active?zone=${NWS_ZONES}`;
 const CACHE_MS = 60_000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
