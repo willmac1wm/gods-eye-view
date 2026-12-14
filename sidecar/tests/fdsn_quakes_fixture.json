@@ -1,0 +1,245 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "mag": 4.8,
+    "place": "2024 Tewksbury, New Jersey Earthquake",
+    "time": 1712327000045,
+    "updated": 1795232877301,
+    "tz": null,
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000ma74",
+    "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us7000ma74&format=geojson",
+    "felt": 184675,
+    "cdi": 5.4,
+    "mmi": 6.36,
+    "alert": "green",
+    "status": "reviewed",
+    "tsunami": 1,
+    "sig": 894,
+    "net": "us",
+    "code": "7000ma74",
+    "ids": ",at00sbh3yv,us7000ma74,",
+    "sources": ",at,us,",
+    "types": ",dyfi,earthquake-name,general-header,general-link,general-text,ground-failure,impact-link,losspager,moment-tensor,origin,phase-data,shakemap,",
+    "nst": 245,
+    "dmin": 0.684,
+    "rms": 0.63,
+    "gap": 54,
+    "magType": "mwr",
+    "type": "earthquake",
+    "title": "M 4.8 - 2024 Tewksbury, New Jersey Earthquake"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -74.7596,
+     40.6963,
+     2.624
+    ]
+   },
+   "id": "us7000ma74"
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "mag": 3.7,
+    "place": "7 km WSW of Gladstone, New Jersey",
+    "time": 1712354353447,
+    "updated": 1793201938223,
+    "tz": null,
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000mab9",
+    "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us7000mab9&format=geojson",
+    "felt": 12580,
+    "cdi": 4.3,
+    "mmi": 4.37,
+    "alert": "green",
+    "status": "reviewed",
+    "tsunami": 0,
+    "sig": 641,
+    "net": "us",
+    "code": "7000mab9",
+    "ids": ",us7000mab9,",
+    "sources": ",us,",
+    "types": ",dyfi,losspager,moment-tensor,origin,phase-data,shakemap,",
+    "nst": 34,
+    "dmin": 0.676,
+    "rms": 0.31,
+    "gap": 106,
+    "magType": "mwr",
+    "type": "earthquake",
+    "title": "M 3.7 - 7 km WSW of Gladstone, New Jersey"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -74.7463,
+     40.69,
+     4.111
+    ]
+   },
+   "id": "us7000mab9"
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "mag": 2.5,
+    "place": "4 km E of Riverside, Maryland",
+    "time": 1761599820777,
+    "updated": 1768517217040,
+    "tz": null,
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000rjt7",
+    "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us6000rjt7&format=geojson",
+    "felt": 1228,
+    "cdi": 3.8,
+    "mmi": null,
+    "alert": null,
+    "status": "reviewed",
+    "tsunami": 0,
+    "sig": 476,
+    "net": "us",
+    "code": "6000rjt7",
+    "ids": ",us6000rjt7,",
+    "sources": ",us,",
+    "types": ",dyfi,origin,phase-data,",
+    "nst": 31,
+    "dmin": 0.86,
+    "rms": 0.35,
+    "gap": 69,
+    "magType": "mb_lg",
+    "type": "earthquake",
+    "title": "M 2.5 - 4 km E of Riverside, Maryland"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -76.8331,
+     39.1805,
+     8.472
+    ]
+   },
+   "id": "us6000rjt7"
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "mag": 1.8,
+    "place": "3 km SW of Cape May Court House, New Jersey",
+    "time": 1761599820777,
+    "updated": 1768517217040,
+    "tz": null,
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/testnj1801",
+    "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us6000rjt7&format=geojson",
+    "felt": null,
+    "cdi": 3.8,
+    "mmi": null,
+    "alert": null,
+    "status": "automatic",
+    "tsunami": 0,
+    "sig": 476,
+    "net": "us",
+    "code": "6000rjt7",
+    "ids": ",us6000rjt7,",
+    "sources": ",us,",
+    "types": ",dyfi,origin,phase-data,",
+    "nst": 31,
+    "dmin": 0.86,
+    "rms": 0.35,
+    "gap": 69,
+    "magType": "mb_lg",
+    "type": "earthquake",
+    "title": "M 1.8 - 3 km SW of Cape May Court House, New Jersey"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -74.87,
+     39.06,
+     5.0
+    ]
+   },
+   "id": "testnj1801"
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "mag": 2.0,
+    "place": "10 km W of Reading, Pennsylvania",
+    "time": 1761599820777,
+    "updated": 1768517217040,
+    "tz": null,
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/testpa2001",
+    "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us6000rjt7&format=geojson",
+    "felt": 1228,
+    "cdi": 3.8,
+    "mmi": null,
+    "alert": null,
+    "status": "reviewed",
+    "tsunami": 0,
+    "sig": 476,
+    "net": "us",
+    "code": "6000rjt7",
+    "ids": ",us6000rjt7,",
+    "sources": ",us,",
+    "types": ",dyfi,origin,phase-data,",
+    "nst": 31,
+    "dmin": 0.86,
+    "rms": 0.35,
+    "gap": 69,
+    "magType": "mb_lg",
+    "type": "earthquake",
+    "title": "M 2.0 - 10 km W of Reading, Pennsylvania"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -75.95,
+     40.33,
+     6.0
+    ]
+   },
+   "id": "testpa2001"
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "mag": 2.8,
+    "place": "2 km N of Wilmington, Delaware",
+    "time": 1761599820777,
+    "updated": 1768517217040,
+    "tz": null,
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/testqb2801",
+    "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us6000rjt7&format=geojson",
+    "felt": 1228,
+    "cdi": 3.8,
+    "mmi": null,
+    "alert": null,
+    "status": "reviewed",
+    "tsunami": 0,
+    "sig": 476,
+    "net": "us",
+    "code": "6000rjt7",
+    "ids": ",us6000rjt7,",
+    "sources": ",us,",
+    "types": ",dyfi,origin,phase-data,",
+    "nst": 31,
+    "dmin": 0.86,
+    "rms": 0.35,
+    "gap": 69,
+    "magType": "mb_lg",
+    "type": "quarry blast",
+    "title": "M 2.8 - 2 km N of Wilmington, Delaware"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -75.55,
+     39.76,
+     1.0
+    ]
+   },
+   "id": "testqb2801"
+  }
+ ]
+}

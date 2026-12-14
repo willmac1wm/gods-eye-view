@@ -94,6 +94,7 @@ from app import (  # noqa: E402
     news_blog,
     news_ingest,
     news_writer,
+    quake_watch,
 )
 
 log = logging.getLogger("sidecar")
@@ -220,6 +221,16 @@ def api_firewire_status() -> dict:
 def api_firewire_incidents(limit: int = 50) -> dict:
     rows = firewire_group.incidents(limit=limit)
     return {"count": len(rows), "incidents": rows}
+
+
+@app.get("/api/quakes/status")
+def api_quakes_status() -> dict:
+    """USGS earthquake watcher: store presence + tracked-event count.
+
+    The watcher folds qualifying earthquakes into news_alerts on a
+    5-minute loop (app/quake_watch.py), so they surface through
+    /api/alerts like any other incident."""
+    return quake_watch.status()
 
 
 @app.get("/api/alerts/{incident_key}")
@@ -560,6 +571,7 @@ async def _startup() -> None:
     asyncio.create_task(ipaws_watch._background_refresher())
     asyncio.create_task(lightning_watch._background_refresher())
     asyncio.create_task(firewire_group._background_sync())
+    asyncio.create_task(quake_watch._background_refresher())
     asyncio.create_task(audio_archive._background_scanner())
     asyncio.create_task(_writer_loop())
     asyncio.create_task(_brief_loop())
