@@ -3223,6 +3223,7 @@
   "Exit cockpit to fly to a drawing": "Выйдите из кабины, чтобы перелететь к рисунку",
   "Directions, drawing and your own files": "Маршруты, рисование и ваши файлы",
   "Voice place search (needs an Overpass server)": "Голосовой поиск мест (нужен сервер Overpass)",
+  "Voice place search (results appear here)": "Голосовой поиск мест (результаты появятся здесь)",
   "OSM Places": "Места OSM",
   "state or province": "штат, провинция или область",
   "county or district": "округ или район",

@@ -3353,6 +3353,7 @@
   "Exit cockpit to fly to a drawing": "اخرج من القمرة للانتقال إلى رسم",
   "Directions, drawing and your own files": "الاتجاهات والرسم وملفاتك الخاصة",
   "Voice place search (needs an Overpass server)": "البحث الصوتي عن الأماكن (يتطلب خادم Overpass)",
+  "Voice place search (results appear here)": "البحث الصوتي عن الأماكن (تظهر النتائج هنا)",
   "OSM Places": "أماكن OSM",
   "state or province": "ولاية أو إقليم",
   "county or district": "مقاطعة أو قضاء",

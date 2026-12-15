@@ -103,6 +103,24 @@ export async function osmQuery(
     error,
     ...extra,
   });
+  /**
+   * Stamp a search outcome on the layer so its panel row can show it: a
+   * search that ran and failed leaves its reason in the layer's stats
+   * (the caption otherwise sat at "never" forever); a search that got an
+   * answer clears any older stamp. Usage errors (unknown kind, unknown
+   * area, no view, area too large) return before the fetch and never
+   * stamp — they say nothing about the feed. Best-effort: the voice
+   * answer carries the failure regardless.
+   */
+  const noteSearchError = (message) => {
+    try {
+      dataManager?.layers
+        ?.get(OSM_PLACES_LAYER_ID)
+        ?.module?.setSearchError?.(message);
+    } catch {
+      /* the layer stamp is best-effort */
+    }
+  };
   const cancelled = () =>
     fail('CANCELLED', 'This request was superseded.', { cancelled: true });
   const preset = matchOsmPreset(args.what);
@@ -186,6 +204,9 @@ export async function osmQuery(
     if (!isCurrent()) return cancelled();
     if (answer.timeout) {
       controller.abort();
+      noteSearchError(
+        'OpenStreetMap did not answer in time; ask again in a moment.',
+      );
       return fail(
         'OSM_TIMEOUT',
         'OpenStreetMap did not answer in time; ask again in a moment.',
@@ -193,18 +214,24 @@ export async function osmQuery(
     }
     // The tool is only offered with an operator Overpass; if it is called
     // anyway, say so plainly rather than as a transient failure.
-    if (answer.code === 'OVERPASS_NOT_CONFIGURED')
+    if (answer.code === 'OVERPASS_NOT_CONFIGURED') {
+      noteSearchError('Place search needs a configured Overpass server.');
       return fail(
         'OVERPASS_NOT_CONFIGURED',
         'Place search needs a configured Overpass server.',
       );
-    if (!answer.ok)
+    }
+    if (!answer.ok) {
+      noteSearchError(answer.error || 'OpenStreetMap search failed.');
       return fail(
         answer.status === 429 || answer.status === 503
           ? 'OSM_BUSY'
           : 'OSM_UNAVAILABLE',
         answer.error || 'OpenStreetMap search failed.',
       );
+    }
+    // The search pipeline answered: any older failure stamp is stale.
+    noteSearchError(null);
 
     if (!listable) {
       if (wasDisplaced()) return displaced();
