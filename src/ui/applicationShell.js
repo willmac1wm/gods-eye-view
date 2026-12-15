@@ -15,6 +15,7 @@ import { RecordingControls } from './recordingControls.js';
 import { readShellElements } from './shellElements.js';
 import { CockpitCoordinator } from './cockpitCoordinator.js';
 import { ContextControls } from './context.js';
+import { presentChoicePrompt } from './sceneSharing.js';
 import { CctvControls } from './cctv.js';
 import { StreetLevelControls } from './streetLevelControls.js';
 import { createWildlifeSightingCard } from './wildlifeSightingCard.js';
@@ -968,6 +969,8 @@ export class StyleManager extends ShellFacade {
         showToast: (message) => {
           if (!this._disposed) this._showToast(message);
         },
+        presentChoicePrompt: (spec) =>
+          this._disposed ? null : presentChoicePrompt(spec),
         setClearBusy: (busy) => this._publishClearBusy(busy),
       },
     });
