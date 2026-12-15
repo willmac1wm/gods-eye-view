@@ -28,14 +28,35 @@ if ($LASTEXITCODE -ne 0) { throw 'git fetch failed' }
 $target = (git rev-parse $Ref).Trim()
 Write-Host "Deploying: $target"
 
-$dirty = git status --porcelain --untracked-files=no
-if ($dirty) { throw "Prod checkout has local edits; not touching it:`n$dirty" }
+# The property store is built on Legion and is no longer tracked (its folder
+# is gitignored): a locally rebuilt copy is data, not a code edit. If it is
+# the ONLY dirty path, set it aside before checkout and restore it after,
+# verifying size/hash. Any other local edit still refuses the deploy.
+$storeRel = 'sidecar/data/property_store.sqlite'
+$storeBak = "$storeRel.predeploy.bak"
+$storeHash = $null
+$dirty = @(git status --porcelain --untracked-files=no)
+$otherDirty = @($dirty | Where-Object { (($_ -replace '^.{3}', '') -replace '"', '') -ne $storeRel })
+if ($otherDirty.Count -gt 0) { throw "Prod checkout has local edits; not touching it:`n$($otherDirty -join "`n")" }
+if ($dirty.Count -gt 0) {
+  if (-not (Test-Path $storeRel)) { throw "Prod checkout has local edits; not touching it:`n$($dirty -join "`n")" }
+  $storeHash = (Get-FileHash $storeRel -Algorithm SHA256).Hash
+  Copy-Item $storeRel $storeBak -Force
+  git checkout -- $storeRel
+  if ($LASTEXITCODE -ne 0) { throw 'Could not set the property store aside; not touching the checkout.' }
+  Write-Host "Property store set aside (SHA256 $storeHash); it will be restored after checkout."
+}
 
 Write-Host "Stopping $Service..."
 Stop-Service $Service
 try {
   git checkout --detach $target
   if ($LASTEXITCODE -ne 0) { throw 'git checkout failed' }
+  if ($storeHash) {
+    Copy-Item $storeBak $storeRel -Force
+    if ((Get-FileHash $storeRel -Algorithm SHA256).Hash -ne $storeHash) { throw 'Property store restore failed its hash check.' }
+    Write-Host "Property store restored and verified."
+  }
   # npm ci needs the service stopped: Windows locks files the server uses.
   npm ci --no-audit --no-fund
   if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
@@ -46,6 +67,12 @@ try {
 } catch {
   Write-Warning "Deploy failed: $_  Restoring $before."
   git checkout --detach $before
+  if ($storeHash) {
+    try {
+      Copy-Item $storeBak $storeRel -Force
+      if ((Get-FileHash $storeRel -Algorithm SHA256).Hash -ne $storeHash) { Write-Warning 'Property store restore failed its hash check during rollback.' }
+    } catch { Write-Warning "Property store restore during rollback failed: $_" }
+  }
   npm ci --no-audit --no-fund
   npm run build
   Start-Service $Service
