@@ -87,6 +87,36 @@ test('sidecarAllowed fits the audio archive path shapes', () => {
   assert.equal(sidecarAllowed('/42/audio'), false);
 });
 
+test('sidecarAllowed fits the property report path shapes', () => {
+  // /api/property mount: search / report / status are single-segment.
+  assert.equal(sidecarAllowed('/search'), true);
+  assert.equal(sidecarAllowed('/report'), true);
+  assert.equal(sidecarAllowed('/status'), true);
+  assert.equal(sidecarAllowed('/a/b'), false);
+});
+
+test('property proxy forwards query strings to the sidecar', async () => {
+  const stub = fakeFetch('{"ok":true,"pin":"0504_94_6"}');
+  const mw = createSidecarMiddleware({
+    baseUrl: 'http://127.0.0.1:8120',
+    prefix: '/api/property',
+    fetchImpl: stub.fetchImpl,
+  });
+  const res = fakeRes();
+  await mw(
+    { method: 'GET', url: '/report?pin=0504_94_6', headers: {} },
+    res,
+    () => {
+      throw new Error('next() must not be called for a sidecar path');
+    },
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(
+    stub.lastUrl(),
+    'http://127.0.0.1:8120/api/property/report?pin=0504_94_6',
+  );
+});
+
 test('middleware proxies the same path to the sidecar and passes the body through', async () => {
   const stub = fakeFetch('{"count":1,"items":[]}');
   const mw = createSidecarMiddleware({

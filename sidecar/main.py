@@ -20,6 +20,9 @@ of rewriting them in Node. It serves ONLY the news/alert surface:
   GET /api/audio/search      archived calls by transcript text/time/channel
   GET /api/audio/recent      newest archived dispatch calls
   GET /api/audio/{id}        one archive record; /api/audio/{id}.<ext> its audio
+  GET /api/property/search   Property File: parcel stubs by address / pin
+  GET /api/property/report   Property File: full report model for one pin
+  GET /api/property/status   Property File: store presence + parcel counts
   GET /news                  published blog posts (HTML, via news_blog router)
   GET /news/feed.xml         published posts as RSS 2.0
   GET /news/{slug}           one published article (HTML)
@@ -94,6 +97,7 @@ from app import (  # noqa: E402
     news_blog,
     news_ingest,
     news_writer,
+    property_report,
 )
 
 log = logging.getLogger("sidecar")
@@ -220,6 +224,30 @@ def api_firewire_status() -> dict:
 def api_firewire_incidents(limit: int = 50) -> dict:
     rows = firewire_group.incidents(limit=limit)
     return {"count": len(rows), "incidents": rows}
+
+
+@app.get("/api/property/search")
+def api_property_search(q: str = "") -> dict:
+    """Property File search: case-insensitive PROP_LOC substring, PAMS_PIN,
+    or block/lot text; up to 20 stubs. Clean not-configured envelope when
+    the store has not been built (never a crash)."""
+    return property_report.search(q)
+
+
+@app.get("/api/property/report")
+def api_property_report(pin: str = ""):
+    """Property File report model for one PAMS_PIN (see
+    app/property_report.py). FEMA/USGS live pulls degrade to honest
+    labels inside the payload, never to an error page."""
+    result = property_report.report(pin)
+    if result is None:
+        return JSONResponse({"error": "parcel_not_found"}, status_code=404)
+    return result
+
+
+@app.get("/api/property/status")
+def api_property_status() -> dict:
+    return property_report.status()
 
 
 @app.get("/api/alerts/{incident_key}")

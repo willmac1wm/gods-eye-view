@@ -1,0 +1,432 @@
+"""property_report.py — Cape Dispatch Property File reports (sidecar).
+
+One address in, one closing/insurance-style report model out, built ONLY
+from the local property store (tools/property/build_property_store.py):
+NJ MOD-IV attributes (17 fields), parcel-polygon centroids, and Land
+Watch satellite samples. The honesty register is
+~/workspace/cape-embeddings/property-file/SOURCES.md — every field NOT in
+the local extract renders its honest label there, never a fabricated value:
+
+  * The MOD-IV extract has NO owner name, NO mailing address, NO deed
+    book/page and NO last-year tax billed. Those are labelled, not filled.
+  * Land Watch grid ends at 74.597W: parcels east of it (northern Ocean
+    City) get NULL land fields + the outside-grid label, never a clamped
+    or nearest value.
+  * Registry: the designed line + standing labels only. NO counts were
+    ever run (the NJSP registry is an interactive search, not a bulk
+    feed), so no counts appear anywhere in the payload.
+
+Live pulls (keyless, public): FEMA NFHL flood zone at the centroid, and
+USGS EPQS elevation. Each degrades to its honest label on any failure —
+never an error, never a fabricated zone.
+
+Env:
+  PROPERTY_STORE_FILE  store path (default: sidecar/data/property_store.sqlite)
+"""
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+_STORE_FILE = Path(
+    os.environ.get(
+        "PROPERTY_STORE_FILE",
+        str(Path(__file__).resolve().parents[1] / "data" / "property_store.sqlite"),
+    )
+)
+
+CHANGE_CAVEAT = (
+    "the 2024\u21922025 step is inflated ~6\u00d7 by a Google model change "
+    "(v2.1); earlier years are clean."
+)
+OUTSIDE_GRID_LABEL = (
+    "Land character: outside the Land Watch satellite grid "
+    "(grid ends at 74.597\u00b0W)"
+)
+
+# Honest labels per SOURCES.md — verbatim in substance.
+HONEST = {
+    "owner_name": "Owner name: County Clerk land record (not in free state feed)",
+    "deed_book_page": (
+        "Deed book/page: not in local extract \u2014 County Clerk land record. "
+        "Deed date IS shown from the MOD-IV record."
+    ),
+    "mailing_address": (
+        "Mailing address: not in local extract \u2014 occupancy not computed "
+        "(no mailing address in the local MOD-IV extract)"
+    ),
+    "absentee": (
+        "Owner-occupied vs absentee: not computed \u2014 mailing address is "
+        "not in the local extract"
+    ),
+    "tax_billed": (
+        "Tax billed: not in local extract \u2014 the assessment shown is the "
+        "current MOD-IV roll; last-year tax billed is not in the extract"
+    ),
+    "zoning": "Zoning: confirm with town zoning officer \u2014 no parcel-level zoning feed",
+    "permits": (
+        "Permits: SDL Portal / town construction office \u2014 account-gated, "
+        "not pulled (no public bulk feed)"
+    ),
+    "violations_liens": (
+        "Violations / liens: no public feed \u2014 a municipal lien search is "
+        "ordered at closing"
+    ),
+    "living_area": "Living area: assessor property record card (PRC) \u2014 not in free feed",
+    "sewer_septic": (
+        "Sewer/septic: service-area screening not in local extract \u2014 "
+        "confirm connection with township / CMCMUA"
+    ),
+    "flood_zone_unavailable": (
+        "Flood zone: FEMA NFHL live pull unavailable \u2014 check the FEMA "
+        "flood map for this address; no zone is asserted here"
+    ),
+    "elevation_unavailable": (
+        "Ground elevation: USGS EPQS live pull unavailable \u2014 not asserted"
+    ),
+}
+
+REGISTRY_LABELS = [
+    "NJ does not publish Tier 1 registrants \u2014 'none listed' means none published, not none present.",
+    "Registry addresses are maintained by the state and can lag a move.",
+    "Absence from the registry is not a guarantee of safety.",
+    (
+        "Registry information may not be used to threaten, intimidate or "
+        "harass registrants or their families, or to commit any crime "
+        "against them \u2014 misuse can be a criminal offence."
+    ),
+]
+
+EVENT_HISTORY_LABEL = (
+    "No storm/fire events keyed to this parcel in the sources built to "
+    "date. Event history is built from news-cited / public-record sources "
+    "only."
+)
+
+SALES_CODE_NOTES = {
+    "Z": (
+        "Sales code Z: MOD-IV code Z sales include non-arm's-length / "
+        "estate transfers \u2014 do not read the price as market value "
+        "without the code shown."
+    ),
+}
+
+
+def store_path() -> Path:
+    return _STORE_FILE
+
+
+def store_available() -> bool:
+    return _STORE_FILE.exists()
+
+
+def _not_configured() -> dict[str, Any]:
+    return {
+        "ok": False,
+        "configured": False,
+        "state": "waiting_on_store",
+        "note": (
+            "Property store not built yet \u2014 run "
+            "tools/property/build_property_store.py. No report is faked "
+            "without the store."
+        ),
+    }
+
+
+def _open() -> sqlite3.Connection:
+    con = sqlite3.connect(f"file:{_STORE_FILE}?mode=ro", uri=True, timeout=10)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def parse_block_lot(pin: str) -> dict[str, Any]:
+    """PAMS_PIN '0504_94_6' -> municipality code 0504, block 94, lot 6."""
+    parts = str(pin or "").split("_")
+    if len(parts) >= 3:
+        return {"mun_code": parts[0], "block": parts[1], "lot": "_".join(parts[2:])}
+    return {"mun_code": None, "block": None, "lot": None}
+
+
+def decode_deed_date(raw: str | None) -> str | None:
+    """MOD-IV DEED_DATE is a YYMMDD string ('191017' -> '2019-10-17')."""
+    if not raw or len(str(raw)) != 6 or not str(raw).isdigit():
+        return None
+    yy, mm, dd = int(raw[0:2]), int(raw[2:4]), int(raw[4:6])
+    year = 2000 + yy if yy <= 69 else 1900 + yy
+    try:
+        return date(year, mm, dd).isoformat()
+    except ValueError:
+        return None
+
+
+def tenure_years(deed_iso: str | None, today: date | None = None) -> float | None:
+    if not deed_iso:
+        return None
+    try:
+        d = date.fromisoformat(deed_iso)
+    except ValueError:
+        return None
+    days = ((today or date.today()) - d).days
+    return round(days / 365.25, 1) if days >= 0 else None
+
+
+def search(q: str, limit: int = 20) -> dict[str, Any]:
+    if not store_available():
+        return _not_configured()
+    needle = (q or "").strip()
+    if not needle:
+        return {"ok": True, "count": 0, "results": []}
+    like = f"%{needle}%"
+    # Block/lot text: '94_6', 'block 94', '94/6' all try the pin form too.
+    pin_like = "%" + re.sub(r"[^0-9A-Za-z.]", "_", needle) + "%"
+    with _open() as con:
+        rows = con.execute(
+            "SELECT pin, prop_loc, mun_name, prop_class FROM parcels"
+            " WHERE prop_loc LIKE ? COLLATE NOCASE OR pin LIKE ? COLLATE NOCASE"
+            " ORDER BY prop_loc LIMIT ?",
+            (like, pin_like, max(1, min(int(limit), 20))),
+        ).fetchall()
+    results = [
+        {
+            "pin": r["pin"],
+            "address": r["prop_loc"],
+            "town": r["mun_name"],
+            "prop_class": r["prop_class"],
+        }
+        for r in rows
+    ]
+    return {"ok": True, "count": len(results), "results": results}
+
+
+def _default_fetch_json(url: str) -> dict[str, Any]:
+    import httpx
+
+    with httpx.Client(timeout=10) as client:
+        resp = client.get(
+            url,
+            headers={"User-Agent": "cape-dispatch-sidecar/1.0 (+https://capemaydispatch.com)"},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+def fetch_flood(lat: float, lon: float, fetch_json=None) -> dict[str, Any]:
+    """FEMA NFHL S_FLD_HAZ_AR point query. Any failure -> honest label."""
+    fetch = fetch_json or _default_fetch_json
+    url = (
+        "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query"
+        f"?geometry={lon},{lat}&geometryType=esriGeometryPoint"
+        "&inSR=4326&spatialRel=esriSpatialRelIntersects"
+        "&outFields=FLD_ZONE,ZONE_SUBTY,SFHA_TF,DFIRM_ID,STATIC_BFE"
+        "&returnGeometry=false&f=json"
+    )
+    try:
+        payload = fetch(url)
+        feats = payload.get("features") or []
+        if not feats:
+            return {"status": "no_zone_found", "label": HONEST["flood_zone_unavailable"]}
+        a = feats[0].get("attributes") or {}
+        bfe = a.get("STATIC_BFE")
+        return {
+            "status": "live",
+            "source": "FEMA NFHL (hazards.fema.gov), layer S_FLD_HAZ_AR, live point query",
+            "zone": a.get("FLD_ZONE"),
+            "zone_subtype": a.get("ZONE_SUBTY"),
+            "sfha": a.get("SFHA_TF") == "T",
+            "dfirm_id": a.get("DFIRM_ID"),
+            "static_bfe": None if bfe in (None, -9999, -9999.0) else bfe,
+            "note": "Map determination for the parcel centroid \u2014 a lender flood cert and an Elevation Certificate govern the building.",
+        }
+    except Exception:
+        return {"status": "unavailable", "label": HONEST["flood_zone_unavailable"]}
+
+
+def fetch_elevation(lat: float, lon: float, fetch_json=None) -> dict[str, Any]:
+    """USGS EPQS elevation (feet, NAVD88). Any failure -> honest label."""
+    fetch = fetch_json or _default_fetch_json
+    url = (
+        "https://epqs.nationalmap.gov/v1/json"
+        f"?x={lon}&y={lat}&wkid=4326&units=Feet"
+    )
+    try:
+        payload = fetch(url)
+        val = payload.get("value")
+        if val is None:
+            return {"status": "unavailable", "label": HONEST["elevation_unavailable"]}
+        return {
+            "status": "live",
+            "source": "USGS EPQS (1 m DEM, 3DEP)",
+            "elevation_ft": round(float(val), 1),
+            "note": "Ground elevation \u2260 lowest-floor elevation; only a survey / Elevation Certificate gives the floor.",
+        }
+    except Exception:
+        return {"status": "unavailable", "label": HONEST["elevation_unavailable"]}
+
+
+def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, Any] | None:
+    """Full report model for one pin. None when the pin is unknown."""
+    if not store_available():
+        return _not_configured()
+    with _open() as con:
+        row = con.execute("SELECT * FROM parcels WHERE pin = ?", (pin,)).fetchone()
+    if row is None:
+        return None
+    r = dict(row)
+    deed_iso = decode_deed_date(r.get("deed_date"))
+    code = r.get("sales_code")
+    lat, lon = r.get("lat"), r.get("lon")
+
+    if r.get("in_landwatch_window"):
+        land = {
+            "in_window": True,
+            "character_class": r.get("land_class_name"),
+            "character_class_id": r.get("land_class"),
+            "change_2017_2025": r.get("land_change"),
+            "change_caveat": CHANGE_CAVEAT,
+            "nearest_hotspot": (
+                {
+                    "distance_km": r.get("hotspot_distance_km"),
+                    "mean_change": r.get("hotspot_mean_change"),
+                }
+                if r.get("hotspot_distance_km") is not None
+                else None
+            ),
+        }
+    else:
+        land = {
+            "in_window": False,
+            "character_class": None,
+            "change_2017_2025": None,
+            "change_caveat": CHANGE_CAVEAT,
+            "nearest_hotspot": None,
+            "label": OUTSIDE_GRID_LABEL,
+        }
+
+    flood = (
+        fetch_flood(lat, lon, fetch_json=fetch_json)
+        if lat is not None and lon is not None
+        else {"status": "unavailable", "label": HONEST["flood_zone_unavailable"]}
+    )
+    elevation = (
+        fetch_elevation(lat, lon, fetch_json=fetch_json)
+        if lat is not None and lon is not None
+        else {"status": "unavailable", "label": HONEST["elevation_unavailable"]}
+    )
+
+    return {
+        "ok": True,
+        "pin": r["pin"],
+        "address": r.get("prop_loc"),
+        "town": r.get("mun_name"),
+        "county": r.get("county"),
+        "block_lot": parse_block_lot(r["pin"]),
+        "centroid": {"lat": lat, "lon": lon},
+        "disclaimer": (
+            "Prepared from public records. This is not a title commitment, "
+            "survey, or flood certification."
+        ),
+        "headline": {
+            "last_sale": {
+                "price": r.get("sale_price"),
+                "date": deed_iso,
+                "sales_code": code,
+                "code_note": SALES_CODE_NOTES.get(code),
+            },
+            "assessment": {
+                "land": r.get("land_val"),
+                "improvements": r.get("imprvt_val"),
+                "total": r.get("net_value"),
+            },
+            "tenure_years": tenure_years(deed_iso, today=today),
+            "lot": {"acres": r.get("calc_acre"), "land_desc": r.get("land_desc")},
+            "building": {
+                "yr_constr": int(r["yr_constr"]) if r.get("yr_constr") else None,
+                "bldg_desc": r.get("bldg_desc"),
+                "dwell": int(r["dwell"]) if r.get("dwell") else None,
+                "prop_class": r.get("prop_class"),
+                "prop_use": r.get("prop_use"),
+            },
+            "land": land,
+            "flood": flood,
+            "elevation": elevation,
+        },
+        "sections": {
+            "ownership": {
+                "owner_name": HONEST["owner_name"],
+                "deed_book_page": HONEST["deed_book_page"],
+                "deed_date": deed_iso,
+                "mailing_address": HONEST["mailing_address"],
+                "absentee": HONEST["absentee"],
+                "tenure_years": tenure_years(deed_iso, today=today),
+            },
+            "taxes": {
+                "assessment": {
+                    "land": r.get("land_val"),
+                    "improvements": r.get("imprvt_val"),
+                    "total": r.get("net_value"),
+                },
+                "tax_billed": HONEST["tax_billed"],
+            },
+            "building": {
+                "yr_constr": int(r["yr_constr"]) if r.get("yr_constr") else None,
+                "bldg_desc": r.get("bldg_desc"),
+                "dwell": int(r["dwell"]) if r.get("dwell") else None,
+                "prop_class": r.get("prop_class"),
+                "living_area": HONEST["living_area"],
+            },
+            "land": land,
+            "flood": flood,
+            "elevation": elevation,
+            "zoning": HONEST["zoning"],
+            "permits": HONEST["permits"],
+            "violations_liens": HONEST["violations_liens"],
+            "sewer_septic": HONEST["sewer_septic"],
+        },
+        "honest_labels": HONEST,
+        "registry": {
+            "line": (
+                "Registry check \u2014 NJ State Police Megan's Law registry "
+                "(official registry, interactive search): check at the "
+                "official registry. No counts are published here \u2014 "
+                "registry counts were never run as a bulk feed."
+            ),
+            "official_url": "https://www.njsp.org/sex-offender-registry/",
+            "labels": REGISTRY_LABELS,
+        },
+        "event_history": {"label": EVENT_HISTORY_LABEL},
+        "still_needed": (
+            "Still needed from licensed professionals / official searches: "
+            "owner name + deed reference (County Clerk), municipal lien "
+            "search at closing, survey, Elevation Certificate / lender "
+            "flood cert, assessor PRC for living area, town zoning-officer "
+            "confirmation, and SDL/town permit lookup."
+        ),
+        "sources": (
+            "Sources: NJ MOD-IV composite via NJOGIS (local extract, 17 "
+            "fields); parcel polygons (NJOGIS parcels); Land Watch "
+            "satellite land-character + 2017-2025 change (local rasters); "
+            "FEMA NFHL live point query; USGS EPQS live elevation. "
+            "Honesty register: property-file/SOURCES.md."
+        ),
+    }
+
+
+def status() -> dict[str, Any]:
+    if not store_available():
+        return _not_configured()
+    with _open() as con:
+        n = con.execute("SELECT COUNT(*) FROM parcels").fetchone()[0]
+        outside = con.execute(
+            "SELECT COUNT(*) FROM parcels WHERE in_landwatch_window = 0 AND lat IS NOT NULL"
+        ).fetchone()[0]
+    return {
+        "ok": True,
+        "configured": True,
+        "parcels": n,
+        "outside_landwatch_window": outside,
+        "store_file": str(_STORE_FILE),
+    }
