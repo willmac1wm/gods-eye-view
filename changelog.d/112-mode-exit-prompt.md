@@ -4,4 +4,4 @@
   isolates replay data" — [Exit Space Missions and turn it on] leaves the mode,
   restores the pre-entry layers and completes the toggle in one flow;
   [Stay in mode] changes nothing. Voice and programmatic enables keep the
-  plain refusal (willmac1wm, #111).
+  plain refusal (willmac1wm, #112).
