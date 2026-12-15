@@ -930,6 +930,11 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     optionOwner: 'recent-imagery',
   }),
   Object.freeze({
+    id: 'reported-vessels',
+    token: '1t',
+    disposition: 'enabled-only',
+  }),
+  Object.freeze({
     id: 'rocket-launches',
     token: 'x',
     disposition: 'enabled-only',

@@ -391,6 +391,42 @@ export const LOCAL_LAYER_DEFINITIONS = [
     }),
   },
   {
+    id: 'reported-vessels',
+    name: 'Reported Vessels',
+    icon: '🧭',
+    sourceLabel: 'Ship reports received by Cape May Dispatch',
+    endpoint: 'reported-vessels',
+    filterable: false, // an estimate at sea is not a town item
+    updateInterval: 60000,
+    labelLimit: 12,
+    toRecord: (f, env) => ({
+      kindLabel: 'REPORTED VESSEL — ESTIMATED POSITION',
+      title: f.title,
+      status: f.status,
+      timeLabel: 'Reported',
+      observedAt: f.reportedAt,
+      source: f.sourceLabel || env.source?.name || null,
+      link: f.link,
+      fields: [
+        ['Reported position', f.positionText],
+        [
+          'Probability radius',
+          f.radiusNm != null ? `${f.radiusNm} nautical miles` : null,
+        ],
+        ['Report age', f.ageText],
+        ['Reported course', f.courseDeg != null ? `${f.courseDeg}°` : null],
+        ['Reported speed', f.speedKt != null ? `${f.speedKt} knots` : null],
+        [
+          'Stated uncertainty',
+          f.uncertaintyNm != null ? `${f.uncertaintyNm} nautical miles` : null,
+        ],
+        ['Source reference', f.sourceRef],
+        ['Report text', f.sourceText],
+      ],
+      note: 'Estimated from a report — not a live position or AIS fix. The marker is the estimated centre; the dashed circle is the probability area, which starts at the report’s own uncertainty and grows as the report ages. A newer report replaces the estimate, and reports age off the map after 48 hours.',
+    }),
+  },
+  {
     id: 'airport-radio',
     name: 'Airport Radio (ATC)',
     icon: '🛫',
