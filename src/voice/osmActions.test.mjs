@@ -66,10 +66,14 @@ function deps({ area = kathmanduArea(), answer, enabled = false } = {}) {
     credits: 0,
     memory: [],
     presentation: [],
+    searchErrors: [],
   };
   const layer = {
     setResults(records, meta) {
       calls.results = { records, meta };
+    },
+    setSearchError(message) {
+      calls.searchErrors.push(message);
     },
   };
   return {
@@ -332,6 +336,40 @@ test('unknown kinds, unknown areas, failures and supersession are refused plainl
   );
   assert.equal(result.code, 'CANCELLED');
   assert.equal(superseded.calls.results, null, 'nothing reaches the map');
+});
+
+test('search outcomes are stamped on the layer so its row can show them', async () => {
+  // A search that ran and failed leaves its reason on the layer.
+  const busyDeps = deps({
+    answer: { ok: false, status: 503, error: 'Another map search is running' },
+  });
+  await osmQuery(busyDeps.value, { what: 'hospitals' });
+  assert.deepEqual(busyDeps.calls.searchErrors, [
+    'Another map search is running',
+  ]);
+  // Not-configured is a search outcome too: the row should say so.
+  const unconfDeps = deps({
+    answer: {
+      ok: false,
+      status: 503,
+      code: 'OVERPASS_NOT_CONFIGURED',
+      error: 'Place search needs a configured Overpass server.',
+    },
+  });
+  await osmQuery(unconfDeps.value, { what: 'hospitals' });
+  assert.deepEqual(unconfDeps.calls.searchErrors, [
+    'Place search needs a configured Overpass server.',
+  ]);
+  // A successful answer clears any older stamp.
+  const okDeps = deps();
+  const ok = await osmQuery(okDeps.value, { what: 'hospitals' });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(okDeps.calls.searchErrors, [null]);
+  // Usage errors never reach the fetch, so they stamp nothing: a typo'd
+  // kind says nothing about the health of the feed.
+  const usageDeps = deps();
+  await osmQuery(usageDeps.value, { what: 'unicorn stables' });
+  assert.deepEqual(usageDeps.calls.searchErrors, []);
 });
 
 test('a truncated list reports at least N', async () => {

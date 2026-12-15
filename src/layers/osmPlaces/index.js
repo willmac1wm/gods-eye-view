@@ -30,6 +30,14 @@ export function createOsmPlacesLayer({
   let records = [];
   let meta = null;
   let lastUpdate = null;
+  /**
+   * The last voice search's failure, in words, or null. The layer fetches
+   * nothing itself, so without this a failed search was invisible: the
+   * caption sat at "OpenStreetMap · never" forever and the operator could
+   * not tell "no search yet" from "the search died". Surfaced via
+   * getStats().error, which the panel renders as the row's state.
+   */
+  let searchError = null;
   /** true / false from the server's probe, null while unknown. */
   let configured = null;
 
@@ -143,6 +151,7 @@ export function createOsmPlacesLayer({
       records = [];
       meta = null;
       lastUpdate = null;
+      searchError = null;
     },
 
     /**
@@ -154,7 +163,18 @@ export function createOsmPlacesLayer({
       records = Array.isArray(next) ? next.slice() : [];
       meta = nextMeta ? { ...nextMeta } : null;
       lastUpdate = Date.now();
+      searchError = null;
       render();
+    },
+
+    /**
+     * Record a voice search's failure (or clear it with null on success)
+     * so the layer's stats can show it. Only searches that actually ran
+     * stamp this — a malformed request says nothing about the feed.
+     * @param {string|null} message
+     */
+    setSearchError(message) {
+      searchError = message ? String(message) : null;
     },
 
     /** The current search, for panels and voice. */
@@ -174,10 +194,18 @@ export function createOsmPlacesLayer({
       return {
         count: records.length,
         lastUpdate,
-        error: null,
+        error: searchError,
+        // An empty, healthy layer is a guidance state, not a dead feed:
+        // 'idle' is what lets the panel print the statusMessage below
+        // instead of "OpenStreetMap · never". A failed search carries
+        // the error instead and no guidance status, so the chip state
+        // reads as the fault it is.
+        ...(records.length || meta || searchError ? {} : { status: 'idle' }),
         statusMessage: meta
           ? `${meta.label} · ${meta.area}`
-          : msg('Voice place search (needs an Overpass server)'),
+          : configured === false
+            ? msg('Voice place search (needs an Overpass server)')
+            : msg('Voice place search (results appear here)'),
       };
     },
   };

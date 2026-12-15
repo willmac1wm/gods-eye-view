@@ -16,15 +16,26 @@ the local extract renders its honest label there, never a fabricated value:
     ever run (the NJSP registry is an interactive search, not a bulk
     feed), so no counts appear anywhere in the payload.
 
-Live pulls (keyless, public): FEMA NFHL flood zone at the centroid, and
-USGS EPQS elevation. Each degrades to its honest label on any failure —
-never an error, never a fabricated zone.
+Live pulls (keyless, public): USGS EPQS elevation. Each degrades to its
+honest label on any failure — never an error, never a fabricated value.
+
+Flood zone (FEMA NFHL S_FLD_HAZ_AR) is served STORED-FIRST: the store
+builder bakes the zone in at build time from a local NFHL extract
+(--nfhl-geojson), because a report must not depend on a live call to
+hazards.fema.gov succeeding at request time (that dependency failed in
+production: reports rendered "flood zone unavailable" while every other
+section was fine). When the store carries no zone for a parcel, the live
+NFHL point query is the fallback; when both are absent the honest label
+renders. When several NFHL polygons cover the point (overlaps happen at
+panel/zone boundaries), the most severe zone wins — never first-row
+order.
 
 Env:
   PROPERTY_STORE_FILE  store path (default: sidecar/data/property_store.sqlite)
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import sqlite3
@@ -115,6 +126,19 @@ SALES_CODE_NOTES = {
     ),
 }
 
+# A recorded consideration of $100 or less is never a market price: it is
+# a nominal transfer (family, estate, corrective deed, $1 conveyance).
+# MOD-IV carries plenty of them whose sales code is blank or arm's-length
+# coded, so the price itself is the reliable signal. 15,315 parcels in
+# the Dec 2026 store have sale_price <= $1 with a non-Z code and rendered
+# a bare "$1 last sale" headline with no caveat before this rule.
+NOMINAL_PRICE_MAX = 100.0
+NOMINAL_NOTE = (
+    "Nominal consideration: a recorded price of $100 or less is a "
+    "non-market transfer (family / estate / corrective deed), not a "
+    "market sale price."
+)
+
 
 def store_path() -> Path:
     return _STORE_FILE
@@ -202,6 +226,78 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
     return {"ok": True, "count": len(results), "results": results}
 
 
+def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6_371_000 * math.asin(min(1.0, math.sqrt(a)))
+
+
+# A map click is not a survey: the store carries parcel CENTROIDS, not
+# boundaries, so a click resolves to the nearest centroid within this
+# radius and the answer says exactly that (distance included). Clicks in
+# the bay, on a beach or outside the county honestly find nothing.
+LOOKUP_AT_DEFAULT_RADIUS_M = 250.0
+LOOKUP_AT_MAX_RADIUS_M = 1000.0
+
+
+def lookup_at(lat: Any, lon: Any, radius_m: Any = LOOKUP_AT_DEFAULT_RADIUS_M) -> dict[str, Any]:
+    """Nearest parcel centroid to a map point, for click-a-property.
+
+    Returns the search-stub shape plus the centroid and the click's
+    distance to it, or found=False with the nearest distance when nothing
+    is inside the radius — never a guess dressed as a hit.
+    """
+    if not store_available():
+        return _not_configured()
+    try:
+        flat, flon = float(lat), float(lon)
+        radius = float(radius_m)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "invalid_coordinates"}
+    if not (math.isfinite(flat) and math.isfinite(flon)) or not (
+        -90.0 <= flat <= 90.0 and -180.0 <= flon <= 180.0
+    ):
+        return {"ok": False, "error": "invalid_coordinates"}
+    radius = max(10.0, min(radius, LOOKUP_AT_MAX_RADIUS_M))
+    dlat = radius / 111_320.0
+    dlon = radius / (111_320.0 * max(math.cos(math.radians(flat)), 0.2))
+    with _open() as con:
+        rows = con.execute(
+            "SELECT pin, prop_loc, mun_name, prop_class, lat, lon FROM parcels"
+            " WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+            (flat - dlat, flat + dlat, flon - dlon, flon + dlon),
+        ).fetchall()
+    best = None
+    for r in rows:
+        d = _haversine_m(flat, flon, r["lat"], r["lon"])
+        if best is None or d < best[0]:
+            best = (d, r)
+    if best is None or best[0] > radius:
+        return {
+            "ok": True,
+            "found": False,
+            "parcel": None,
+            "distance_m": round(best[0], 1) if best else None,
+            "radius_m": radius,
+        }
+    d, r = best
+    return {
+        "ok": True,
+        "found": True,
+        "parcel": {
+            "pin": r["pin"],
+            "address": r["prop_loc"],
+            "town": r["mun_name"],
+            "prop_class": r["prop_class"],
+            "centroid": {"lat": r["lat"], "lon": r["lon"]},
+        },
+        "distance_m": round(d, 1),
+        "radius_m": radius,
+    }
+
+
 def _default_fetch_json(url: str) -> dict[str, Any]:
     import httpx
 
@@ -212,6 +308,61 @@ def _default_fetch_json(url: str) -> dict[str, Any]:
         )
         resp.raise_for_status()
         return resp.json()
+
+
+def _flood_rank(attrs: dict[str, Any]) -> tuple[int, int]:
+    """Severity rank for one NFHL polygon: (SFHA first, then zone rank).
+
+    NFHL polygons can overlap at a point (panel edges, shaded/unshaded X
+    splits). Picking the first returned row made the zone a coin flip;
+    the most severe applicable zone is the defensible choice and matches
+    how a flood cert reads overlapping determinations.
+    """
+    zone = (attrs.get("FLD_ZONE") or "").strip().upper()
+    subty = (attrs.get("ZONE_SUBTY") or "").upper()
+    zone_rank = {
+        "VE": 60, "AE": 50, "A": 40, "AO": 35, "AH": 35, "A99": 30,
+        "AR": 30, "V": 55, "X": 10, "D": 5, "OPEN WATER": 0,
+    }.get(zone, 20)
+    if zone == "X" and "0.2 PCT" in subty:
+        zone_rank = 15  # shaded X outranks minimal-hazard X
+    return (1 if attrs.get("SFHA_TF") == "T" else 0, zone_rank)
+
+
+def _flood_from_attrs(a: dict[str, Any], status: str, source: str) -> dict[str, Any]:
+    bfe = a.get("STATIC_BFE")
+    return {
+        "status": status,
+        "source": source,
+        "zone": a.get("FLD_ZONE"),
+        "zone_subtype": a.get("ZONE_SUBTY"),
+        "sfha": a.get("SFHA_TF") == "T",
+        "dfirm_id": a.get("DFIRM_ID"),
+        "static_bfe": None if bfe in (None, -9999, -9999.0) else bfe,
+        "note": "Map determination for the parcel centroid \u2014 a lender flood cert and an Elevation Certificate govern the building.",
+    }
+
+
+def _stored_flood(r: dict[str, Any]) -> dict[str, Any] | None:
+    """Flood zone baked into the store at build time, when present.
+
+    Stores built before the NFHL bake-in have no flood columns at all;
+    stores built without --nfhl-geojson have NULLs. Both fall through to
+    the live pull.
+    """
+    if not r.get("flood_zone"):
+        return None
+    return _flood_from_attrs(
+        {
+            "FLD_ZONE": r.get("flood_zone"),
+            "ZONE_SUBTY": r.get("flood_zone_subtype"),
+            "SFHA_TF": "T" if r.get("flood_sfha") else "F",
+            "DFIRM_ID": r.get("flood_dfirm_id"),
+            "STATIC_BFE": r.get("flood_static_bfe"),
+        },
+        "stored",
+        "FEMA NFHL (hazards.fema.gov), layer S_FLD_HAZ_AR, baked into the property store at build time",
+    )
 
 
 def fetch_flood(lat: float, lon: float, fetch_json=None) -> dict[str, Any]:
@@ -229,18 +380,15 @@ def fetch_flood(lat: float, lon: float, fetch_json=None) -> dict[str, Any]:
         feats = payload.get("features") or []
         if not feats:
             return {"status": "no_zone_found", "label": HONEST["flood_zone_unavailable"]}
-        a = feats[0].get("attributes") or {}
-        bfe = a.get("STATIC_BFE")
-        return {
-            "status": "live",
-            "source": "FEMA NFHL (hazards.fema.gov), layer S_FLD_HAZ_AR, live point query",
-            "zone": a.get("FLD_ZONE"),
-            "zone_subtype": a.get("ZONE_SUBTY"),
-            "sfha": a.get("SFHA_TF") == "T",
-            "dfirm_id": a.get("DFIRM_ID"),
-            "static_bfe": None if bfe in (None, -9999, -9999.0) else bfe,
-            "note": "Map determination for the parcel centroid \u2014 a lender flood cert and an Elevation Certificate govern the building.",
-        }
+        a = max(
+            (f.get("attributes") or {} for f in feats),
+            key=_flood_rank,
+        )
+        return _flood_from_attrs(
+            a,
+            "live",
+            "FEMA NFHL (hazards.fema.gov), layer S_FLD_HAZ_AR, live point query",
+        )
     except Exception:
         return {"status": "unavailable", "label": HONEST["flood_zone_unavailable"]}
 
@@ -278,6 +426,11 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
     r = dict(row)
     deed_iso = decode_deed_date(r.get("deed_date"))
     code = r.get("sales_code")
+    sale_price = r.get("sale_price")
+    nominal = sale_price is not None and sale_price <= NOMINAL_PRICE_MAX
+    sale_note = SALES_CODE_NOTES.get(code)
+    if nominal and sale_note is None:
+        sale_note = NOMINAL_NOTE
     lat, lon = r.get("lat"), r.get("lon")
 
     if r.get("in_landwatch_window"):
@@ -306,11 +459,13 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
             "label": OUTSIDE_GRID_LABEL,
         }
 
-    flood = (
-        fetch_flood(lat, lon, fetch_json=fetch_json)
-        if lat is not None and lon is not None
-        else {"status": "unavailable", "label": HONEST["flood_zone_unavailable"]}
-    )
+    flood = _stored_flood(r)
+    if flood is None:
+        flood = (
+            fetch_flood(lat, lon, fetch_json=fetch_json)
+            if lat is not None and lon is not None
+            else {"status": "unavailable", "label": HONEST["flood_zone_unavailable"]}
+        )
     elevation = (
         fetch_elevation(lat, lon, fetch_json=fetch_json)
         if lat is not None and lon is not None
@@ -331,10 +486,11 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
         ),
         "headline": {
             "last_sale": {
-                "price": r.get("sale_price"),
+                "price": sale_price,
                 "date": deed_iso,
                 "sales_code": code,
-                "code_note": SALES_CODE_NOTES.get(code),
+                "code_note": sale_note,
+                "nominal": nominal,
             },
             "assessment": {
                 "land": r.get("land_val"),
@@ -409,7 +565,8 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
             "Sources: NJ MOD-IV composite via NJOGIS (local extract, 17 "
             "fields); parcel polygons (NJOGIS parcels); Land Watch "
             "satellite land-character + 2017-2025 change (local rasters); "
-            "FEMA NFHL live point query; USGS EPQS live elevation. "
+            "FEMA NFHL flood zone baked into the store at build time "
+            "(live point query as fallback); USGS EPQS live elevation. "
             "Honesty register: property-file/SOURCES.md."
         ),
     }
@@ -423,10 +580,19 @@ def status() -> dict[str, Any]:
         outside = con.execute(
             "SELECT COUNT(*) FROM parcels WHERE in_landwatch_window = 0 AND lat IS NOT NULL"
         ).fetchone()[0]
+        cols = {d[1] for d in con.execute("PRAGMA table_info(parcels)")}
+        flood_stored = (
+            con.execute(
+                "SELECT COUNT(*) FROM parcels WHERE flood_zone IS NOT NULL"
+            ).fetchone()[0]
+            if "flood_zone" in cols
+            else 0
+        )
     return {
         "ok": True,
         "configured": True,
         "parcels": n,
         "outside_landwatch_window": outside,
+        "flood_zone_stored": flood_stored,
         "store_file": str(_STORE_FILE),
     }

@@ -64,6 +64,16 @@ test('GET /property/app.js serves the client that calls the proxy endpoints', as
   assert.ok(renderPropertyJs().includes('Registry check'));
 });
 
+test('client renders nominal sales and stored flood zones honestly', async () => {
+  const js = renderPropertyJs();
+  // A $0/$1 nominal transfer must not headline as a market price.
+  assert.ok(js.includes('Nominal transfer'));
+  assert.ok(js.includes('h.last_sale.nominal'));
+  // Flood zones baked into the store (status "stored") render as zones,
+  // not as the unavailable label.
+  assert.ok(js.includes("h.flood.status === 'stored'"));
+});
+
 test('other paths pass through and POST is 405', async () => {
   const handle = createPropertyPageHandler();
   assert.equal(await handle(req('/submit'), res()), false);

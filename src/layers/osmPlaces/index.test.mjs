@@ -63,8 +63,44 @@ test('results are queryable only while the layer is on, and labels follow names'
 
 test('an empty layer tells the operator how to fill it', () => {
   const layer = createOsmPlacesLayer({ overlayHost: fakeOverlayHost() });
-  assert.match(layer.getStats().statusMessage, /needs an Overpass server/);
+  // Probe unknown (the page just loaded, or the status route is silent):
+  // the honest state is idle guidance — ask for places — NOT the claim
+  // that no Overpass is configured, which was the old text and read as a
+  // dead feed ("OpenStreetMap · never") on the live site where Overpass
+  // IS configured.
+  const stats = layer.getStats();
+  assert.equal(stats.status, 'idle');
+  assert.equal(stats.error, null);
+  assert.equal(stats.statusMessage, 'Voice place search (results appear here)');
   assert.throws(() => createOsmPlacesLayer(), TypeError);
+});
+
+test('a failed search surfaces in the stats instead of sitting at "never"', () => {
+  const layer = createOsmPlacesLayer({ overlayHost: fakeOverlayHost() });
+  layer.setSearchError('OpenStreetMap search failed.');
+  const failed = layer.getStats();
+  assert.equal(failed.error, 'OpenStreetMap search failed.');
+  assert.equal(
+    failed.status,
+    undefined,
+    'an errored layer is a fault state, not idle guidance',
+  );
+  // A later success clears the stamp (setResults and an explicit clear).
+  layer.setResults(RECORDS, {
+    kind: 'hospital',
+    label: 'hospitals',
+    area: 'Kathmandu',
+  });
+  assert.equal(layer.getStats().error, null);
+  layer.setSearchError('OpenStreetMap did not answer in time.');
+  assert.equal(layer.getStats().error, 'OpenStreetMap did not answer in time.');
+  assert.equal(
+    layer.getStats().count,
+    2,
+    'the last good results stay on the map behind the error',
+  );
+  layer.setSearchError(null);
+  assert.equal(layer.getStats().error, null);
 });
 
 test('destroy and re-init expose a fresh empty session', () => {
@@ -97,7 +133,8 @@ test('destroy and re-init expose a fresh empty session', () => {
     count: 0,
     lastUpdate: null,
     error: null,
-    statusMessage: 'Voice place search (needs an Overpass server)',
+    status: 'idle',
+    statusMessage: 'Voice place search (results appear here)',
   });
 });
 
@@ -116,6 +153,9 @@ test('without an operator Overpass the layer shows as unavailable', async () => 
   off.init(viewer);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(off.getSourceAvailability().available, false);
+  // And only NOW does the empty-layer message blame the missing server.
+  assert.equal(off.getStats().status, 'idle');
+  assert.match(off.getStats().statusMessage, /needs an Overpass server/);
   const unknown = createOsmPlacesLayer({
     overlayHost: fakeOverlayHost(),
     overpassConfigured: async () => null,

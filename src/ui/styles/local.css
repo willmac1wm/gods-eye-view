@@ -387,6 +387,8 @@
 }
 .gev-local-form select,
 .gev-local-form textarea,
+.gev-local-form input[type='search'],
+.gev-local-form input[type='text'],
 .gev-local-form input[type='file'] {
   width: 100%;
   box-sizing: border-box;

@@ -55,6 +55,7 @@ import {
   windowGripHtml,
 } from './panelWindow.js';
 import { createEventHud } from './eventHud.js';
+import { installPropertyMapPick, renderPropertyTab } from './propertyPanel.js';
 
 const TABS = [
   ['alerts', 'Alerts'],
@@ -63,6 +64,7 @@ const TABS = [
   ['news', 'News'],
   ['town', 'My Town'],
   ['report', 'Report'],
+  ['property', 'Property'],
   ['replay', 'Replay'],
   ['sources', 'Sources'],
 ];
@@ -1274,6 +1276,8 @@ const RENDERERS = {
   news: renderNews,
   town: renderTown,
   report: renderReport,
+  property: (body, token) =>
+    renderPropertyTab(body, token, () => token === renderToken),
   replay: renderReplay,
   sources: (body, token) =>
     renderSourcesTab(body, token, {
@@ -1461,6 +1465,13 @@ export function initLocalShell({
   viewer = v;
   dataManager = dm;
   const destroyDetails = initDetailsPanel({ viewer });
+  // Click-a-parcel: live only while the Property tab is the open tab, so
+  // ordinary map clicks elsewhere keep their meaning.
+  const destroyPropertyPick = installPropertyMapPick({
+    viewer,
+    isActive: () => Boolean(panel) && !panel.hidden && activeTab === 'property',
+    openPanel: () => openLocalPanel('property'),
+  });
 
   panel = document.createElement('section');
   panel.id = 'gev-local-main';
@@ -1781,6 +1792,7 @@ export function initLocalShell({
     offTown();
     document.removeEventListener('keydown', onKey);
     destroyDetails();
+    destroyPropertyPick();
     panel?.remove();
     chip?.remove();
     panel = chip = null;
