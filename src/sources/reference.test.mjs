@@ -27,6 +27,7 @@ test('reference factories retain compatibility without starting acquisition or s
     'fuel-prices',
     'aprs-weather',
     'marine-warnings',
+    'fleet-tracker',
     'gdacs-hazards',
     'internet-outages',
     'hifld-installations',

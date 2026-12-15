@@ -23,6 +23,7 @@ import { createMassOutageSource } from '../layers/outages/source.js';
 import { createEiaFuelSource } from '../layers/fuel/source.js';
 import { createAprsWeatherSource } from '../layers/aprs/source.js';
 import { createMarineWarningsSource } from '../layers/marineWarnings/source.js';
+import { createFleetTrackerSource } from '../layers/fleetTracker/source.js';
 import { createSatnogsSource } from '../layers/satnogs/source.js';
 import { createGpsjamSource } from '../layers/gpsjam/source.js';
 import { createVdl2Source } from '../layers/vdl2/source.js';
@@ -78,6 +79,7 @@ export function createToolServices({ fetchImpl, appUrl, panelKey }) {
     'fuel-prices': createEiaFuelSource({ fetchImpl }),
     'aprs-weather': createAprsWeatherSource({ fetchImpl }),
     'marine-warnings': createMarineWarningsSource({ fetchImpl }),
+    'fleet-tracker': createFleetTrackerSource({ fetchImpl }),
     satnogs: createSatnogsSource({ fetchImpl }),
     'gpsjam-daily': createGpsjamSource({ fetchImpl }),
     vdl2: createVdl2Source({ fetchImpl }),

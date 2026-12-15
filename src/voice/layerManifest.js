@@ -425,6 +425,23 @@ const layers = [
       'airport ground stops, delays and closures; local events shown on the panel and map, only local airport events are countable analyst records — no room in the prompt budget',
   },
   {
+    id: 'fleet-tracker',
+    aliases: [],
+    toggle: false,
+    context: false,
+    // No voice toggle, aliases, or analyst_query coverage: the Realtime
+    // prompt ceiling (55,500 chars) had 11 chars of headroom when the
+    // marine-warnings layer landed, and even a bare toggle costs 36 (the
+    // layer id in two tool enums) — a noQuery toggle + aliases entry
+    // costs 76 and breaks integrationContract's budget test. The layer
+    // stays in the manifest (not VOICE_OFF_LAYERS) so the analyst seam
+    // (mapAnalystRecord / getAnalystRecords, one record per capital ship
+    // region circle) is built and tested; flip toggle on and add aliases
+    // when headroom is reclaimed.
+    noQuery:
+      'US Navy carrier strike groups and amphibious ready groups by ocean region from the weekly USNI fleet tracker; broad region circles shown on the panel and map, only capital ships are countable analyst records — no room in the prompt budget',
+  },
+  {
     id: 'tides',
     // Voice reaches tides through the local Tide & Flood Gauges layer
     // (tide-gauges), which owns these words. This CO-OPS layer stays an

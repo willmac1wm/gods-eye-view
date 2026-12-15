@@ -1711,6 +1711,17 @@
     ],
     "external": ["cesium"]
   },
+  "fleet-tracker": {
+    "exports": ["./layers/fleet-tracker"],
+    "modules": [
+      "src/layers/fleetTracker/index.js",
+      "src/layers/fleetTracker/model.js",
+      "src/layers/fleetTracker/source.js",
+      "src/layers/fleetTracker/records.js",
+      "src/layers/fleetTracker/snapshots.json"
+    ],
+    "external": ["cesium"]
+  },
   "tides": {
     "exports": ["./layers/tides"],
     "modules": [
@@ -3953,6 +3964,13 @@
       "src/layers/faaStatus/model.js",
       "src/layers/faaStatus/source.js",
       "src/layers/faaStatus/records.js",
+      "src/data/fleetTracker.js",
+      "src/app/layers/fleetTracker.js",
+      "src/layers/fleetTracker/index.js",
+      "src/layers/fleetTracker/model.js",
+      "src/layers/fleetTracker/source.js",
+      "src/layers/fleetTracker/records.js",
+      "src/layers/fleetTracker/snapshots.json",
       "src/app/layers/perimeters.js",
       "src/layers/perimeters/index.js",
       "src/layers/perimeters/source.js",
@@ -5009,6 +5027,12 @@
       "src/layers/faaStatus/model.js",
       "src/layers/faaStatus/source.js",
       "src/layers/faaStatus/records.js",
+      "src/app/layers/fleetTracker.js",
+      "src/layers/fleetTracker/index.js",
+      "src/layers/fleetTracker/model.js",
+      "src/layers/fleetTracker/source.js",
+      "src/layers/fleetTracker/records.js",
+      "src/layers/fleetTracker/snapshots.json",
       "src/app/layers/perimeters.js",
       "src/layers/perimeters/index.js",
       "src/layers/perimeters/source.js",
@@ -5738,6 +5762,15 @@
     ],
     "external": []
   },
+  "fleet-tracker-source": {
+    "exports": ["./layers/fleet-tracker/source"],
+    "modules": [
+      "src/layers/fleetTracker/source.js",
+      "src/layers/fleetTracker/records.js",
+      "src/layers/fleetTracker/snapshots.json"
+    ],
+    "external": []
+  },
   "tides-source": {
     "exports": ["./layers/tides/source"],
     "modules": ["src/layers/tides/source.js", "src/layers/tides/records.js"],
@@ -6155,6 +6188,9 @@
       "src/layers/earthquakes/records.js",
       "src/layers/faaStatus/source.js",
       "src/layers/faaStatus/records.js",
+      "src/layers/fleetTracker/source.js",
+      "src/layers/fleetTracker/records.js",
+      "src/layers/fleetTracker/snapshots.json",
       "src/sources/httpBody.js",
       "src/i18n/marker.js",
       "src/layers/perimeters/source.js",
@@ -6809,6 +6845,9 @@
       "src/layers/earthquakes/records.js",
       "src/layers/faaStatus/source.js",
       "src/layers/faaStatus/records.js",
+      "src/layers/fleetTracker/source.js",
+      "src/layers/fleetTracker/records.js",
+      "src/layers/fleetTracker/snapshots.json",
       "src/layers/firms/source.js",
       "src/layers/installations/source.js",
       "src/sources/requestDeadline.js",

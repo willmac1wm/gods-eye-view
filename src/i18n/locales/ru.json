@@ -3860,5 +3860,9 @@
   "Track every category": "Отслеживать все категории",
   "Categories are estimated from type, callsign and operator where published": "Категории оцениваются по типу, позывному и оператору, когда они опубликованы",
   "Military identity comes from the military feed. The category of each flight is estimated from its type, callsign and operator where the feed publishes them; law-enforcement, government and state flights rest on callsign patterns alone.": "Военная принадлежность берётся из военного канала. Категория каждого рейса оценивается по его типу, позывному и оператору, когда канал их публикует; рейсы правоохранительных органов, правительственные и государственные определяются только по шаблонам позывных.",
-  "Military/Government": "Военные/Правительственные"
+  "Military/Government": "Военные/Правительственные",
+  "Fleet Tracker (USNI)": "Трекер флота (USNI)",
+  "Fleet tracker source unavailable": "Источник трекера флота недоступен",
+  "Weekly carrier and amphibious group regions not loaded yet": "Недельные районы авианосных и десантных групп ещё не загружены",
+  "Capital ships in the current tracker week": "Капитальные корабли на текущей неделе трекера"
 }

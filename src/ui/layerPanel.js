@@ -88,6 +88,7 @@ const PANEL_GROUPS = [
       'sar-flood',
       'water-gauges',
       'marine-warnings',
+      'fleet-tracker',
       'whale-zones',
       'wildlife-sightings',
       'ports',

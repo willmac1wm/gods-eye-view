@@ -36,6 +36,7 @@ import { createApplicationOutages } from './layers/outages.js';
 import { createApplicationFuel } from './layers/fuel.js';
 import { createApplicationAprs } from './layers/aprs.js';
 import { createApplicationMarineWarnings } from './layers/marineWarnings.js';
+import { createApplicationFleetTracker } from './layers/fleetTracker.js';
 import { createApplicationGdacs } from './layers/gdacs.js';
 import { createApplicationInternetOutages } from './layers/internet-outages.js';
 import { createApplicationHifld } from './layers/hifld.js';
@@ -295,6 +296,7 @@ export function createApplicationCatalog({
         createApplicationFuel({ source: sources['fuel-prices'] }),
         createApplicationAprs({ source: sources['aprs-weather'] }),
         createApplicationMarineWarnings({ source: sources['marine-warnings'] }),
+        createApplicationFleetTracker({ source: sources['fleet-tracker'] }),
         gdacs,
         createApplicationInternetOutages({
           source: sources['internet-outages'],

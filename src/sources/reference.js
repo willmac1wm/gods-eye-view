@@ -12,6 +12,7 @@ import { createMassOutageSource } from '../layers/outages/source.js';
 import { createEiaFuelSource } from '../layers/fuel/source.js';
 import { createAprsWeatherSource } from '../layers/aprs/source.js';
 import { createMarineWarningsSource } from '../layers/marineWarnings/source.js';
+import { createFleetTrackerSource } from '../layers/fleetTracker/source.js';
 import { createGdacsSource } from '../layers/gdacs/source.js';
 import { createInternetOutagesSource } from '../layers/internetOutages/source.js';
 import { createHifldInstallationsSource } from '../layers/hifldInstallations/source.js';
@@ -58,6 +59,7 @@ export function createReferenceSources() {
     'fuel-prices': createEiaFuelSource(),
     'aprs-weather': createAprsWeatherSource(),
     'marine-warnings': createMarineWarningsSource(),
+    'fleet-tracker': createFleetTrackerSource(),
     'gdacs-hazards': createGdacsSource(),
     'internet-outages': createInternetOutagesSource(),
     'hifld-installations': createHifldInstallationsSource(),

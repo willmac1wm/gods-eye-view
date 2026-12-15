@@ -45,6 +45,7 @@ How to read this:
 | **FAA NAS Status** (`nasstatus.faa.gov/api/airport-status-information`) | Airport ground stops, ground delays, closures and arrival/departure delays, filtered to ACY/PHL/EWR + nationwide per-category counts. One national XML document per refresh through the same-origin `/api/faa-status` proxy (2-minute server cache); keyless, no key, no CORS on the upstream (proxy only) | U.S. public domain | "Source: FAA NAS Status" |
 | **aprs.fi / CWOP**                                                     | APRS / CWOP weather stations                                                                                                          | [aprs.fi API terms](https://api.aprs.fi/page/api): free public app only, credit + link-back required, request only when actively needed, no preloading/pre-caching/archival, caching allowed, app must identify itself in User-Agent, no availability guarantee | "Weather: [aprs.fi](https://aprs.fi)"                                                                                                       |
 | **USCG NAVCEN**                                                       | Marine Warnings (Broadcast Notices to Mariners)                                                                                        | U.S. public domain                                                                                                                                                                                                                                                                                                                                    | "Marine warnings: U.S. Coast Guard — Sector Delaware Bay / District 5 (NAVCEN)"                                                                 |
+| **USNI News** (`news.usni.org`) | Fleet Tracker: weekly carrier strike group / amphibious ready group regions for capital ships (CVN, LHA/LHD) from the USNI News Fleet and Marine Tracker, drawn as broad region circles — never ship positions. Facts extracted by a weekly human-paced read and bundled in the app (no automated fetch: Cloudflare blocks the feed and articles to automated clients, and the block is not evaded); refreshed weekly | Facts only (ship, group, region, status) with attribution and a link out to the article; no article text is republished. USNI's robots.txt content signals allow search/reference use; USNI is a nonprofit news organization and is credited wherever the data shows | "Source: USNI News Fleet and Marine Tracker" |
 | **GDACS (EU JRC / UN OCHA)** | GDACS Hazards (multi-hazard: earthquakes, cyclones, floods, droughts, wildfires, volcanoes, tsunamis) | Public domain (feed); per-event resources EU CC BY 4.0 | "GDACS — Global Disaster Alert and Coordination System" |
 | **IODA (Georgia Tech)** | Internet Outages (IODA outage alerts + US/NJ summaries) | Copyright (c) 2021-2025 Georgia Tech Research Corporation; free, keyless | "IODA — Internet Outage Detection and Analysis, Georgia Tech" |
 | **HIFLD Next (Data Rescue Project snapshot)** | HIFLD Installations (MIRTA DoD Sites – Points, frozen snapshot) | STAC license "other" (U.S. federal public domain origin); source data August 25, 2023; HIFLD Open shut down August 26, 2025 — never live | "HIFLD Next / MIRTA DoD Sites – Points (snapshot — not live)" |
@@ -1028,6 +1029,34 @@ no CORS headers, the paid Default plan is $18/mo, and its terms say a
 company needs a licence to use the API inside a product. A future
 LLNR→position join against the USCG Light List (free, public domain)
 would raise the pin rate without a paid dependency; neither is built here.
+
+### USNI News Fleet and Marine Tracker (Fleet Tracker)
+
+Fleet Tracker positions are **not fetched at runtime at all** — they ship
+bundled in the app (`src/layers/fleetTracker/snapshots.json`). USNI News
+sits behind Cloudflare bot protection: the RSS feed and the tracker
+articles return HTTP 403 to automated clients from every host tried
+(verified 2026-11-16 from this project's hosts), and this project does
+not evade bot protection — no user-agent rotation, no challenge solving,
+no scraping a site that republishes USNI's data. USNI's `robots.txt`
+does not forbid the collection (its content signals allow search and
+reference use); the block is technical, not a terms ban.
+
+Instead, a weekly reader reads the newest Fleet and Marine Tracker
+article at a human pace, extracts the facts for capital ships only
+(carriers CVN and big-deck amphibs LHA/LHD: ship, group, region, status),
+maps each named region through a fixed region table (centroid + broad
+radius, 150–900 nm), and writes one JSON snapshot per week. The layer
+draws the newest week. Refresh is a data-only change — append the newest
+snapshot to `snapshots.json` (see `src/layers/fleetTracker/README.md`).
+
+The map draws **region circles only, never pins**: the Navy does not
+publish exact ship positions, and a marker would claim a precision the
+source does not have. The layer panel carries the caveat "Approximate
+region, not an exact position — source: USNI News Fleet and Marine
+Tracker", the article date, and a link to the article. Facts only — no
+article text is republished. Free, keyless; USNI is a nonprofit news
+organization and is credited wherever the data shows.
 
 ### GDACS multi-hazard events (GDACS Hazards)
 
