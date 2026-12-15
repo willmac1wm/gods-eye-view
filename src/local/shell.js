@@ -66,6 +66,7 @@ const TABS = [
   ['report', 'Report'],
   ['property', 'Property'],
   ['replay', 'Replay'],
+  ['sources', 'Sources'],
 ];
 const DEF = Object.fromEntries(LOCAL_LAYER_DEFINITIONS.map((d) => [d.id, d]));
 
@@ -1278,6 +1279,11 @@ const RENDERERS = {
   property: (body, token) =>
     renderPropertyTab(body, token, () => token === renderToken),
   replay: renderReplay,
+  sources: (body, token) =>
+    renderSourcesTab(body, token, {
+      layers: dataManager?.getAll?.() ?? [],
+      onRefresh: () => show('sources'),
+    }),
 };
 const TAB_LABEL = Object.fromEntries(TABS);
 
