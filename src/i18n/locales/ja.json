@@ -3015,6 +3015,7 @@
   "Exit cockpit to fly to a drawing": "描画の位置へ移動するにはコックピットを終了してください",
   "Directions, drawing and your own files": "ルート案内、描画、自分のファイル",
   "Voice place search (needs an Overpass server)": "音声による場所検索（Overpassサーバーが必要）",
+  "Voice place search (results appear here)": "音声による場所検索（結果はここに表示されます）",
   "OSM Places": "OSMの場所",
   "state or province": "州・県",
   "county or district": "郡・地区",

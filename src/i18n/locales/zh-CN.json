@@ -3015,6 +3015,7 @@
   "Exit cockpit to fly to a drawing": "请先退出座舱，再飞往绘制位置",
   "Directions, drawing and your own files": "路线导航、绘制和你自己的文件",
   "Voice place search (needs an Overpass server)": "语音地点搜索（需要 Overpass 服务器）",
+  "Voice place search (results appear here)": "语音地点搜索（结果会显示在这里）",
   "OSM Places": "OSM 地点",
   "state or province": "州或省",
   "county or district": "县或区",

@@ -3157,6 +3157,7 @@
   "Exit cockpit to fly to a drawing": "Sal de la cabina para volar a un dibujo",
   "Directions, drawing and your own files": "Indicaciones, dibujo y tus propios archivos",
   "Voice place search (needs an Overpass server)": "Búsqueda de lugares por voz (requiere un servidor Overpass)",
+  "Voice place search (results appear here)": "Búsqueda de lugares por voz (los resultados aparecen aquí)",
   "OSM Places": "Lugares OSM",
   "state or province": "estado o provincia",
   "county or district": "condado o distrito",

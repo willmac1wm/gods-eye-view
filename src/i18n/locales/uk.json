@@ -3228,6 +3228,7 @@
   "Exit cockpit to fly to a drawing": "Вийдіть із кабіни, щоб перелетіти до малюнка",
   "Directions, drawing and your own files": "Маршрути, малювання та ваші файли",
   "Voice place search (needs an Overpass server)": "Голосовий пошук місць (потрібен сервер Overpass)",
+  "Voice place search (results appear here)": "Голосовий пошук місць (результати з'являться тут)",
   "OSM Places": "Місця OSM",
   "state or province": "область, штат або провінція",
   "county or district": "округ або район",
