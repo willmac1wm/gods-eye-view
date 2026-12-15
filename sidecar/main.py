@@ -22,6 +22,7 @@ of rewriting them in Node. It serves ONLY the news/alert surface:
   GET /api/audio/{id}        one archive record; /api/audio/{id}.<ext> its audio
   GET /api/property/search   Property File: parcel stubs by address / pin
   GET /api/property/report   Property File: full report model for one pin
+  GET /api/property/at       Property File: nearest parcel centroid to a map point
   GET /api/property/status   Property File: store presence + parcel counts
   GET /news                  published blog posts (HTML, via news_blog router)
   GET /news/feed.xml         published posts as RSS 2.0
@@ -243,6 +244,14 @@ def api_property_report(pin: str = ""):
     if result is None:
         return JSONResponse({"error": "parcel_not_found"}, status_code=404)
     return result
+
+
+@app.get("/api/property/at")
+def api_property_at(lat: str = "", lon: str = "", radius_m: str = "") -> dict:
+    """Property File click lookup: the parcel whose centroid is nearest a
+    map point (the store carries centroids, not boundaries — the payload
+    carries the distance and says so). Honest found=False off-parcel."""
+    return property_report.lookup_at(lat, lon, radius_m or property_report.LOOKUP_AT_DEFAULT_RADIUS_M)
 
 
 @app.get("/api/property/status")
