@@ -6,6 +6,22 @@ Reads (local, public/keyless sources only):
   - Parcel polygon GeoJSON pages (PAMS_PIN + Polygon geometry)
   - Land Watch rasters: land_character_2025.tif (int16 class),
     change_2017_2025.tif (float32, -1 nodata), legend.json, hotspots JSON.
+  - OPTIONAL: an NFHL S_FLD_HAZ_AR extract for the county (GeoJSON whose
+    feature properties carry FLD_ZONE, ZONE_SUBTY, SFHA_TF, DFIRM_ID,
+    STATIC_BFE). When given (--nfhl-geojson), each parcel's FEMA flood
+    zone is baked into the store by point-in-polygon at the parcel
+    centroid, so a served report never depends on a live call to
+    hazards.fema.gov succeeding at request time (that dependency failed
+    in production: flood rendered "unavailable" while every other
+    section was fine). Produce the extract from the NFHL ArcGIS service
+    (layer 28, county envelope, outFields=*, f=geojson, paginated) or
+    from the FEMA county FGDB (DFIRM 34009C) exported to GeoJSON.
+    hazards.fema.gov is reachable from Legion; the build sandbox may not
+    reach it — build the store where the extract can be downloaded.
+    When several polygons cover a centroid, the most severe zone wins
+    (same ranking as app/property_report.py's live path). Without the
+    extract the flood columns stay NULL and reports fall back to the
+    live pull, then to the honest label.
 
 Per parcel: centroid (polygon area centroid), land class + 2017-2025 change
 sampled at the centroid, nearest Land Watch hotspot (haversine km + its
@@ -53,10 +69,13 @@ CREATE TABLE parcels (
   land_class INTEGER, land_class_name TEXT,
   land_change REAL,
   hotspot_distance_km REAL, hotspot_mean_change REAL,
-  in_landwatch_window INTEGER NOT NULL DEFAULT 0
+  in_landwatch_window INTEGER NOT NULL DEFAULT 0,
+  flood_zone TEXT, flood_zone_subtype TEXT, flood_sfha INTEGER,
+  flood_dfirm_id TEXT, flood_static_bfe REAL
 );
 CREATE INDEX idx_parcels_prop_loc ON parcels(prop_loc);
 CREATE INDEX idx_parcels_mun ON parcels(mun_name);
+CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
 
@@ -118,12 +137,101 @@ def haversine_km(lat1, lon1, lat2, lon2):
     return 2 * r * math.asin(math.sqrt(a))
 
 
+def _point_in_ring(lon, lat, ring):
+    """Ray-casting point-in-ring. Ring is [[lon, lat], ...]."""
+    inside = False
+    n = len(ring)
+    if n < 3:
+        return False
+    j = n - 1
+    for i in range(n):
+        xi, yi = ring[i][0], ring[i][1]
+        xj, yj = ring[j][0], ring[j][1]
+        if (yi > lat) != (yj > lat):
+            x_at = (xj - xi) * (lat - yi) / (yj - yi) + xi
+            if lon < x_at:
+                inside = not inside
+        j = i
+    return inside
+
+
+def _polygon_contains(lon, lat, rings):
+    """rings = [outer, hole, ...] of one polygon part."""
+    if not rings or not _point_in_ring(lon, lat, rings[0]):
+        return False
+    return not any(_point_in_ring(lon, lat, hole) for hole in rings[1:])
+
+
+def _flood_rank(attrs):
+    """Mirror of app/property_report.py's severity ranking: most severe
+    applicable zone wins when NFHL polygons overlap at a point."""
+    zone = (attrs.get("FLD_ZONE") or "").strip().upper()
+    subty = (attrs.get("ZONE_SUBTY") or "").upper()
+    zone_rank = {
+        "VE": 60, "AE": 50, "A": 40, "AO": 35, "AH": 35, "A99": 30,
+        "AR": 30, "V": 55, "X": 10, "D": 5, "OPEN WATER": 0,
+    }.get(zone, 20)
+    if zone == "X" and "0.2 PCT" in subty:
+        zone_rank = 15
+    return (1 if attrs.get("SFHA_TF") == "T" else 0, zone_rank)
+
+
+class FloodIndex:
+    """Grid-indexed NFHL polygons for centroid point-in-polygon joins."""
+
+    CELL = 0.05  # degrees (~5 km) — a parcel centroid checks one cell
+
+    def __init__(self, geojson):
+        self.parts = []  # (bbox, [rings per part], attrs)
+        self.grid = {}
+        for feat in geojson.get("features", []):
+            geom = feat.get("geometry") or {}
+            attrs = feat.get("properties") or {}
+            gtype = geom.get("type")
+            coords = geom.get("coordinates") or []
+            polys = [coords] if gtype == "Polygon" else coords if gtype == "MultiPolygon" else []
+            for rings in polys:
+                if not rings or not rings[0]:
+                    continue
+                xs = [p[0] for p in rings[0]]
+                ys = [p[1] for p in rings[0]]
+                bbox = (min(xs), min(ys), max(xs), max(ys))
+                idx = len(self.parts)
+                self.parts.append((bbox, rings, attrs))
+                cx0 = int(bbox[0] // self.CELL)
+                cx1 = int(bbox[2] // self.CELL)
+                cy0 = int(bbox[1] // self.CELL)
+                cy1 = int(bbox[3] // self.CELL)
+                for cx in range(cx0, cx1 + 1):
+                    for cy in range(cy0, cy1 + 1):
+                        self.grid.setdefault((cx, cy), []).append(idx)
+
+    def at(self, lon, lat):
+        """NFHL attributes of the most severe polygon at the point, or None."""
+        cell = (int(lon // self.CELL), int(lat // self.CELL))
+        best, best_rank = None, None
+        for idx in self.grid.get(cell, []):
+            bbox, rings, attrs = self.parts[idx]
+            if not (bbox[0] <= lon <= bbox[2] and bbox[1] <= lat <= bbox[3]):
+                continue
+            if not _polygon_contains(lon, lat, rings):
+                continue
+            rank = _flood_rank(attrs)
+            if best_rank is None or rank > best_rank:
+                best, best_rank = attrs, rank
+        return best
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="build_property_store")
     ap.add_argument("--parquet", default=str(DEFAULT_PARQUET))
     ap.add_argument("--geojson-glob", default=DEFAULT_GEOJSON_GLOB)
     ap.add_argument("--landwatch-dir", default=str(DEFAULT_LANDWATCH))
     ap.add_argument("--out", default=str(DEFAULT_OUT))
+    ap.add_argument("--nfhl-geojson", default=None,
+                    help="NFHL S_FLD_HAZ_AR county extract (GeoJSON); flood zones are baked in when given")
+    ap.add_argument("--nfhl-vintage", default=None,
+                    help="label for the NFHL extract (e.g. its DFIRM/effective date), stored in store_meta")
     args = ap.parse_args()
 
     import pandas as pd
@@ -148,6 +256,15 @@ def main() -> int:
     legend = {int(k): v[0] for k, v in legend_raw.items()}
     hotspots = json.loads((lw / "hotspots_2017_2025.json").read_text(encoding="utf-8")).get("hotspots", [])
 
+    flood_index = None
+    if args.nfhl_geojson:
+        nfhl = json.loads(Path(args.nfhl_geojson).read_text(encoding="utf-8"))
+        flood_index = FloodIndex(nfhl)
+        print(f"nfhl: {len(flood_index.parts)} flood polygons indexed")
+    else:
+        print("nfhl: no --nfhl-geojson given; flood columns stay NULL "
+              "(reports fall back to the live NFHL pull, then the honest label)")
+
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
@@ -167,6 +284,7 @@ def main() -> int:
 
     rows = []
     outside = 0
+    flood_covered = 0
     with rasterio.open(lw / "land_character_2025.tif") as class_src, rasterio.open(
         lw / "change_2017_2025.tif"
     ) as change_src:
@@ -201,6 +319,18 @@ def main() -> int:
                         hs_dist, hs_mean = round(best_d, 2), best_m
                 else:
                     outside += 1
+            flood_zone = flood_subty = flood_dfirm = None
+            flood_sfha = flood_bfe = None
+            if c and flood_index is not None:
+                fa = flood_index.at(c[0], c[1])
+                if fa:
+                    flood_zone = fa.get("FLD_ZONE")
+                    flood_subty = fa.get("ZONE_SUBTY")
+                    flood_sfha = 1 if fa.get("SFHA_TF") == "T" else 0
+                    flood_dfirm = fa.get("DFIRM_ID")
+                    bfe = fa.get("STATIC_BFE")
+                    flood_bfe = None if bfe in (None, -9999, -9999.0) else bfe
+                    flood_covered += 1
             rows.append(
                 (
                     pin, clean(rec.get("MUN_NAME")), clean(rec.get("COUNTY")),
@@ -213,17 +343,24 @@ def main() -> int:
                     clean(rec.get("DWELL")), clean(rec.get("PROP_LOC")),
                     lat, lon, land_class, land_name, land_change,
                     hs_dist, hs_mean, in_window,
+                    flood_zone, flood_subty, flood_sfha, flood_dfirm, flood_bfe,
                 )
             )
     con.executemany(
-        "INSERT OR REPLACE INTO parcels VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT OR REPLACE INTO parcels VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         rows,
     )
+    if args.nfhl_vintage:
+        con.execute(
+            "INSERT OR REPLACE INTO store_meta VALUES ('nfhl_vintage', ?)",
+            (args.nfhl_vintage,),
+        )
     con.commit()
     n = con.execute("SELECT COUNT(*) FROM parcels").fetchone()[0]
     con.close()
     size = out.stat().st_size
-    print(f"wrote {out}: {n} parcels, {outside} outside Land Watch window, {size} bytes ({size/1e6:.2f} MB)")
+    print(f"wrote {out}: {n} parcels, {outside} outside Land Watch window, "
+          f"{flood_covered} with a baked flood zone, {size} bytes ({size/1e6:.2f} MB)")
     return 0
 
 

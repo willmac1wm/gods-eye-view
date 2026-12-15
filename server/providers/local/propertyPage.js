@@ -55,12 +55,12 @@ async function loadReport(pin) {
   const d = await r.json();
   if (!d.ok) { $('#report').innerHTML = '<p>' + esc(d.note || d.error || 'Report unavailable.') + '</p>'; return; }
   const h = d.headline;
-  const floodTile = h.flood.status === 'live' ? ('Zone ' + (h.flood.zone || '—') + (h.flood.sfha ? ' · SFHA' : ' · not SFHA')) : h.flood.label;
+  const floodTile = (h.flood.status === 'live' || h.flood.status === 'stored') ? ('Zone ' + (h.flood.zone || '—') + (h.flood.sfha ? ' · SFHA' : ' · not SFHA')) : h.flood.label;
   const landTile = h.land.in_window ? (h.land.character_class || '—') : h.land.label;
   const tiles = [
     tile('Flood', floodTile),
     tile('Assessment (total)', money(h.assessment.total)),
-    tile('Last sale', money(h.last_sale.price) + (h.last_sale.date ? ' · ' + h.last_sale.date : '')),
+    tile('Last sale', h.last_sale.nominal ? ('Nominal transfer' + (h.last_sale.date ? ' · ' + h.last_sale.date : '')) : money(h.last_sale.price) + (h.last_sale.date ? ' · ' + h.last_sale.date : '')),
     tile('Sewer / septic', d.sections.sewer_septic),
     tile('Land character', landTile),
     tile('Tenure', h.tenure_years == null ? '—' : h.tenure_years + ' years'),

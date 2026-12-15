@@ -76,6 +76,7 @@ def test_headline_figures_match_published_sheets(tmp_path, monkeypatch):
     assert a["headline"]["last_sale"] == {
         "price": 245000.0, "date": "2019-10-17", "sales_code": "Z",
         "code_note": a["headline"]["last_sale"]["code_note"],
+        "nominal": False,
     }
     assert "non-arm" in a["headline"]["last_sale"]["code_note"]
     assert a["headline"]["assessment"] == {
@@ -183,3 +184,97 @@ def test_deed_date_and_tenure():
     assert pr.decode_deed_date("999999") is None
     from datetime import date
     assert pr.tenure_years("2019-10-17", today=date(2026, 12, 13)) == 7.2
+
+
+# --- Dec 2026 data-correctness fixes -------------------------------------
+# Sample C is the Wawa parcel (2500 RT 9, Dennis Twp): the MOD-IV roll
+# carries sale_price $1 with a BLANK sales code (a nominal conveyance).
+# Before the fix it rendered a bare "$1 last sale" with no caveat —
+# 15,315 parcels in the live store share that shape ($0/$1 price, non-Z
+# code). Sample A's flood values below are the ones verified live
+# against FEMA NFHL for its centroid (Zone X, DFIRM 34009C).
+
+SCHEMA_FLOOD = """
+CREATE TABLE parcels (
+  pin TEXT PRIMARY KEY, mun_name TEXT, county TEXT, prop_class TEXT,
+  prop_use TEXT, calc_acre REAL, yr_constr REAL, land_val REAL,
+  imprvt_val REAL, net_value REAL, sale_price REAL, deed_date TEXT,
+  sales_code TEXT, land_desc TEXT, bldg_desc TEXT, dwell REAL,
+  prop_loc TEXT, lat REAL, lon REAL, land_class INTEGER,
+  land_class_name TEXT, land_change REAL, hotspot_distance_km REAL,
+  hotspot_mean_change REAL, in_landwatch_window INTEGER NOT NULL DEFAULT 0,
+  flood_zone TEXT, flood_zone_subtype TEXT, flood_sfha INTEGER,
+  flood_dfirm_id TEXT, flood_static_bfe REAL
+);
+"""
+
+ROW_WAWA = ("0504_244_8.01", "DENNIS TWP", "CAPE MAY", "4A", "733", 7.37,
+            None, 368000, 383500, 751500, 1, "050915", None, "7.37AC",
+            "WAWA", 1, "2500 RT 9", 39.1758, -74.7313, 7,
+            "Towns, beach & developed coast", 0.183, 1.89, 0.152, 1,
+            None, None, None, None, None)
+
+ROW_A_STORED = ROWS[0] + ("X", "AREA OF MINIMAL FLOOD HAZARD", 0, "34009C", None)
+
+
+def _fixture_flood(tmp_path, monkeypatch, rows):
+    db = tmp_path / "property_store.sqlite"
+    con = sqlite3.connect(str(db))
+    con.executescript(SCHEMA_FLOOD)
+    con.executemany(
+        "INSERT INTO parcels VALUES ("
+        + ",".join("?" * 30) + ")",
+        rows,
+    )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(pr, "_STORE_FILE", db)
+    return db
+
+
+def test_nominal_sale_gets_flag_and_note(tmp_path, monkeypatch):
+    _fixture_flood(tmp_path, monkeypatch, [ROW_WAWA])
+    c = pr.report("0504_244_8.01", fetch_json=_fema_ok)
+    sale = c["headline"]["last_sale"]
+    assert sale["price"] == 1.0 and sale["date"] == "2005-09-15"
+    assert sale["sales_code"] is None
+    assert sale["nominal"] is True
+    assert sale["code_note"] == pr.NOMINAL_NOTE
+    assert "non-market transfer" in sale["code_note"]
+    # The assessment side was never wrong and must not move.
+    assert c["headline"]["assessment"]["total"] == 751500.0
+    assert c["headline"]["building"]["prop_class"] == "4A"
+
+
+def test_stored_flood_served_without_network(tmp_path, monkeypatch):
+    _fixture_flood(tmp_path, monkeypatch, [ROW_A_STORED])
+    a = pr.report("0504_94_6", fetch_json=_boom)
+    f = a["headline"]["flood"]
+    assert f["status"] == "stored"
+    assert f["zone"] == "X"
+    assert f["zone_subtype"] == "AREA OF MINIMAL FLOOD HAZARD"
+    assert f["sfha"] is False and f["dfirm_id"] == "34009C"
+    assert f["static_bfe"] is None
+    # Elevation has no stored form and still degrades honestly.
+    assert a["headline"]["elevation"]["status"] == "unavailable"
+
+
+def test_live_flood_picks_most_severe_zone(tmp_path, monkeypatch):
+    _fixture(tmp_path, monkeypatch)
+
+    def _fema_overlap(url):
+        if "hazards.fema.gov" in url:
+            return {"features": [
+                {"attributes": {
+                    "FLD_ZONE": "X", "ZONE_SUBTY": "AREA OF MINIMAL FLOOD HAZARD",
+                    "SFHA_TF": "F", "DFIRM_ID": "34009C", "STATIC_BFE": -9999}},
+                {"attributes": {
+                    "FLD_ZONE": "AE", "ZONE_SUBTY": None,
+                    "SFHA_TF": "T", "DFIRM_ID": "34009C", "STATIC_BFE": 9}},
+            ]}
+        return {"value": "12.4"}
+
+    a = pr.report("0504_94_6", fetch_json=_fema_overlap)
+    f = a["headline"]["flood"]
+    assert f["status"] == "live"
+    assert f["zone"] == "AE" and f["sfha"] is True and f["static_bfe"] == 9
