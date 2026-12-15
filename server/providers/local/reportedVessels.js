@@ -24,11 +24,20 @@
  * Model constants (all env-overridable, defaults in parentheses):
  *   GEV_REPORTED_VESSELS_DEFAULT_UNCERTAINTY_NM (5)   radius at report
  *           time for a position report with no stated uncertainty
- *   GEV_REPORTED_VESSELS_AREA_UNCERTAINTY_NM    (15)  radius at report
- *           time for a named-area report with no stated uncertainty
+ *   GEV_REPORTED_VESSELS_AREA_UNCERTAINTY_NM    (15)  FALLBACK radius
+ *           at report time for a named-area report whose record
+ *           carries no characteristic radius of its own — the sidecar
+ *           store normally stamps one from its named-area library
+ *           (sidecar/app/vessel_reports.py NAMED_AREAS), and that
+ *           stamped radius is what the model uses
  *   GEV_REPORTED_VESSELS_DEFAULT_SPEED_KT       (15)  planning speed
  *           for radius growth when the report carried no speed
- *   GEV_REPORTED_VESSELS_MAX_RADIUS_NM          (100) circle cap
+ *   GEV_REPORTED_VESSELS_MAX_RADIUS_NM          (100) circle cap for
+ *           POSITION reports only. An area report starts at its named
+ *           area's own scale — a sea is bigger than the cap — and the
+ *           cap never shrinks it; area growth is bounded by the 48 h
+ *           lifetime instead (worst case at the defaults: the largest
+ *           area radius, 900 nm, + 15 kt x 48 h = 1,620 nm)
  *   GEV_REPORTED_VESSELS_TTL_HOURS              (48)  report lifetime;
  *           matches the sidecar store's VESSEL_REPORTS_TTL_HOURS
  */
@@ -102,17 +111,30 @@ export function estimateReport(report, nowMs, config = reportedVesselConfig()) {
       ? deadReckon(lat, lon, courseDeg, speedKt, age)
       : { lat, lon };
   const stated = num(report.uncertainty_nm);
-  const startRadius =
-    stated ??
-    (report.position_kind === 'area'
-      ? config.areaUncertaintyNm
-      : config.defaultUncertaintyNm);
   const growthKt = speedKt ?? config.defaultSpeedKt;
-  const radiusNm = Math.min(config.maxRadiusNm, startRadius + growthKt * age);
+  let startRadius;
+  let radiusNm;
+  if (report.position_kind === 'area') {
+    // An area report starts at the named area's own scale (the
+    // characteristic radius the sidecar stamped on the record; the
+    // config value is only a fallback for records that carry none).
+    // A stated uncertainty can widen that circle, never shrink it
+    // below the extent of the area the report itself named. The
+    // MAX_RADIUS cap does NOT apply: it governs position-report
+    // growth, and a sea is bigger than the cap — the 48 h lifetime
+    // is the bound on an area circle instead.
+    const areaRadius = num(report.area_radius_nm) ?? config.areaUncertaintyNm;
+    startRadius = Math.max(areaRadius, stated ?? 0);
+    radiusNm = startRadius + growthKt * age;
+  } else {
+    startRadius = stated ?? config.defaultUncertaintyNm;
+    radiusNm = Math.min(config.maxRadiusNm, startRadius + growthKt * age);
+  }
   return {
     lat: centre.lat,
     lon: centre.lon,
     radiusNm: Math.round(radiusNm * 10) / 10,
+    startRadiusNm: Math.round(startRadius * 10) / 10,
     ageHours: Math.round(age * 100) / 100,
     reportedAtMs: reportedMs,
   };
@@ -192,6 +214,7 @@ export function normalizeReportedVessels(
       ageHours: estimate.ageHours,
       ageText: ageText(estimate.ageHours),
       radiusNm: estimate.radiusNm,
+      areaRadiusNm: num(report.area_radius_nm),
       uncertaintyNm: num(report.uncertainty_nm),
     });
   }

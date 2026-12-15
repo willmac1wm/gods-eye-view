@@ -118,6 +118,78 @@ test('the radius is capped and reports expire', () => {
   assert.equal(estimateReport({ ...REPORT, lat: null }, NOW, CONFIG), null);
 });
 
+// A sea-scale area report, as the sidecar store stamps it: the
+// record carries the named area's characteristic radius (Black Sea,
+// 350 nm — see NAMED_AREAS in sidecar/app/vessel_reports.py).
+const AREA_REPORT = {
+  ...REPORT,
+  vessel: 'Unidentified government vessel',
+  vessel_key: 'unidentified government vessel',
+  lat: 43.8,
+  lon: 34.8,
+  area: 'Black Sea',
+  area_radius_nm: 350,
+  position_kind: 'area',
+};
+
+test('an area report starts at the named area’s own scale, uncapped', () => {
+  const at0 = estimateReport(AREA_REPORT, AREA_REPORT.reported_at_ms, CONFIG);
+  assert.equal(at0.radiusNm, 350); // the Black Sea's characteristic radius
+  assert.equal(at0.startRadiusNm, 350);
+  // 2 h old at the planning speed: growth continues straight past
+  // the 100 nm position cap — the cap never shrinks an area circle.
+  assert.equal(estimateReport(AREA_REPORT, NOW, CONFIG).radiusNm, 350 + 15 * 2);
+  // Near expiry the circle is the area plus a lifetime of growth,
+  // bounded by the 48 h expiry rather than the cap.
+  const old = {
+    ...AREA_REPORT,
+    reported_at_ms: NOW - 47 * 3600_000,
+    reported_at: new Date(NOW - 47 * 3600_000).toISOString(),
+  };
+  assert.equal(estimateReport(old, NOW, CONFIG).radiusNm, 350 + 15 * 47);
+  const expired = {
+    ...AREA_REPORT,
+    reported_at_ms: NOW - 49 * 3600_000,
+    reported_at: new Date(NOW - 49 * 3600_000).toISOString(),
+  };
+  assert.equal(estimateReport(expired, NOW, CONFIG), null);
+});
+
+test('a stated uncertainty can widen an area circle, never shrink it', () => {
+  const shrunk = estimateReport(
+    { ...AREA_REPORT, uncertainty_nm: 10 },
+    AREA_REPORT.reported_at_ms,
+    CONFIG,
+  );
+  assert.equal(shrunk.radiusNm, 350); // the named area is the floor
+  const widened = estimateReport(
+    { ...AREA_REPORT, uncertainty_nm: 400 },
+    AREA_REPORT.reported_at_ms,
+    CONFIG,
+  );
+  assert.equal(widened.radiusNm, 400);
+});
+
+test('an area record with no stamped radius uses the config fallback', () => {
+  const legacy = { ...AREA_REPORT, area_radius_nm: null };
+  assert.equal(
+    estimateReport(legacy, AREA_REPORT.reported_at_ms, CONFIG).radiusNm,
+    15, // GEV_REPORTED_VESSELS_AREA_UNCERTAINTY_NM default
+  );
+});
+
+test('normalize shapes an area report with its area name and scale', () => {
+  const [f] = normalizeReportedVessels(
+    { reports: [AREA_REPORT] },
+    NOW,
+    CONFIG,
+  );
+  assert.equal(f.area, 'Black Sea'); // the panel shows the area name
+  assert.match(f.positionText, /Black Sea/);
+  assert.equal(f.areaRadiusNm, 350);
+  assert.equal(f.circleRadiusNm, 350 + 15 * 2); // 2 h old, planning speed
+});
+
 test('normalize drops expired, keeps the newest per vessel, shapes features', () => {
   const older = { ...REPORT, lat: 38.9 };
   const newer = {

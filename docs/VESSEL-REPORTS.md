@@ -52,11 +52,20 @@ Report shape (schema `vessel-report/1`):
 - `vessel` is the identity **as reported** — a name, a class, or
   "Unidentified government vessel" are all acceptable. It is never
   "confirmed" into something stronger than the source said.
-- Position is `lat` + `lon`, **or** `area`: a named local water the
-  store can centre (`delaware bay`, `cape may harbor`,
-  `delaware bay entrance`, `hereford inlet`, … — the full list is
-  `NAMED_AREAS` in the module and in `GET /api/vessel-reports/status`).
-  An unknown area is rejected with the known list in the error.
+- Position is `lat` + `lon`, **or** `area`: a named water the store
+  can centre. The library (`NAMED_AREAS` in the module, listed at
+  `GET /api/vessel-reports/status`) holds the local waters
+  (`delaware bay`, `cape may harbor`, `delaware bay entrance`,
+  `hereford inlet`, …) **and the major world straits, seas and
+  chokepoints a naval report would name** (`strait of hormuz`,
+  `black sea`, `taiwan strait`, `giuk gap`, …). A report will often
+  know nothing finer than the sea it names — that is good enough:
+  every named area carries a **characteristic radius**, the circle
+  at its centre that honestly covers the area (the Black Sea's is
+  350 nm, the Strait of Hormuz's 50 nm; the basis is documented
+  beside each entry). The store resolves the name to the centre and
+  stamps the record with that radius (`area_radius_nm`). An unknown
+  area is rejected with the known list in the error.
 - `course_deg` / `speed_kt` / `uncertainty_nm` are optional and are
   only ever what the report itself carried.
 - `source` is required: who or what reported it. It prints on the map
@@ -82,15 +91,27 @@ env-overridable as `GEV_REPORTED_VESSELS_*`):
 | Constant | Default | Meaning |
 | --- | --- | --- |
 | `DEFAULT_UNCERTAINTY_NM` | 5 | Circle radius at report time, position report |
-| `AREA_UNCERTAINTY_NM` | 15 | Circle radius at report time, named-area report |
+| `AREA_UNCERTAINTY_NM` | 15 | Fallback circle radius at report time for an area report whose record carries no characteristic radius (the store normally stamps one) |
 | `DEFAULT_SPEED_KT` | 15 | Planning speed for radius growth when the report carried no speed |
-| `MAX_RADIUS_NM` | 100 | The circle never grows past this |
+| `MAX_RADIUS_NM` | 100 | Cap on a **position** report's circle; never applied to an area report |
 | `TTL_HOURS` | 48 | Report lifetime (matches the sidecar store) |
 
 Rules:
 
-- A report's own `uncertainty_nm`, when it carries one, replaces the
-  default starting radius.
+- A position report's own `uncertainty_nm`, when it carries one,
+  replaces the default starting radius.
+- **Area reports start at the named area's own scale** — the
+  characteristic radius the store stamped on the record, which may
+  far exceed the position cap (a sea is bigger than 100 nm, and the
+  cap must not shrink it). A stated `uncertainty_nm` can widen an
+  area circle but never shrink it below the named area's extent.
+  Growth continues from the area radius at the same speed rule, and
+  the **48 h lifetime is the bound** instead of the cap: at the
+  defaults the largest possible area circle is the South China
+  Sea's 900 nm + 15 kt × 48 h = **1,620 nm** (a report carrying its
+  own 60 kt speed could reach 3,780 nm before it expires). That is
+  the honest claim: "somewhere in this sea, plus a lifetime of
+  steaming" — and it ages off the map on schedule like any report.
 - **Centre**: the reported position. When the report carried both a
   course and a speed, the centre **dead-reckons** along them as time
   passes. Speed without a course never moves the centre.
@@ -124,9 +145,13 @@ Rules:
 ## Tests
 
 - `sidecar/tests/test_vessel_reports_offline.py` — validation,
-  area resolution, replacement (newer wins, stale rejected), the
-  TTL window, the file-drop scan.
+  area resolution (local + world areas, with the stamped
+  characteristic radius sanity-checked against the real extents of
+  the Black Sea, the Bering Strait and the Persian Gulf),
+  replacement (newer wins, stale rejected), the TTL window, the
+  file-drop scan, and migration of a pre-radius store.
 - `server/providers/local/reportedVessels.test.mjs` — dead-reckoning
   maths, radius at report time (position / stated / area), growth at
-  reported vs planning speed, the cap, expiry, newest-per-vessel
+  reported vs planning speed, the position cap, the uncapped area
+  scale (start, growth, widen-never-shrink, expiry), newest-per-vessel
   shaping.

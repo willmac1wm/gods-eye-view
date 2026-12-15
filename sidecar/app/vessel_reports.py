@@ -30,6 +30,13 @@ Report shape (schema 'vessel-report/1'):
     "uncertainty_nm": 8                     # optional, as reported
   }
 
+A report may name an AREA instead of giving a position — a local
+water (Delaware Bay) or a world sea/strait (Black Sea, Strait of
+Hormuz, …; NAMED_AREAS below). The store resolves the name to the
+area's centre and stamps the record with the area's characteristic
+radius (`area_radius_nm`): the probability circle for an area report
+starts at the named area's own scale, however large that is.
+
 Ingest paths:
   * POST /api/vessel-reports on the sidecar (loopback operator door —
     the sidecar is never exposed directly; the Node app does not proxy
@@ -60,7 +67,7 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 log = logging.getLogger("sidecar.vessel_reports")
 
@@ -79,23 +86,113 @@ INGEST_DIR = Path(
 TTL_HOURS = float(os.getenv("VESSEL_REPORTS_TTL_HOURS", "48"))
 SCAN_INTERVAL_S = 60
 
-# Named local waters a report can reference instead of a position.
-# Centres are APPROXIMATE area centres for probability-circle purposes
-# (an area report starts with a wide default uncertainty in the Node
-# model); they are not navigation references.
-NAMED_AREAS: dict[str, tuple[float, float]] = {
-    "delaware bay": (38.98, -75.08),
-    "delaware bay entrance": (38.85, -75.02),
-    "delaware breakwater": (38.80, -75.05),
-    "big stone anchorage": (38.93, -75.12),
-    "delaware river": (39.32, -75.58),
-    "cape may harbor": (38.953, -74.905),
-    "cape may inlet": (38.935, -74.865),
-    "cape may canal": (38.975, -74.945),
-    "hereford inlet": (39.045, -74.79),
-    "atlantic ocean off cape may": (38.88, -74.72),
-    "ocean city inlet": (39.285, -74.565),
-    "great egg harbor inlet": (39.30, -74.55),
+class NamedArea(NamedTuple):
+    """A named water a report can reference instead of a position.
+
+    lat/lon is the area's centre and radius_nm its CHARACTERISTIC
+    RADIUS: the circle, drawn at the centre, that honestly covers the
+    named area (the basis is noted beside each entry). An area
+    report's probability circle starts at this radius — when all a
+    report can say is "somewhere in the Black Sea", the circle is the
+    size of the Black Sea (William's direction, Dec 15, 2026: a
+    sea/strait-scale report is good enough to place a probability
+    circle, sized to the area named). Centres and radii are
+    probability-circle parameters, not navigation references.
+    """
+
+    lat: float
+    lon: float
+    radius_nm: float
+
+
+# Named waters a report can reference instead of a position: the local
+# Cape May / Delaware Bay waters, plus the major world straits, seas
+# and chokepoints a naval report would name.
+NAMED_AREAS: dict[str, NamedArea] = {
+    # --- Local waters (centres as originally surveyed) ---
+    # The bay is ~45 nm long (mouth to the C&D Canal) and ~25 nm
+    # across at the mouth.
+    "delaware bay": NamedArea(38.98, -75.08, 25),
+    # The entrance between the capes and the breakwaters, ~12 nm across.
+    "delaware bay entrance": NamedArea(38.85, -75.02, 10),
+    # The breakwater anchorage off Cape Henlopen.
+    "delaware breakwater": NamedArea(38.80, -75.05, 4),
+    # The designated anchorage area in the bay mouth.
+    "big stone anchorage": NamedArea(38.93, -75.12, 6),
+    # The river from the bay head to Philadelphia is ~75 nm of
+    # channel; 45 nm from the Wilmington reach covers it.
+    "delaware river": NamedArea(39.32, -75.58, 45),
+    "cape may harbor": NamedArea(38.953, -74.905, 2),
+    "cape may inlet": NamedArea(38.935, -74.865, 2),
+    # The canal itself is ~3 nm long.
+    "cape may canal": NamedArea(38.975, -74.945, 3),
+    "hereford inlet": NamedArea(39.045, -74.79, 3),
+    # An unbounded offshore working area, not a bounded water: 20 nm
+    # is a nominal offshore box and is documented as such.
+    "atlantic ocean off cape may": NamedArea(38.88, -74.72, 20),
+    "ocean city inlet": NamedArea(39.285, -74.565, 2),
+    "great egg harbor inlet": NamedArea(39.30, -74.55, 3),
+    # --- World straits, seas and chokepoints ---
+    # ~90 nm of channel between the Gulf of Oman and the Gulf,
+    # 21-52 nm wide; 50 nm from the narrows centre (Musandam-Qeshm)
+    # covers the strait's navigational core.
+    "strait of hormuz": NamedArea(26.55, 56.25, 50),
+    # ~640 nm west-east (Romanian coast to Batumi), ~330 nm
+    # north-south; 350 nm from mid-sea reaches every shore.
+    "black sea": NamedArea(43.8, 34.8, 350),
+    # ~540 nm from Kuwait to the Strait of Hormuz, up to ~180 nm wide.
+    "persian gulf": NamedArea(26.9, 51.8, 275),
+    # The same water under its other common name.
+    "arabian gulf": NamedArea(26.9, 51.8, 275),
+    # ~1,200 nm from Suez to Bab el-Mandeb, up to ~190 nm wide;
+    # 625 nm from mid-sea reaches both ends.
+    "red sea": NamedArea(21.0, 38.2, 625),
+    # The strait is ~60 nm long and ~18 nm at its narrowest.
+    "bab el-mandeb": NamedArea(12.5, 43.5, 30),
+    # ~480 nm from Bab el-Mandeb to Cape Guardafui, up to ~170 nm wide.
+    "gulf of aden": NamedArea(12.2, 47.3, 250),
+    # The basin between Socotra, the Makran coast and India's west
+    # coast, ~1,500 nm across.
+    "arabian sea": NamedArea(12.5, 64.5, 850),
+    # East of Crete to the Levant coast is ~610 nm; 400 nm from
+    # mid-basin reaches Crete, Cyprus, Egypt and the Levant.
+    "eastern mediterranean": NamedArea(34.5, 29.5, 400),
+    # ~380 nm from the Macedonian coast to Crete, ~200 nm wide.
+    "aegean sea": NamedArea(38.2, 25.3, 200),
+    # ~190 nm long, 70-120 nm wide; 130 nm from mid-strait reaches
+    # both ends.
+    "taiwan strait": NamedArea(24.9, 119.2, 130),
+    # ~1,900 nm from the Taiwan Strait approaches to Singapore;
+    # 900 nm from mid-sea reaches Singapore and the Luzon Strait.
+    "south china sea": NamedArea(12.0, 114.0, 900),
+    # The Yangtze mouth to Kyushu is ~700 nm NE-SW; 375 nm reaches
+    # the Osumi Strait, the Yangtze and northern Taiwan.
+    "east china sea": NamedArea(28.5, 125.5, 375),
+    # ~500 nm from Phuket to Singapore, 25-150 nm wide; 275 nm from
+    # mid-strait reaches both ends.
+    "strait of malacca": NamedArea(4.6, 101.2, 275),
+    # With the Gulfs of Finland and Bothnia, ~900 nm from the Danish
+    # straits to the Bothnian Bay head; 450 nm from mid-Baltic
+    # reaches Kiel, St Petersburg and the Bothnian head.
+    "baltic sea": NamedArea(58.8, 20.5, 450),
+    # ~600 nm from the Dover Strait to Shetland, up to ~400 nm wide.
+    "north sea": NamedArea(56.2, 3.0, 350),
+    # ~305 nm from Land's End to the Dover Strait, 20-130 nm wide.
+    "english channel": NamedArea(50.5, -1.9, 175),
+    # The Greenland-Iceland-UK barrier: the Denmark Strait and the
+    # Iceland-Faroe-Scotland passages; 550 nm from south of Iceland
+    # reaches E Greenland and N Scotland.
+    "giuk gap": NamedArea(63.0, -20.0, 550),
+    # ~45 nm wide between the capes, with ~100 nm of approaches
+    # north-south.
+    "bering strait": NamedArea(65.8, -169.0, 50),
+    # ~1,500 nm from the Lesser Antilles to the Yucatan Channel,
+    # ~750 nm north-south; 850 nm from mid-sea reaches Grenada and
+    # the Yucatan Channel.
+    "caribbean sea": NamedArea(15.0, -75.0, 850),
+    # ~850 nm from the Florida Straits to the Bay of Campeche,
+    # ~700 nm north-south; 525 nm reaches Veracruz and the Straits.
+    "gulf of mexico": NamedArea(24.8, -89.5, 525),
 }
 
 _WS = re.compile(r"\s+")
@@ -174,6 +271,7 @@ def validate_report(payload: Any, *, now_ms: int | None = None) -> dict[str, Any
     area_raw = _WS.sub(" ", str(payload.get("area") or "").strip())
     area = area_raw.lower() or None
     position_kind = None
+    area_radius_nm = None
     if lat is not None or lon is not None:
         if lat is None or lon is None:
             raise ValueError("lat and lon must be given together")
@@ -186,7 +284,11 @@ def validate_report(payload: Any, *, now_ms: int | None = None) -> dict[str, Any
         if area not in NAMED_AREAS:
             known = ", ".join(sorted(NAMED_AREAS))
             raise ValueError(f"unknown area {area_raw!r}; known areas: {known}")
-        lat, lon = NAMED_AREAS[area]
+        named = NAMED_AREAS[area]
+        lat, lon = named.lat, named.lon
+        # The named area's own scale rides with the record: it is the
+        # starting radius of this report's probability circle.
+        area_radius_nm = named.radius_nm
         position_kind = "area"
     else:
         raise ValueError("a report needs a position (lat + lon) or a named area")
@@ -211,6 +313,7 @@ def validate_report(payload: Any, *, now_ms: int | None = None) -> dict[str, Any
         "lat": lat,
         "lon": lon,
         "area": area_raw or None,
+        "area_radius_nm": area_radius_nm,
         "position_kind": position_kind,
         "course_deg": course,
         "speed_kt": speed,
@@ -244,6 +347,7 @@ def init_db() -> None:
                 lat REAL NOT NULL,
                 lon REAL NOT NULL,
                 area TEXT,
+                area_radius_nm REAL,
                 position_kind TEXT NOT NULL,
                 course_deg REAL,
                 speed_kt REAL,
@@ -256,12 +360,21 @@ def init_db() -> None:
             )
             """
         )
+        # Stores written before named areas carried a characteristic
+        # radius lack the column; add it in place.
+        columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(vessel_reports)")
+        }
+        if "area_radius_nm" not in columns:
+            conn.execute(
+                "ALTER TABLE vessel_reports ADD COLUMN area_radius_nm REAL"
+            )
 
 
 _COLUMNS = (
     "vessel_key, vessel, reported_at_ms, reported_at, lat, lon, area, "
-    "position_kind, course_deg, speed_kt, source, source_ref, text, "
-    "uncertainty_nm, origin, ingested_at_ms"
+    "area_radius_nm, position_kind, course_deg, speed_kt, source, "
+    "source_ref, text, uncertainty_nm, origin, ingested_at_ms"
 )
 
 
@@ -289,7 +402,7 @@ def ingest_report(
             )
         conn.execute(
             f"INSERT OR REPLACE INTO vessel_reports ({_COLUMNS}) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 record["vessel_key"],
                 record["vessel"],
@@ -298,6 +411,7 @@ def ingest_report(
                 record["lat"],
                 record["lon"],
                 record["area"],
+                record["area_radius_nm"],
                 record["position_kind"],
                 record["course_deg"],
                 record["speed_kt"],

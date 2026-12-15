@@ -48,7 +48,106 @@ def test_validate_area_report_resolves_to_centre():
         now_ms=NOW_MS,
     )
     assert rec["position_kind"] == "area"
-    assert (rec["lat"], rec["lon"]) == vr.NAMED_AREAS["delaware bay"]
+    named = vr.NAMED_AREAS["delaware bay"]
+    assert (rec["lat"], rec["lon"]) == (named.lat, named.lon)
+    # The area's characteristic radius rides with the record.
+    assert rec["area_radius_nm"] == named.radius_nm
+
+
+def test_validate_position_report_has_no_area_radius():
+    rec = vr.validate_report(REPORT, now_ms=NOW_MS)
+    assert rec["area_radius_nm"] is None
+
+
+def test_world_area_report_carries_the_areas_own_scale():
+    # A report that can only name a sea still places a circle — sized
+    # to the sea (William's direction, Dec 15, 2026).
+    rec = vr.validate_report(
+        {
+            "vessel": "Unidentified government vessel",
+            "reported_at": "2026-12-14T10:00:00Z",
+            "area": "Black Sea",
+            "source": "Fixture wire report",
+        },
+        now_ms=NOW_MS,
+    )
+    assert rec["position_kind"] == "area"
+    assert rec["area"] == "Black Sea"
+    assert rec["area_radius_nm"] == 350
+    hormuz = vr.validate_report(
+        {
+            "vessel": "Unidentified government vessel",
+            "reported_at": "2026-12-14T10:00:00Z",
+            "area": "Strait of Hormuz",
+            "source": "Fixture wire report",
+        },
+        now_ms=NOW_MS,
+    )
+    assert hormuz["area_radius_nm"] == 50
+
+
+def _haversine_nm(lat1, lon1, lat2, lon2):
+    from math import asin, cos, radians, sin, sqrt
+
+    p1, p2 = radians(lat1), radians(lat2)
+    dp = radians(lat2 - lat1)
+    dl = radians(lon2 - lon1)
+    a = sin(dp / 2) ** 2 + cos(p1) * cos(p2) * sin(dl / 2) ** 2
+    return 2 * 3440.065 * asin(sqrt(a))
+
+
+def test_named_area_radii_cover_their_real_extents():
+    # Each checked area's characteristic radius must reach the area's
+    # far shores from its centre, against real extremity points.
+    extremities = {
+        # Batumi (eastern shore) and the Bosphorus (south-west corner)
+        "black sea": [(41.64, 41.64), (41.20, 29.10)],
+        # Cape Dezhnev and Cape Prince of Wales, the two capes
+        "bering strait": [(66.08, -169.65), (65.61, -168.08)],
+        # Kuwait at the head of the Gulf, Bandar Abbas at its mouth
+        "persian gulf": [(29.37, 47.98), (27.18, 56.27)],
+    }
+    for name, points in extremities.items():
+        area = vr.NAMED_AREAS[name]
+        for lat, lon in points:
+            dist = _haversine_nm(area.lat, area.lon, lat, lon)
+            assert dist <= area.radius_nm, (name, lat, lon, dist, area.radius_nm)
+
+
+def test_store_migrates_a_pre_radius_database(monkeypatch, tmp_path):
+    # A store written before area_radius_nm existed gains the column
+    # on init and keeps working.
+    import sqlite3
+
+    db = Path(tmp_path) / "vessel_reports.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        """
+        CREATE TABLE vessel_reports (
+            vessel_key TEXT PRIMARY KEY, vessel TEXT NOT NULL,
+            reported_at_ms INTEGER NOT NULL, reported_at TEXT NOT NULL,
+            lat REAL NOT NULL, lon REAL NOT NULL, area TEXT,
+            position_kind TEXT NOT NULL, course_deg REAL, speed_kt REAL,
+            source TEXT NOT NULL, source_ref TEXT, text TEXT,
+            uncertainty_nm REAL, origin TEXT NOT NULL,
+            ingested_at_ms INTEGER NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+    _use_tmp_store(monkeypatch, tmp_path)  # init_db runs the migration
+    record, _ = vr.ingest_report(
+        {
+            "vessel": "Unidentified government vessel",
+            "reported_at": "2026-12-14T10:00:00Z",
+            "area": "Black Sea",
+            "source": "Fixture wire report",
+        },
+        now_ms=NOW_MS,
+    )
+    assert record["area_radius_nm"] == 350
+    assert vr.active_reports(NOW_MS)[0]["area_radius_nm"] == 350
 
 
 def test_validate_rejects_bad_reports():
