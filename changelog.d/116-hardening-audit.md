@@ -1,0 +1,1 @@
+- Added docs/HARDENING.md, the failure-point audit William directed on Dec 15, 2026: every external dependency grouped by how it reaches the app, what breaks when it dies, how the app notices today, and its fail-safe — with the OSM Places silent failure as the worked example, six findings, and six named follow-ups (willmac1wm, #116).
