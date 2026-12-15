@@ -64,6 +64,7 @@ const TABS = [
   ['town', 'My Town'],
   ['report', 'Report'],
   ['replay', 'Replay'],
+  ['sources', 'Sources'],
 ];
 const DEF = Object.fromEntries(LOCAL_LAYER_DEFINITIONS.map((d) => [d.id, d]));
 
@@ -1274,6 +1275,11 @@ const RENDERERS = {
   town: renderTown,
   report: renderReport,
   replay: renderReplay,
+  sources: (body, token) =>
+    renderSourcesTab(body, token, {
+      layers: dataManager?.getAll?.() ?? [],
+      onRefresh: () => show('sources'),
+    }),
 };
 const TAB_LABEL = Object.fromEntries(TABS);
 
