@@ -7,6 +7,7 @@ import {
   recordContextSessionUserChange,
   shouldExitContextForLayerChange,
   spaceMissionEntryCancellationDisposition,
+  spaceMissionsExitPrompt,
 } from '../contextModePolicy.js';
 import { localizeLayerName } from './layerNames.js';
 import { spaceMissionsIndexFailure } from './contextActions.js';
@@ -112,10 +113,22 @@ export function _handleContextLayerChange(change) {
     if (
       !this._userFacingContextNotificationTokens.has(change.notificationToken)
     ) {
-      this.showToast(
-        localizeVisibilityBlockReason(change.reason) ||
-          t('That layer is unavailable in the current Context mode'),
-      );
+      // A panel toggle refused by Space Missions isolation is a question,
+      // not a dead-end: offer to exit the mode and complete the toggle.
+      // The prompt replaces the refusal toast; every other refusal keeps it.
+      const prompt = spaceMissionsExitPrompt(change);
+      const offered =
+        prompt &&
+        this._offerSpaceMissionsExit?.({
+          layerId: prompt.layerId,
+          layerName: localizeLayerName(prompt.layer),
+        });
+      if (!offered) {
+        this.showToast(
+          localizeVisibilityBlockReason(change.reason) ||
+            t('That layer is unavailable in the current Context mode'),
+        );
+      }
     }
     this._syncContextModeButtons();
     return;

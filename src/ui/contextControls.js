@@ -17,6 +17,10 @@ import {
 } from './contextTransactions.js';
 import { _handleContextLayerChange } from './contextLayerChanges.js';
 import {
+  _offerSpaceMissionsExit,
+  _exitSpaceMissionsAndEnableLayer,
+} from './contextBlockPrompt.js';
+import {
   _runUserFacingContextAction,
   _claimContextVisualAuthority,
   getContextModeState,
@@ -49,6 +53,7 @@ export class ContextControls {
     this._contextModeDeferredEntryIntent = null;
     this._contextSessionSnapshot = null;
     this._contextRestoreState = null;
+    this._contextBlockPrompt = null;
     this._contextLayerReactionPromises = new Set();
     this._preservePanelStateDuringLayerClear = false;
     this._userFacingContextNotificationTokens = new Set();
@@ -89,6 +94,8 @@ export class ContextControls {
     if (this.destroyed) return;
     this.destroyed = true;
     this._contextModeGeneration++;
+    this._contextBlockPrompt?.dispose();
+    this._contextBlockPrompt = null;
     this.listeners.abort();
   }
   async restoreForDisposal() {
@@ -131,6 +138,12 @@ export class ContextControls {
   }
   _handleContextLayerChange(...args) {
     return _handleContextLayerChange.call(this, ...args);
+  }
+  _offerSpaceMissionsExit(...args) {
+    return _offerSpaceMissionsExit.call(this, ...args);
+  }
+  _exitSpaceMissionsAndEnableLayer(...args) {
+    return _exitSpaceMissionsAndEnableLayer.call(this, ...args);
   }
   _runUserFacingContextAction(...args) {
     return _runUserFacingContextAction.call(this, ...args);

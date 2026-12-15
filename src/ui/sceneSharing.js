@@ -12,11 +12,17 @@ let dialogCount = 0;
  * row, which starts with Cancel.
  * @param {string} title
  * @param {() => void} onClose Cancel, Escape.
+ * @param {object} [store] The scene sharing store to present through.
+ * @param {object} [options]
+ * @param {string} [options.cancelLabel] Words for the opening footer button
+ *   (the one that closes without acting). 'Cancel' unless the dialog's own
+ *   vocabulary says plainer what staying means, e.g. 'Stay in mode'.
  */
 export function createSceneDialog(
   title,
   onClose,
   store = useSceneSharingStore(applicationPinia()),
+  { cancelLabel = null } = {},
 ) {
   const id = ++dialogCount;
   const items = [];
@@ -136,8 +142,8 @@ export function createSceneDialog(
     publish();
   }
   store.connect(controls);
-  // Cancel takes the opening focus, as the first control drawn.
-  button(t('Cancel'), onClose, { autofocus: true });
+  // The dismissive choice takes the opening focus, as the first control drawn.
+  button(cancelLabel ?? t('Cancel'), onClose, { autofocus: true });
   return {
     text,
     button,
@@ -152,6 +158,47 @@ export function createSceneDialog(
       disposed = true;
     },
   };
+}
+
+/**
+ * A two-choice question over the same modal: a message, a dismissive
+ * choice that closes without acting, and one action choice. For questions
+ * whose owner is not scene authoring — e.g. ContextControls asking whether
+ * to leave Space Missions to complete a refused layer toggle.
+ * @param {object} spec
+ * @param {string} spec.title Dialog heading.
+ * @param {string} [spec.message] Body line naming the situation.
+ * @param {string} spec.dismissLabel The close-without-acting choice.
+ * @param {string} spec.actionLabel The acting choice.
+ * @param {() => void} [spec.onAction] Runs after the prompt closes.
+ * @param {() => void} [spec.onClosed] Runs once, however the prompt closed.
+ * @returns {{dispose: () => void}} Handle; dispose withdraws the prompt.
+ */
+export function presentChoicePrompt({
+  title,
+  message,
+  dismissLabel,
+  actionLabel,
+  onAction,
+  onClosed,
+}) {
+  let dialog = null;
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    dialog?.dispose();
+    onClosed?.();
+  };
+  dialog = createSceneDialog(title, close, undefined, {
+    cancelLabel: dismissLabel,
+  });
+  if (message) dialog.text(message);
+  dialog.button(actionLabel, () => {
+    close();
+    onAction?.();
+  });
+  return { dispose: close };
 }
 
 /**

@@ -371,6 +371,30 @@ export function parseContextLayerBlockReason(reason) {
 }
 
 /**
+ * Whether a blocked enable deserves the exit prompt rather than the refusal
+ * sentence alone. Only a direct panel toggle (origin 'user') is offered the
+ * choice: the person is looking at the switch they just flipped, so the UI
+ * can ask whether to leave Space Missions and complete it. Voice turns get
+ * the spoken refusal from the action layer, and programmatic enables keep
+ * the plain refusal — neither has a person standing at a switch to ask.
+ * @param {object|null} change Manager visibility notification.
+ * @returns {{layerId: string, layer: string}|null} The layer to offer to
+ *   enable after exiting, or null to keep the refusal as-is.
+ */
+export function spaceMissionsExitPrompt(change) {
+  if (
+    change?.type !== 'visibility-blocked' ||
+    change.enabled !== true ||
+    change.origin !== 'user' ||
+    !change.layerId
+  )
+    return null;
+  const blocked = parseContextLayerBlockReason(change.reason);
+  if (!blocked) return null;
+  return { layerId: change.layerId, layer: blocked.layer };
+}
+
+/**
  * Resolve who owns a cancelled direct Space Missions entry. A newer ON keeps
  * the entry shell reserved for its replacement transaction; every other
  * cancellation must roll back the isolated pre-entry session.
