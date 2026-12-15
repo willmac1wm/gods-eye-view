@@ -3632,5 +3632,9 @@
   "Track every category": "跟踪所有类别",
   "Categories are estimated from type, callsign and operator where published": "类别根据已发布的机型、呼号和运营方估算",
   "Military identity comes from the military feed. The category of each flight is estimated from its type, callsign and operator where the feed publishes them; law-enforcement, government and state flights rest on callsign patterns alone.": "军用身份来自军用数据馈送。每个航班的类别根据馈送发布的机型、呼号和运营方估算；执法、政府和国家航班仅依据呼号模式判断。",
-  "Military/Government": "军用／政府"
+  "Military/Government": "军用／政府",
+  "Fleet Tracker (USNI)": "舰队追踪 (USNI)",
+  "Fleet tracker source unavailable": "舰队追踪数据源不可用",
+  "Weekly carrier and amphibious group regions not loaded yet": "每周航母与两栖群区域尚未加载",
+  "Capital ships in the current tracker week": "当前追踪周的主力舰"
 }

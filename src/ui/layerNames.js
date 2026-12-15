@@ -56,6 +56,7 @@ export const LAYER_NAME_KEYS = Object.freeze({
   tides: msg('Tides & Water Levels'),
   'aprs-weather': msg('APRS / CWOP Weather'),
   'marine-warnings': msg('Marine Warnings'),
+  'fleet-tracker': msg('Fleet Tracker (USNI)'),
   'gdacs-hazards': msg('GDACS Hazards'),
   'internet-outages': msg('Internet Outages'),
   'hifld-installations': msg('HIFLD Installations'),

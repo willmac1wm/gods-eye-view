@@ -1,0 +1,401 @@
+{
+  "weeks": [
+    {
+      "article_date": "2026-11-16",
+      "article_url": "https://news.usni.org/2026/11/16/usni-news-fleet-and-marine-tracker-nov-16-2026",
+      "caveat": "Approximate region, not an exact position — source: USNI News Fleet and Marine Tracker",
+      "notes": "Three carriers now in the Arabian Sea (GW, Bush, Theodore Roosevelt — TR moved from the Indian Ocean/Andaman Sea in the Nov 9 article). Makin Island moved from the Sea of Japan (Nov 9) to the Philippine Sea. Reagan and Eisenhower not named in this article; no Eastern Pacific section this week. Destroyers and the LCS in the Caribbean/Mediterranean/Red Sea are not capital ships and are not recorded, per the task.",
+      "ships": [
+        {
+          "center_lat": 32.78,
+          "center_lon": 129.71,
+          "group": "Independent",
+          "hull": "LHA-7",
+          "radius_nm": 150,
+          "region": "Japan (in port Sasebo)",
+          "ship": "USS Tripoli",
+          "status": "in port"
+        },
+        {
+          "center_lat": 20,
+          "center_lon": 132,
+          "group": "Makin Island Amphibious Ready Group",
+          "hull": "LHD-8",
+          "radius_nm": 500,
+          "region": "Philippine Sea",
+          "ship": "USS Makin Island",
+          "status": "underway"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 5",
+          "hull": "CVN-73",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS George Washington",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 10",
+          "hull": "CVN-77",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS George H.W. Bush",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 9",
+          "hull": "CVN-71",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS Theodore Roosevelt",
+          "status": "operating"
+        },
+        {
+          "center_lat": 0,
+          "center_lon": 80,
+          "group": "Boxer Amphibious Ready Group",
+          "hull": "LHD-4",
+          "radius_nm": 900,
+          "region": "Indian Ocean",
+          "ship": "USS Boxer",
+          "status": "operating"
+        },
+        {
+          "center_lat": 35,
+          "center_lon": -70,
+          "group": "Independent",
+          "hull": "CVN-68",
+          "note": "returned to Norfolk, Va.",
+          "radius_nm": 600,
+          "region": "Western Atlantic",
+          "ship": "USS Nimitz",
+          "status": "in port"
+        }
+      ]
+    },
+    {
+      "article_date": "2026-11-23",
+      "article_url": "https://news.usni.org/2026/11/23/usni-news-fleet-and-marine-tracker-nov-23-2026",
+      "caveat": "Approximate region, not an exact position — source: USNI News Fleet and Marine Tracker",
+      "notes": "George Washington moved from the Arabian Sea (Nov 16) to the Indian Ocean — departed 5th Fleet AOR, now operating in 7th Fleet. Boxer moved from the Indian Ocean (Nov 16) to the Arabian Sea. Makin Island (LHD-8) is in port in Singapore this week but was SKIPPED: Singapore is not in the region table, and the rules say unknown region — skip, never guess. Kearsarge (LHD-3) returned to Norfolk, Va. — recorded under the Norfolk port circle per the parser rule that a more specific region named in the sentence wins. Nimitz not named in this article; Reagan and Eisenhower not named. Destroyers, LCS and LPDs are not capital ships and are not recorded, per the task.",
+      "ships": [
+        {
+          "center_lat": 32.78,
+          "center_lon": 129.71,
+          "group": "Independent",
+          "hull": "LHA-7",
+          "radius_nm": 150,
+          "region": "Japan (in port Sasebo)",
+          "ship": "USS Tripoli",
+          "status": "in port"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 10",
+          "hull": "CVN-77",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS George H. W. Bush",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 9",
+          "hull": "CVN-71",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS Theodore Roosevelt",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Boxer Amphibious Ready Group",
+          "hull": "LHD-4",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS Boxer",
+          "status": "operating"
+        },
+        {
+          "center_lat": 0,
+          "center_lon": 80,
+          "group": "Carrier Strike Group 5",
+          "hull": "CVN-73",
+          "radius_nm": 900,
+          "region": "Indian Ocean",
+          "ship": "USS George Washington",
+          "status": "operating"
+        },
+        {
+          "center_lat": 36.95,
+          "center_lon": -76.3,
+          "group": "Independent",
+          "hull": "LHD-3",
+          "note": "departed last Monday, returned Saturday to Norfolk",
+          "radius_nm": 150,
+          "region": "Norfolk, Va.",
+          "ship": "USS Kearsarge",
+          "status": "in port"
+        }
+      ]
+    },
+    {
+      "article_date": "2026-11-30",
+      "article_url": "https://news.usni.org/2026/11/30/usni-news-fleet-and-marine-tracker-nov-30-2026",
+      "caveat": "Approximate region, not an exact position — source: USNI News Fleet and Marine Tracker",
+      "notes": "George Washington moved from the Indian Ocean (Nov 23) to the South China Sea — transited the Singapore Strait eastbound Nov 29. Makin Island (LHD-8) departed Singapore Tuesday and is now recorded under the Indian Ocean (it was skipped on Nov 23 because Singapore is not in the region table). Kearsarge (LHD-3) is not named in this week's tracker. Nimitz, Reagan and Eisenhower not named. Destroyers, LCS and LPDs are not capital ships and are not recorded, per the task.",
+      "ships": [
+        {
+          "center_lat": 32.78,
+          "center_lon": 129.71,
+          "group": "Independent",
+          "hull": "LHA-7",
+          "radius_nm": 150,
+          "region": "Japan (in port Sasebo)",
+          "ship": "USS Tripoli",
+          "status": "in port"
+        },
+        {
+          "center_lat": 12,
+          "center_lon": 113,
+          "group": "Carrier Strike Group 5",
+          "hull": "CVN-73",
+          "radius_nm": 400,
+          "region": "South China Sea",
+          "ship": "USS George Washington",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 10",
+          "hull": "CVN-77",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS George H. W. Bush",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 9",
+          "hull": "CVN-71",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS Theodore Roosevelt",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Boxer Amphibious Ready Group",
+          "hull": "LHD-4",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS Boxer",
+          "status": "operating"
+        },
+        {
+          "center_lat": 0,
+          "center_lon": 80,
+          "group": "Makin Island Amphibious Ready Group",
+          "hull": "LHD-8",
+          "note": "departed Singapore Tuesday; Anchorage (LPD-23) is disaggregated in Yokosuka, Japan",
+          "radius_nm": 900,
+          "region": "Indian Ocean",
+          "ship": "USS Makin Island",
+          "status": "underway"
+        }
+      ]
+    },
+    {
+      "article_date": "2026-12-07",
+      "article_url": "https://news.usni.org/2026/12/07/usni-news-fleet-and-marine-tracker-dec-7-2026",
+      "caveat": "Approximate region, not an exact position — source: USNI News Fleet and Marine Tracker",
+      "notes": "George Washington moved from the South China Sea (Nov 30) to the Philippine Sea. Boxer moved from the Arabian Sea (Nov 30) back to the Indian Ocean. Makin Island moved from the Indian Ocean (Nov 30) to the Arabian Sea. Kearsarge (LHD-3), not named on Nov 30, is back: departed Norfolk Thursday and was operating Friday off Camp Lejeune, N.C. — recorded under the Western Atlantic section region. Tripoli, George H. W. Bush and Theodore Roosevelt unchanged in region. Destroyers, LCS, LPDs and the Coast Guard cutter are not capital ships and are not recorded, per the task.",
+      "ships": [
+        {
+          "center_lat": 32.78,
+          "center_lon": 129.71,
+          "group": "Independent",
+          "hull": "LHA-7",
+          "radius_nm": 150,
+          "region": "Japan (in port Sasebo)",
+          "ship": "USS Tripoli",
+          "status": "in port"
+        },
+        {
+          "center_lat": 20,
+          "center_lon": 132,
+          "group": "Carrier Strike Group 5",
+          "hull": "CVN-73",
+          "radius_nm": 500,
+          "region": "Philippine Sea",
+          "ship": "USS George Washington",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 10",
+          "hull": "CVN-77",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS George H. W. Bush",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 9",
+          "hull": "CVN-71",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS Theodore Roosevelt",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Makin Island Amphibious Ready Group",
+          "hull": "LHD-8",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS Makin Island",
+          "status": "operating"
+        },
+        {
+          "center_lat": 0,
+          "center_lon": 80,
+          "group": "Boxer Amphibious Ready Group",
+          "hull": "LHD-4",
+          "radius_nm": 900,
+          "region": "Indian Ocean",
+          "ship": "USS Boxer",
+          "status": "operating"
+        },
+        {
+          "center_lat": 35,
+          "center_lon": -70,
+          "group": "Independent",
+          "hull": "LHD-3",
+          "note": "departed Norfolk Thursday; operating Friday off Camp Lejeune, N.C.",
+          "radius_nm": 600,
+          "region": "Western Atlantic",
+          "ship": "USS Kearsarge",
+          "status": "operating"
+        }
+      ]
+    },
+    {
+      "article_date": "2026-12-14",
+      "article_url": "https://news.usni.org/2026/12/14/usni-news-fleet-and-marine-tracker-dec-14-2026",
+      "caveat": "Approximate region, not an exact position — source: USNI News Fleet and Marine Tracker",
+      "notes": "George Washington (CVN-73, Carrier Strike Group 5) returned Saturday to Yokosuka, Japan, but was SKIPPED: Yokosuka is not in the region table (the Japan entry is Sasebo only), and the rules say unknown region — skip, never guess. Tripoli unchanged in Sasebo. George H. W. Bush, Theodore Roosevelt and Makin Island unchanged in the Arabian Sea. Boxer unchanged in the Indian Ocean. Abraham Lincoln (CVN-72) arrived in Bremerton, Wash. — recorded under the Bremerton port circle per the rule that a more specific region named in the sentence wins. Nimitz (CVN-68) and Wasp (LHD-1) returned to Norfolk, Va. — recorded under the Norfolk port circle on the same rule. Kearsarge (LHD-3) is underway in the Western Atlantic. Destroyers, LCS, LPDs and the Coast Guard cutter are not capital ships and are not recorded, per the task.",
+      "ships": [
+        {
+          "center_lat": 32.78,
+          "center_lon": 129.71,
+          "group": "Independent",
+          "hull": "LHA-7",
+          "radius_nm": 150,
+          "region": "Japan (in port Sasebo)",
+          "ship": "USS Tripoli",
+          "status": "in port"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 10",
+          "hull": "CVN-77",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS George H. W. Bush",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Carrier Strike Group 9",
+          "hull": "CVN-71",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS Theodore Roosevelt",
+          "status": "operating"
+        },
+        {
+          "center_lat": 15,
+          "center_lon": 63,
+          "group": "Makin Island Amphibious Ready Group",
+          "hull": "LHD-8",
+          "radius_nm": 600,
+          "region": "Arabian Sea",
+          "ship": "USS Makin Island",
+          "status": "operating"
+        },
+        {
+          "center_lat": 0,
+          "center_lon": 80,
+          "group": "Boxer Amphibious Ready Group",
+          "hull": "LHD-4",
+          "radius_nm": 900,
+          "region": "Indian Ocean",
+          "ship": "USS Boxer",
+          "status": "operating"
+        },
+        {
+          "center_lat": 47.57,
+          "center_lon": -122.63,
+          "group": "Independent",
+          "hull": "CVN-72",
+          "note": "departed San Diego Tuesday; arrived Saturday in new homeport Bremerton, Wash.",
+          "radius_nm": 150,
+          "region": "Bremerton, Wash.",
+          "ship": "USS Abraham Lincoln",
+          "status": "in port"
+        },
+        {
+          "center_lat": 36.95,
+          "center_lon": -76.3,
+          "group": "Independent",
+          "hull": "CVN-68",
+          "note": "returned Thursday to Norfolk, Va.",
+          "radius_nm": 150,
+          "region": "Norfolk, Va.",
+          "ship": "USS Nimitz",
+          "status": "in port"
+        },
+        {
+          "center_lat": 36.95,
+          "center_lon": -76.3,
+          "group": "Independent",
+          "hull": "LHD-1",
+          "note": "returned Dec. 7 to Norfolk, Va.",
+          "radius_nm": 150,
+          "region": "Norfolk, Va.",
+          "ship": "USS Wasp",
+          "status": "in port"
+        },
+        {
+          "center_lat": 35,
+          "center_lon": -70,
+          "group": "Independent",
+          "hull": "LHD-3",
+          "radius_nm": 600,
+          "region": "Western Atlantic",
+          "ship": "USS Kearsarge",
+          "status": "underway"
+        }
+      ]
+    }
+  ]
+}

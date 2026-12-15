@@ -3784,5 +3784,9 @@
   "Track every category": "Acompanhar todas as categorias",
   "Categories are estimated from type, callsign and operator where published": "As categorias são estimadas a partir do tipo, indicativo e operador quando publicados",
   "Military identity comes from the military feed. The category of each flight is estimated from its type, callsign and operator where the feed publishes them; law-enforcement, government and state flights rest on callsign patterns alone.": "A identidade militar vem do feed militar. A categoria de cada voo é estimada a partir do tipo, indicativo e operador quando o feed os publica; os voos policiais, governamentais e de Estado baseiam-se apenas em padrões de indicativo.",
-  "Military/Government": "Militar/Governo"
+  "Military/Government": "Militar/Governo",
+  "Fleet Tracker (USNI)": "Rastreador de Frotas (USNI)",
+  "Fleet tracker source unavailable": "Fonte do rastreador de frotas indisponível",
+  "Weekly carrier and amphibious group regions not loaded yet": "As regiões semanais dos grupos de porta-aviões e anfíbios ainda não foram carregadas",
+  "Capital ships in the current tracker week": "Navios capitais na semana atual do rastreador"
 }

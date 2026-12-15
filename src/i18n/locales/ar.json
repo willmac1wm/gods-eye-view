@@ -4012,5 +4012,9 @@
   "Track every category": "تتبع كل الفئات",
   "Categories are estimated from type, callsign and operator where published": "تُقدَّر الفئات من النوع وإشارة النداء والمشغّل عند نشرها",
   "Military identity comes from the military feed. The category of each flight is estimated from its type, callsign and operator where the feed publishes them; law-enforcement, government and state flights rest on callsign patterns alone.": "تأتي الهوية العسكرية من موجز البيانات العسكري. تُقدَّر فئة كل رحلة من نوعها وإشارة ندائها ومشغّلها عندما ينشرها الموجز؛ وتعتمد رحلات إنفاذ القانون والحكومة والدولة على أنماط إشارات النداء فقط.",
-  "Military/Government": "عسكري/حكومي"
+  "Military/Government": "عسكري/حكومي",
+  "Fleet Tracker (USNI)": "متتبع الأسطول (USNI)",
+  "Fleet tracker source unavailable": "مصدر متتبع الأسطول غير متاح",
+  "Weekly carrier and amphibious group regions not loaded yet": "لم تُحمَّل بعد مناطق مجموعات حاملات الطائرات والبرمائيات الأسبوعية",
+  "Capital ships in the current tracker week": "السفن الرئيسية في أسبوع المتتبع الحالي"
 }

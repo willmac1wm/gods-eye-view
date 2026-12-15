@@ -3632,5 +3632,9 @@
   "Track every category": "すべてのカテゴリを追跡",
   "Categories are estimated from type, callsign and operator where published": "カテゴリは、公開されている場合に機種、コールサイン、運航者から推定されます",
   "Military identity comes from the military feed. The category of each flight is estimated from its type, callsign and operator where the feed publishes them; law-enforcement, government and state flights rest on callsign patterns alone.": "軍用機の識別は軍用フィードに基づきます。各便のカテゴリは、フィードが公開している場合に機種、コールサイン、運航者から推定されます。法執行機関、政府、国家の便はコールサインのパターンのみに依存します。",
-  "Military/Government": "軍用／政府"
+  "Military/Government": "軍用／政府",
+  "Fleet Tracker (USNI)": "艦隊トラッカー (USNI)",
+  "Fleet tracker source unavailable": "艦隊トラッカーのソースを利用できません",
+  "Weekly carrier and amphibious group regions not loaded yet": "空母打撃群と水陸両用群の週間海域はまだ読み込まれていません",
+  "Capital ships in the current tracker week": "現在のトラッカー週の主力艦"
 }

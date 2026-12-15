@@ -55,6 +55,7 @@ export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
   'fuel-prices': contract(['fuel-prices'], ['getSnapshot']),
   'aprs-weather': contract(['aprs-weather'], ['getSnapshot']),
   'marine-warnings': contract(['marine-warnings'], ['getSnapshot']),
+  'fleet-tracker': contract(['fleet-tracker'], ['getSnapshot']),
   'gdacs-hazards': contract(['gdacs-hazards'], ['getSnapshot']),
   'internet-outages': contract(['internet-outages'], ['getSnapshot']),
   'hifld-installations': contract(['hifld-installations'], ['getSnapshot']),
