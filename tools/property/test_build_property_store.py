@@ -71,3 +71,23 @@ def test_join_zones_and_overlap_severity():
 def test_rank_orders_sfha_above_x_variants():
     assert bps._flood_rank(AE) > bps._flood_rank(X_SHADED)
     assert bps._flood_rank(X_SHADED) > bps._flood_rank(X_MIN)
+
+
+def test_nearest_polygon_for_uncovered_points():
+    idx = _index()
+    # A point 0.05 deg east of the AE square (inside the big X square's
+    # x-range but north of it): nearest must be a real edge distance.
+    got = idx.nearest(-74.75, 39.15)
+    assert got is not None
+    attrs, dist_m = got
+    assert attrs["FLD_ZONE"] == "AE"
+    # 0.05 deg lon at lat 39.15 is ~4,320 m; the X square's north edge
+    # (lat 40) is far, the big X polygon contains... the point is inside
+    # the X square's bbox but the X ring spans lat 39..40 — the point at
+    # 39.15 IS inside the X polygon, so nearest is the AE square to its
+    # west at ~4.3 km.
+    assert 3_500 < dist_m < 5_200
+    # Beyond the search cap: nothing is asserted.
+    assert idx.nearest(-74.75, 39.15, max_m=1_000) is None
+    # A point far outside every polygon and outside the cap: None.
+    assert idx.nearest(-70.0, 35.0) is None

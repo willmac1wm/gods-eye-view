@@ -71,7 +71,9 @@ CREATE TABLE parcels (
   hotspot_distance_km REAL, hotspot_mean_change REAL,
   in_landwatch_window INTEGER NOT NULL DEFAULT 0,
   flood_zone TEXT, flood_zone_subtype TEXT, flood_sfha INTEGER,
-  flood_dfirm_id TEXT, flood_static_bfe REAL
+  flood_dfirm_id TEXT, flood_static_bfe REAL,
+  flood_nearest_zone TEXT, flood_nearest_subtype TEXT,
+  flood_nearest_sfha INTEGER, flood_nearest_m REAL
 );
 CREATE INDEX idx_parcels_prop_loc ON parcels(prop_loc);
 CREATE INDEX idx_parcels_mun ON parcels(mun_name);
@@ -177,13 +179,23 @@ def _flood_rank(attrs):
 
 
 class FloodIndex:
-    """Grid-indexed NFHL polygons for centroid point-in-polygon joins."""
+    """Grid-indexed NFHL polygons for centroid point-in-polygon joins.
+
+    Two indexes over the same parts: a coarse part grid for at(), and
+    a finer segment grid for nearest() — nearest-by-part re-scanned
+    whole polygons (the county X polygon has ~35k vertices) for every
+    uncovered parcel and did not finish a county build; the segment
+    grid bounds the work by local edge density instead.
+    """
 
     CELL = 0.05  # degrees (~5 km) — a parcel centroid checks one cell
+    SEG_CELL = 0.01  # degrees (~1 km) — segment buckets for nearest()
 
     def __init__(self, geojson):
         self.parts = []  # (bbox, [rings per part], attrs)
         self.grid = {}
+        self.segments = []  # (ax, ay, bx, by, attrs)
+        self.seg_grid = {}
         for feat in geojson.get("features", []):
             geom = feat.get("geometry") or {}
             attrs = feat.get("properties") or {}
@@ -205,6 +217,19 @@ class FloodIndex:
                 for cx in range(cx0, cx1 + 1):
                     for cy in range(cy0, cy1 + 1):
                         self.grid.setdefault((cx, cy), []).append(idx)
+                for ring in rings:
+                    for i in range(len(ring) - 1):
+                        ax, ay = ring[i][0], ring[i][1]
+                        bx, by = ring[i + 1][0], ring[i + 1][1]
+                        sidx = len(self.segments)
+                        self.segments.append((ax, ay, bx, by, attrs))
+                        scx0 = int(min(ax, bx) // self.SEG_CELL)
+                        scx1 = int(max(ax, bx) // self.SEG_CELL)
+                        scy0 = int(min(ay, by) // self.SEG_CELL)
+                        scy1 = int(max(ay, by) // self.SEG_CELL)
+                        for scx in range(scx0, scx1 + 1):
+                            for scy in range(scy0, scy1 + 1):
+                                self.seg_grid.setdefault((scx, scy), []).append(sidx)
 
     def at(self, lon, lat):
         """NFHL attributes of the most severe polygon at the point, or None."""
@@ -220,6 +245,58 @@ class FloodIndex:
             if best_rank is None or rank > best_rank:
                 best, best_rank = attrs, rank
         return best
+
+    def nearest(self, lon, lat, max_m=5000.0):
+        """(attrs, distance_m) of the closest NFHL polygon, or None.
+
+        For parcels the NFHL does not cover at all \u2014 its polygons
+        genuinely do not tile every land point (verified live Dec 16,
+        2026: mainland Lower Township point queries return zero
+        features). The report shows this as context, never as the
+        parcel's zone. Distance is point-to-polygon-edge in metres.
+
+        Expands square rings of segment-grid cells outward from the
+        point and stops once every unvisited segment is provably
+        farther than the best distance found (or beyond max_m).
+        """
+        kx = 111_320.0 * max(0.2, abs(math.cos(math.radians(lat))))
+        ky = 111_320.0
+        px, py = lon * kx, lat * ky
+        cell_m = self.SEG_CELL * min(kx, ky)
+        max_ring = int(max_m / cell_m) + 2
+        ccx, ccy = int(lon // self.SEG_CELL), int(lat // self.SEG_CELL)
+        seen = set()
+        best, best_d = None, None
+        for r in range(0, max_ring + 1):
+            if best_d is not None and (r - 1) * cell_m > best_d:
+                break
+            if best_d is not None and r * cell_m > max_m:
+                break
+            for cx in range(ccx - r, ccx + r + 1):
+                for cy in range(ccy - r, ccy + r + 1):
+                    if r and max(abs(cx - ccx), abs(cy - ccy)) != r:
+                        continue
+                    for sidx in self.seg_grid.get((cx, cy), []):
+                        if sidx in seen:
+                            continue
+                        seen.add(sidx)
+                        ax, ay, bx, by, attrs = self.segments[sidx]
+                        d = _seg_dist(px, py, ax * kx, ay * ky, bx * kx, by * ky)
+                        if best_d is None or d < best_d:
+                            best, best_d = attrs, d
+        if best is None or best_d is None or best_d > max_m:
+            return None
+        return best, round(best_d)
+
+
+def _seg_dist(px, py, ax, ay, bx, by):
+    """Point-to-segment distance in the caller's (already scaled) units."""
+    dx, dy = bx - ax, by - ay
+    if dx == 0 and dy == 0:
+        return ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    cx, cy = ax + t * dx, ay + t * dy
+    return ((px - cx) ** 2 + (py - cy) ** 2) ** 0.5
 
 
 def main() -> int:
@@ -285,6 +362,7 @@ def main() -> int:
     rows = []
     outside = 0
     flood_covered = 0
+    flood_nearest_count = 0
     with rasterio.open(lw / "land_character_2025.tif") as class_src, rasterio.open(
         lw / "change_2017_2025.tif"
     ) as change_src:
@@ -321,6 +399,8 @@ def main() -> int:
                     outside += 1
             flood_zone = flood_subty = flood_dfirm = None
             flood_sfha = flood_bfe = None
+            flood_n_zone = flood_n_subty = None
+            flood_n_sfha = flood_n_m = None
             if c and flood_index is not None:
                 fa = flood_index.at(c[0], c[1])
                 if fa:
@@ -331,6 +411,14 @@ def main() -> int:
                     bfe = fa.get("STATIC_BFE")
                     flood_bfe = None if bfe in (None, -9999, -9999.0) else bfe
                     flood_covered += 1
+                else:
+                    near = flood_index.nearest(c[0], c[1])
+                    if near:
+                        n_attrs, flood_n_m = near
+                        flood_n_zone = n_attrs.get("FLD_ZONE")
+                        flood_n_subty = n_attrs.get("ZONE_SUBTY")
+                        flood_n_sfha = 1 if n_attrs.get("SFHA_TF") == "T" else 0
+                        flood_nearest_count += 1
             rows.append(
                 (
                     pin, clean(rec.get("MUN_NAME")), clean(rec.get("COUNTY")),
@@ -344,10 +432,11 @@ def main() -> int:
                     lat, lon, land_class, land_name, land_change,
                     hs_dist, hs_mean, in_window,
                     flood_zone, flood_subty, flood_sfha, flood_dfirm, flood_bfe,
+                    flood_n_zone, flood_n_subty, flood_n_sfha, flood_n_m,
                 )
             )
     con.executemany(
-        "INSERT OR REPLACE INTO parcels VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT OR REPLACE INTO parcels VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         rows,
     )
     if args.nfhl_vintage:
@@ -360,7 +449,9 @@ def main() -> int:
     con.close()
     size = out.stat().st_size
     print(f"wrote {out}: {n} parcels, {outside} outside Land Watch window, "
-          f"{flood_covered} with a baked flood zone, {size} bytes ({size/1e6:.2f} MB)")
+          f"{flood_covered} with a baked flood zone, "
+          f"{flood_nearest_count} with a baked nearest zone (NFHL no-polygon), "
+          f"{size} bytes ({size/1e6:.2f} MB)")
     return 0
 
 

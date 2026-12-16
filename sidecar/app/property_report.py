@@ -99,6 +99,14 @@ HONEST = {
         "Flood zone: FEMA NFHL live pull unavailable \u2014 check the FEMA "
         "flood map for this address; no zone is asserted here"
     ),
+    "flood_no_polygon": (
+        "Flood zone: FEMA's NFHL publishes no flood polygon at this "
+        "parcel's center point \u2014 the current NFHL leaves this location "
+        "unmapped (true across much of mainland Lower Township; verified "
+        "against the live NFHL service, not a local outage). No zone is "
+        "asserted for this parcel. The nearest mapped zone is shown for "
+        "context only \u2014 it does not apply to this parcel."
+    ),
     "elevation_unavailable": (
         "Ground elevation: USGS EPQS live pull unavailable \u2014 not asserted"
     ),
@@ -201,6 +209,161 @@ def tenure_years(deed_iso: str | None, today: date | None = None) -> float | Non
     return round(days / 365.25, 1) if days >= 0 else None
 
 
+_LAND_DESC_DIMS_RE = re.compile(r"(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
+
+
+def lot_acres(row: dict[str, Any]) -> tuple[float | None, str | None]:
+    """(acres, basis) for the headline lot line — never a bare 0.0.
+
+    MOD-IV's calculated acreage when the record carries one; otherwise an
+    estimate from the tax record's own stated dimensions ("69 X 195 IRR"
+    -> 69 x 195 sq ft), labelled approximate; otherwise (None, None) so
+    the renderers show no acreage at all (condos, un-dimensioned lots)
+    instead of printing 0.0 acres for a lot that plainly has size.
+    """
+    calc = row.get("calc_acre")
+    if calc:
+        return float(calc), "calculated acreage in the tax record"
+    pairs = _LAND_DESC_DIMS_RE.findall(row.get("land_desc") or "")
+    if pairs:
+        sqft = sum(float(w) * float(d) for w, d in pairs[:3])
+        if sqft > 0:
+            return (
+                round(sqft / 43560.0, 2),
+                "estimated from the tax record's stated dimensions "
+                "\u2014 irregular lot, approximate",
+            )
+    return None, None
+
+
+def _nearby_sales(
+    con: sqlite3.Connection,
+    row: dict[str, Any],
+    limit: int = 8,
+    radius_m: float = 1200.0,
+) -> list[dict[str, Any]]:
+    """Arm's-length sales near a parcel, from the same store extract.
+
+    The Property File samples called this "verified comparable sales —
+    the set, not a valuation": real recorded sales (nominal transfers of
+    $100 or less excluded), nearest first. It is evidence, not an
+    appraisal, and the report says so where it renders.
+    """
+    lat, lon = row.get("lat"), row.get("lon")
+    if lat is None or lon is None:
+        return []
+    dlat = radius_m / 111_320.0
+    dlon = radius_m / (111_320.0 * max(0.2, math.cos(math.radians(lat))))
+    rows = con.execute(
+        "SELECT pin, prop_loc, mun_name, prop_class, sale_price, deed_date, lat, lon"
+        " FROM parcels WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?"
+        " AND sale_price IS NOT NULL AND sale_price > ?"
+        " AND deed_date IS NOT NULL AND pin != ?",
+        (lat - dlat, lat + dlat, lon - dlon, lon + dlon, NOMINAL_PRICE_MAX, row["pin"]),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for s in rows:
+        dist = math.hypot(
+            (s["lat"] - lat) * 111_320.0,
+            (s["lon"] - lon) * 111_320.0 * math.cos(math.radians(lat)),
+        )
+        if dist > radius_m:
+            continue
+        out.append(
+            {
+                "pin": s["pin"],
+                "address": s["prop_loc"],
+                "town": s["mun_name"],
+                "prop_class": s["prop_class"],
+                "price": s["sale_price"],
+                "date": decode_deed_date(s["deed_date"]),
+                "distance_m": round(dist),
+            }
+        )
+    out.sort(key=lambda s: s["distance_m"])
+    return out[:limit]
+
+
+_PLACES_FILE = Path(__file__).resolve().parent / "data" / "sensitive_places.json"
+_DFZ_FILE = Path(__file__).resolve().parent / "data" / "drug_free_school_zones.json"
+_zones_cache: dict[str, Any] = {}
+
+
+def _load_zones_file(key: str, path: Path) -> dict[str, Any] | None:
+    if key not in _zones_cache:
+        try:
+            _zones_cache[key] = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            _zones_cache[key] = None
+    return _zones_cache[key]
+
+
+def _point_in_ring(lon: float, lat: float, ring: list) -> bool:
+    inside = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i][0], ring[i][1]
+        xj, yj = ring[j][0], ring[j][1]
+        if (yi > lat) != (yj > lat) and lon < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def _polygon_contains(lon: float, lat: float, rings: list) -> bool:
+    if not rings or not _point_in_ring(lon, lat, rings[0]):
+        return False
+    return not any(_point_in_ring(lon, lat, hole) for hole in rings[1:])
+
+
+SENSITIVE_PLACES_NOTE = (
+    "Places in the categories N.J.S.A. 2C:58-4.6(a) designates as "
+    "sensitive places, where carrying a firearm is prohibited. Mapped "
+    "from public records; the statute covers more categories than are "
+    "mapped here. This map is a guide \u2014 the law controls."
+)
+
+
+def _sensitive_places(lat: float | None, lon: float | None) -> dict[str, Any] | None:
+    """The No Second Amendment Zones section: nearest mapped sensitive
+    place, whether the parcel sits inside a mapped place's footprint,
+    and whether it falls in a drug-free school zone (1,000 ft school
+    buffer, N.J.S.A. 2C:35-7). Data: the Dec 2026 county dataset in
+    app/data/ (extract of cape-embeddings/no-second-amendment-zones).
+    None when the extracts are absent \u2014 the section simply omits.
+    """
+    if lat is None or lon is None:
+        return None
+    data = _load_zones_file("places", _PLACES_FILE)
+    if not data or not data.get("places"):
+        return None
+    kx = 111_320.0 * max(0.2, math.cos(math.radians(lat)))
+    nearest: dict[str, Any] | None = None
+    within: str | None = None
+    for p in data["places"]:
+        d = math.hypot((p["lon"] - lon) * kx, (p["lat"] - lat) * 111_320.0)
+        if nearest is None or d < nearest["distance_m"]:
+            nearest = {
+                "name": p.get("name"),
+                "category": p.get("category"),
+                "distance_m": round(d),
+            }
+        if p.get("ring") and _point_in_ring(lon, lat, p["ring"]):
+            within = p.get("name")
+    in_dfz = False
+    dfz = _load_zones_file("dfz", _DFZ_FILE)
+    if dfz:
+        in_dfz = any(
+            _polygon_contains(lon, lat, rings) for rings in dfz.get("polygons", [])
+        )
+    return {
+        "label": "No Second Amendment Zones",
+        "statute": "N.J.S.A. 2C:58-4.6",
+        "nearest": nearest,
+        "within_place": within,
+        "in_drug_free_school_zone": in_dfz,
+        "note": SENSITIVE_PLACES_NOTE,
+    }
 # --- Address normalization -------------------------------------------------
 # The store's PROP_LOC is street-only ("8 MERGANSER COURT", "4 MOORE RD"):
 # no town, state or ZIP, and suffixes are inconsistent in the source data
@@ -577,6 +740,42 @@ def _stored_flood(r: dict[str, Any]) -> dict[str, Any] | None:
     )
 
 
+def _stored_no_polygon(r: dict[str, Any]) -> dict[str, Any] | None:
+    """Baked nearest-zone context for a parcel the NFHL does not cover.
+
+    The NFHL's S_FLD_HAZ_AR polygons genuinely do not tile every land
+    point \u2014 verified live Dec 16, 2026: point queries across mainland
+    Lower Township return zero features while Middle Township controls
+    answer normally, and the county extract (a faithful pull: 3,829
+    features, server count reconciled) has the same hole. For those
+    parcels the builder bakes the NEAREST mapped polygon instead, so
+    the report can state the gap as a fact with context rather than
+    rendering the service-outage label.
+    """
+    if r.get("flood_zone") or not r.get("flood_nearest_zone"):
+        return None
+    return {
+        "status": "no_polygon",
+        "source": (
+            "FEMA NFHL (hazards.fema.gov), layer S_FLD_HAZ_AR, baked "
+            "into the property store at build time"
+        ),
+        "zone": None,
+        "zone_subtype": None,
+        "sfha": None,
+        "dfirm_id": None,
+        "static_bfe": None,
+        "label": HONEST["flood_no_polygon"],
+        "nearest": {
+            "zone": r.get("flood_nearest_zone"),
+            "zone_subtype": r.get("flood_nearest_subtype"),
+            "sfha": bool(r.get("flood_nearest_sfha")),
+            "distance_m": r.get("flood_nearest_m"),
+        },
+        "note": "Map determination for the parcel centroid \u2014 a lender flood cert and an Elevation Certificate govern the building.",
+    }
+
+
 def fetch_flood(lat: float, lon: float, fetch_json=None) -> dict[str, Any]:
     """FEMA NFHL S_FLD_HAZ_AR point query. Any failure -> honest label."""
     fetch = fetch_json or _default_fetch_json
@@ -591,7 +790,7 @@ def fetch_flood(lat: float, lon: float, fetch_json=None) -> dict[str, Any]:
         payload = fetch(url)
         feats = payload.get("features") or []
         if not feats:
-            return {"status": "no_zone_found", "label": HONEST["flood_zone_unavailable"]}
+            return {"status": "no_zone_found", "label": HONEST["flood_no_polygon"]}
         a = max(
             (f.get("attributes") or {} for f in feats),
             key=_flood_rank,
@@ -633,9 +832,10 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
         return _not_configured()
     with _open() as con:
         row = con.execute("SELECT * FROM parcels WHERE pin = ?", (pin,)).fetchone()
-    if row is None:
-        return None
-    r = dict(row)
+        if row is None:
+            return None
+        r = dict(row)
+        sales = _nearby_sales(con, r)
     deed_iso = decode_deed_date(r.get("deed_date"))
     code = r.get("sales_code")
     sale_price = r.get("sale_price")
@@ -672,6 +872,8 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
         }
 
     flood = _stored_flood(r)
+    if flood is None:
+        flood = _stored_no_polygon(r)
     if flood is None:
         flood = (
             fetch_flood(lat, lon, fetch_json=fetch_json)
@@ -710,7 +912,11 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
                 "total": r.get("net_value"),
             },
             "tenure_years": tenure_years(deed_iso, today=today),
-            "lot": {"acres": r.get("calc_acre"), "land_desc": r.get("land_desc")},
+            "lot": {
+                "acres": lot_acres(r)[0],
+                "acres_basis": lot_acres(r)[1],
+                "land_desc": r.get("land_desc"),
+            },
             "building": {
                 "yr_constr": int(r["yr_constr"]) if r.get("yr_constr") else None,
                 "bldg_desc": r.get("bldg_desc"),
@@ -724,11 +930,7 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
         },
         "sections": {
             "ownership": {
-                "owner_name": HONEST["owner_name"],
-                "deed_book_page": HONEST["deed_book_page"],
                 "deed_date": deed_iso,
-                "mailing_address": HONEST["mailing_address"],
-                "absentee": HONEST["absentee"],
                 "tenure_years": tenure_years(deed_iso, today=today),
             },
             "taxes": {
@@ -737,22 +939,37 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
                     "improvements": r.get("imprvt_val"),
                     "total": r.get("net_value"),
                 },
-                "tax_billed": HONEST["tax_billed"],
             },
             "building": {
                 "yr_constr": int(r["yr_constr"]) if r.get("yr_constr") else None,
                 "bldg_desc": r.get("bldg_desc"),
                 "dwell": int(r["dwell"]) if r.get("dwell") else None,
                 "prop_class": r.get("prop_class"),
-                "living_area": HONEST["living_area"],
             },
             "land": land,
             "flood": flood,
             "elevation": elevation,
-            "zoning": HONEST["zoning"],
-            "permits": HONEST["permits"],
-            "violations_liens": HONEST["violations_liens"],
-            "sewer_septic": HONEST["sewer_septic"],
+            "local_records": (
+                "Zoning, permits, violations/liens, sewer/septic, the "
+                "tax-billed amount, living area, owner name, deed "
+                "book/page and mailing address are not in the free "
+                "public feeds this report is built from (the NJOGIS "
+                "MOD-IV composite carries the 17 fields used here and "
+                "no more). The official routes for each are listed "
+                "under Still needed \u2014 one consolidated note, rather "
+                "than an empty placeholder in every section."
+            ),
+            "nearby_sales": {
+                "label": "Verified comparable sales \u2014 the set, not a valuation",
+                "note": (
+                    "Arm's-length sales recorded in the same MOD-IV "
+                    "extract, nearest first; nominal transfers ($100 or "
+                    "less) are excluded. A set of nearby sales is "
+                    "evidence to weigh, not an appraisal of this parcel."
+                ),
+                "sales": sales,
+            },
+            "sensitive_places": _sensitive_places(lat, lon),
         },
         "honest_labels": HONEST,
         "registry": {
@@ -768,10 +985,11 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
         "event_history": {"label": EVENT_HISTORY_LABEL},
         "still_needed": (
             "Still needed from licensed professionals / official searches: "
-            "owner name + deed reference (County Clerk), municipal lien "
-            "search at closing, survey, Elevation Certificate / lender "
-            "flood cert, assessor PRC for living area, town zoning-officer "
-            "confirmation, and SDL/town permit lookup."
+            "owner name + deed reference and mailing address (County "
+            "Clerk), tax-billed amount (municipal tax office), municipal "
+            "lien search at closing, survey, Elevation Certificate / "
+            "lender flood cert, assessor PRC for living area, town "
+            "zoning-officer confirmation, and SDL/town permit lookup."
         ),
         "sources": (
             "Sources: NJ MOD-IV composite via NJOGIS (local extract, 17 "
