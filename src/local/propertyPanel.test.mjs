@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import {
   fetchParcelAtPoint,
   fetchPropertyReport,
+  focusPropertyParcel,
+  propertyFocusTarget,
   propertyPickNoticeHtml,
   propertyPickTarget,
   propertyReportHtml,
@@ -10,6 +12,7 @@ import {
   queuePropertyReport,
   renderPropertyTab,
   searchPropertyReports,
+  setPropertyFocusHandler,
 } from './propertyPanel.js';
 
 const SAMPLE_REPORT = {
@@ -217,5 +220,65 @@ test('a queued report renders into the tab on open (the map-pick landing)', asyn
     assert.match(regions.report.innerHTML, /At a glance/);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('search results carry the parcel position for the map pin', () => {
+  const html = propertySearchResultsHtml(
+    {
+      ok: true,
+      results: [
+        {
+          pin: '0505_496.29_13',
+          address: '8 MERGANSER COURT',
+          town: 'LOWER TWP',
+          prop_class: '2',
+          lat: 38.977,
+          lon: -74.958,
+        },
+        {
+          pin: '0506_12_1',
+          address: '4 MOORE RD',
+          town: 'MIDDLE TWP',
+          prop_class: '15C',
+        },
+      ],
+    },
+    'merganser',
+  );
+  assert.match(html, /data-lat="38\.977" data-lon="-74\.958"/);
+  assert.equal((html.match(/data-lat=/g) || []).length, 1);
+});
+
+test('the focus target reads stubs and reports, and refuses non-positions', () => {
+  assert.deepEqual(
+    propertyFocusTarget({ lat: 38.977, lon: -74.958, address: '8 MERGANSER COURT' }),
+    { lat: 38.977, lon: -74.958, label: '8 MERGANSER COURT' },
+  );
+  assert.deepEqual(
+    propertyFocusTarget({
+      centroid: { lat: 39.0826, lon: -74.8235 },
+      address: '4 MOORE RD',
+    }),
+    { lat: 39.0826, lon: -74.8235, label: '4 MOORE RD' },
+  );
+  assert.equal(propertyFocusTarget({}), null);
+  assert.equal(propertyFocusTarget({ lat: 'x', lon: -74.9 }), null);
+  assert.equal(propertyFocusTarget(null), null);
+});
+
+test('focus requests reach the registered map handler with the fly choice', () => {
+  const seen = [];
+  setPropertyFocusHandler((target, opts) => seen.push([target, opts]));
+  try {
+    const t = focusPropertyParcel({ lat: 38.977, lon: -74.958, address: '8 MERGANSER COURT' });
+    assert.equal(t.label, '8 MERGANSER COURT');
+    focusPropertyParcel({ lat: 39.0826, lon: -74.8235 }, { fly: false });
+    assert.equal(focusPropertyParcel({}), null);
+    assert.equal(seen.length, 2);
+    assert.deepEqual(seen[0][1], { fly: true });
+    assert.deepEqual(seen[1][1], { fly: false });
+  } finally {
+    setPropertyFocusHandler(null);
   }
 });
