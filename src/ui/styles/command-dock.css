@@ -217,7 +217,7 @@
 
 /* Keep required map attribution clear of the full-width command surface. */
 body:not(.ui-clean-view):not(.recording-mode) #cesium-credits {
-  bottom: calc(2vh + 7rem + var(--world-timeline-lift, 0px));
+  bottom: calc(2vh + 5.6rem + var(--world-timeline-lift, 0px));
 }
 
 body:not(.ui-clean-view):not(.recording-mode):has(
@@ -245,11 +245,11 @@ body.recording-mode #cesium-credits {
 }
 
 #intel-hud[data-variant='minimal'] .hud-bottom-left {
-  bottom: calc(2vh + 7.5rem + var(--world-timeline-lift, 0px));
+  bottom: calc(2vh + 6.1rem + var(--world-timeline-lift, 0px));
 }
 
 #intel-hud[data-variant='minimal'] .hud-bottom-bar {
-  bottom: calc(2vh + 11.5rem + var(--world-timeline-lift, 0px));
+  bottom: calc(2vh + 10.1rem + var(--world-timeline-lift, 0px));
 }
 
 @media (max-width: 980px) {
