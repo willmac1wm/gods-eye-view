@@ -10,6 +10,7 @@ Samples (property-file/SOURCES.md, verified Dec 13 2026):
                    39.2903,-74.5556, OUTSIDE the Land Watch grid (ends
                    74.597W) — land fields must be null + honest label.
 """
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -82,7 +83,11 @@ def test_headline_figures_match_published_sheets(tmp_path, monkeypatch):
     assert a["headline"]["assessment"] == {
         "land": 95000.0, "improvements": 239600.0, "total": 334600.0}
     assert a["block_lot"] == {"mun_code": "0504", "block": "94", "lot": "6"}
-    assert a["headline"]["lot"] == {"acres": 0.4, "land_desc": ".40AC"}
+    assert a["headline"]["lot"] == {
+        "acres": 0.4,
+        "acres_basis": "calculated acreage in the tax record",
+        "land_desc": ".40AC",
+    }
     assert a["headline"]["building"]["yr_constr"] == 1999
     b = pr.report("0508_70.25_23", fetch_json=_fema_ok)
     assert b["headline"]["last_sale"]["price"] == 2025000.0
@@ -113,13 +118,22 @@ def test_land_inside_and_outside_grid(tmp_path, monkeypatch):
 def test_honest_labels_present(tmp_path, monkeypatch):
     _fixture(tmp_path, monkeypatch)
     a = pr.report("0504_94_6", fetch_json=_fema_ok)
-    blob = str(a)
-    assert "County Clerk" in a["sections"]["ownership"]["owner_name"]
-    assert "not in local extract" in a["sections"]["taxes"]["tax_billed"]
-    assert "SDL" in a["sections"]["permits"]
-    assert "lien search" in a["sections"]["violations_liens"]
-    assert "PRC" in a["sections"]["building"]["living_area"]
-    assert "zoning officer" in a["sections"]["zoning"]
+    # Dec 16, 2026 consolidation: fields with no free-feed source no
+    # longer sit as a placeholder string in every section. One
+    # consolidated local_records note names them all, and the official
+    # routes live in still_needed.
+    note = a["sections"]["local_records"]
+    for missing in ("Zoning", "permits", "sewer/septic", "tax-billed",
+                    "living area", "owner name", "deed", "mailing address"):
+        assert missing in note, missing
+    assert "County Clerk" in a["still_needed"]
+    assert "assessor PRC for living area" in a["still_needed"]
+    assert "zoning-officer" in a["still_needed"]
+    assert "owner_name" not in a["sections"]["ownership"]
+    assert "tax_billed" not in a["sections"]["taxes"]
+    assert "living_area" not in a["sections"]["building"]
+    assert "zoning" not in a["sections"]
+    assert "sewer_septic" not in a["sections"]
     assert "not a title commitment" in a["disclaimer"]
     assert "No storm/fire events keyed to this parcel" in a["event_history"]["label"]
 
@@ -278,3 +292,115 @@ def test_live_flood_picks_most_severe_zone(tmp_path, monkeypatch):
     f = a["headline"]["flood"]
     assert f["status"] == "live"
     assert f["zone"] == "AE" and f["sfha"] is True and f["static_bfe"] == 9
+
+
+# --- Dec 16 report-completeness pass -------------------------------------
+
+def test_lot_acres_never_a_bare_zero():
+    acres, basis = pr.lot_acres({"calc_acre": 0.0, "land_desc": "69 X 195 IRR"})
+    assert acres == 0.31
+    assert "stated dimensions" in basis
+    acres, basis = pr.lot_acres({"calc_acre": 2.5, "land_desc": "WHATEVER"})
+    assert acres == 2.5 and "calculated acreage" in basis
+    acres, basis = pr.lot_acres({"calc_acre": 0.0, "land_desc": "CONDO"})
+    assert acres is None and basis is None
+    acres, _ = pr.lot_acres({"calc_acre": None, "land_desc": "60X110 IRR"})
+    assert acres == 0.15
+
+
+SCHEMA_NEAREST = SCHEMA_FLOOD.replace(
+    "flood_dfirm_id TEXT, flood_static_bfe REAL\n);",
+    "flood_dfirm_id TEXT, flood_static_bfe REAL,\n"
+    "  flood_nearest_zone TEXT, flood_nearest_subtype TEXT,\n"
+    "  flood_nearest_sfha INTEGER, flood_nearest_m REAL\n);",
+)
+
+
+def test_report_no_polygon_flood_uses_baked_nearest(tmp_path, monkeypatch):
+    row = list(ROW_WAWA)
+    row[1] = "LOWER TWP"
+    row[16] = "8 MERGANSER COURT"
+    row[17], row[18] = 38.9937, -74.9289
+    row = tuple(row) + ("AE", None, 1, 1430.0)
+    db = tmp_path / "property_store.sqlite"
+    con = sqlite3.connect(str(db))
+    con.executescript(SCHEMA_NEAREST)
+    con.executemany(
+        "INSERT INTO parcels VALUES (" + ",".join("?" * 34) + ")", [row]
+    )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(pr, "_STORE_FILE", db)
+
+    def boom(url):
+        raise AssertionError("no live call expected for a baked determination")
+
+    a = pr.report("0504_244_8.01", fetch_json=boom)
+    f = a["sections"]["flood"]
+    assert f["status"] == "no_polygon"
+    assert f["zone"] is None
+    assert f["nearest"]["zone"] == "AE"
+    assert f["nearest"]["distance_m"] == 1430.0
+    assert "no flood polygon" in f["label"]
+
+
+def test_report_nearby_sales_excludes_nominal_and_far(tmp_path, monkeypatch):
+    base = list(ROW_WAWA)
+
+    def mk(pin, loc, lat, lon, price, deed):
+        r = list(base)
+        r[0], r[16], r[17], r[18], r[10], r[11] = pin, loc, lat, lon, price, deed
+        return tuple(r)
+
+    rows = [
+        mk("0504_1_1", "1 TARGET ST", 39.0, -74.9, 400000, "200601"),
+        mk("0504_1_2", "3 TARGET ST", 39.0005, -74.9, 320000, "150630"),
+        mk("0504_1_3", "5 TARGET ST", 39.0006, -74.9, 1, "240101"),
+        mk("0504_1_4", "9 FAR ST", 39.05, -74.9, 500000, "230101"),
+    ]
+    _fixture_flood(tmp_path, monkeypatch, rows)
+    a = pr.report("0504_1_1", fetch_json=lambda url: {"features": []})
+    sales = a["sections"]["nearby_sales"]["sales"]
+    assert [s["address"] for s in sales] == ["3 TARGET ST"]
+    assert sales[0]["price"] == 320000
+    assert sales[0]["date"] == "2015-06-30"
+    assert sales[0]["distance_m"] < 1200
+
+
+def test_fetch_flood_no_features_gets_no_polygon_label():
+    f = pr.fetch_flood(38.9937, -74.9289, fetch_json=lambda url: {"features": []})
+    assert f["status"] == "no_zone_found"
+    assert f["label"] == pr.HONEST["flood_no_polygon"]
+
+
+def test_sensitive_places_section(tmp_path, monkeypatch):
+    places = {
+        "places": [
+            {"name": "Near School", "category": "School",
+             "statute": "N.J.S.A. 2C:58-4.6(a)(7)", "lat": 39.0, "lon": -74.897},
+            {"name": "Big Park", "category": "Park / recreation area",
+             "statute": "N.J.S.A. 2C:58-4.6(a)(17)", "lat": 39.0, "lon": -74.9,
+             "ring": [[-74.91, 38.99], [-74.89, 38.99], [-74.89, 39.01],
+                      [-74.91, 39.01], [-74.91, 38.99]]},
+        ]
+    }
+    dfz = {"polygons": [[[[-74.905, 38.995], [-74.895, 38.995],
+                          [-74.895, 39.005], [-74.905, 39.005],
+                          [-74.905, 38.995]]]]}
+    pf = tmp_path / "places.json"
+    pf.write_text(json.dumps(places), encoding="utf-8")
+    df = tmp_path / "dfz.json"
+    df.write_text(json.dumps(dfz), encoding="utf-8")
+    monkeypatch.setattr(pr, "_PLACES_FILE", pf)
+    monkeypatch.setattr(pr, "_DFZ_FILE", df)
+    pr._zones_cache.clear()
+    s = pr._sensitive_places(39.0, -74.9)
+    assert s is not None
+    assert s["within_place"] == "Big Park"
+    assert s["in_drug_free_school_zone"] is True
+    assert s["nearest"]["name"] == "Big Park"  # centroid distance 0
+    s2 = pr._sensitive_places(39.05, -74.9)
+    assert s2["within_place"] is None
+    assert s2["in_drug_free_school_zone"] is False
+    assert s2["nearest"]["name"] in ("Near School", "Big Park")
+    pr._zones_cache.clear()

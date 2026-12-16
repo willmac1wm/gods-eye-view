@@ -50,14 +50,37 @@ export async function fetchParcelAtPoint(lat, lon, fetchImpl = fetch) {
   return res.json();
 }
 
+/** One field value as readable text — objects flatten to "key: value"
+ * lines, never raw JSON (the report model nests: nearest_hotspot, the
+ * flood determination, the no-polygon nearest zone). */
+function fmtFieldValue(v) {
+  if (v == null) return '—';
+  if (Array.isArray(v)) {
+    if (!v.length) return '—';
+    if (v.every((x) => x == null || typeof x !== 'object')) {
+      return v.map((x) => escapeHtml(x ?? '—')).join(', ');
+    }
+    return v.map((x) => fmtFieldValue(x)).join(' · ');
+  }
+  if (typeof v === 'object') {
+    const parts = Object.entries(v)
+      .filter(([, x]) => x != null && x !== '')
+      .map(
+        ([k, x]) =>
+          `${escapeHtml(k.replace(/_/g, ' '))}: ${typeof x === 'object' ? fmtFieldValue(x) : escapeHtml(x)}`,
+      );
+    return parts.length ? parts.join(' · ') : '—';
+  }
+  return escapeHtml(v);
+}
+
 function fieldRows(obj) {
   if (!obj || typeof obj !== 'object') return '';
   return Object.entries(obj)
-    .map(([k, v]) => {
-      const val =
-        v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '—');
-      return `<div><dt>${escapeHtml(k.replace(/_/g, ' '))}</dt><dd>${escapeHtml(val)}</dd></div>`;
-    })
+    .map(
+      ([k, v]) =>
+        `<div><dt>${escapeHtml(k.replace(/_/g, ' '))}</dt><dd>${fmtFieldValue(v)}</dd></div>`,
+    )
     .join('');
 }
 
@@ -67,37 +90,57 @@ function card(title, innerHtml) {
 }
 
 /**
- * The report model → panel HTML. Same content as the standalone page
- * (headline facts, sale, assessment, building, land, flood, ownership,
- * history, gaps, registry), rendered with the panel's own card styles.
+ * The report model → panel HTML, consuming the sidecar's actual model
+ * (nested headline.last_sale / assessment / lot, sections.*, registry,
+ * still_needed) — the same model the standalone /property page renders.
+ * An earlier panel renderer read a flat headline shape the API never
+ * sent, so the tab showed dashes where the page showed facts; the test
+ * fixture now mirrors the API model so the two cannot drift apart
+ * silently again.
  */
 export function propertyReportHtml(d) {
   if (!d || typeof d !== 'object') return '';
   const h = d.headline || {};
+  const s = d.sections || {};
+  const ls = h.last_sale || {};
+  const flood = s.flood || h.flood || {};
+  const elev = s.elevation || h.elevation || {};
+  const floodLine =
+    flood.status === 'stored' || flood.status === 'live'
+      ? 'Zone ' + (flood.zone || '—') + (flood.sfha ? ' · SFHA' : '')
+      : flood.status === 'no_polygon'
+        ? 'No NFHL polygon at this parcel' +
+          (flood.nearest
+            ? ' — nearest mapped: Zone ' +
+              (flood.nearest.zone || '—') +
+              (flood.nearest.distance_m != null
+                ? ', ' + num(flood.nearest.distance_m) + ' m away'
+                : '')
+            : '')
+        : flood.label || '—';
   const glance = [
     [
       'Last sale',
-      h.last_sale_price != null
-        ? money(h.last_sale_price) +
-          (h.last_sale_date ? ' · ' + h.last_sale_date : '')
+      ls.price != null
+        ? money(ls.price) +
+          (ls.date ? ' · ' + ls.date : '') +
+          (ls.nominal ? ' (nominal transfer)' : '')
         : '—',
     ],
-    ['Assessed value', money(h.assessed_value)],
+    ['Assessed value', money(h.assessment?.total)],
+    ['Tenure', h.tenure_years != null ? h.tenure_years + ' years' : '—'],
     [
-      'Annual tax',
-      h.annual_tax != null
-        ? money(h.annual_tax) + (h.tax_note ? ' — ' + h.tax_note : '')
-        : '—',
+      'Lot',
+      h.lot?.acres != null
+        ? h.lot.acres +
+          ' acres' +
+          (h.lot.acres_basis ? ' — ' + h.lot.acres_basis : '')
+        : h.lot?.land_desc || '—',
     ],
-    [
-      'Living area',
-      h.living_area_sqft != null ? num(h.living_area_sqft) + ' sq ft' : '—',
-    ],
-    ['Lot', h.lot_acres != null ? h.lot_acres + ' acres' : '—'],
-    ['Flood zone', h.flood_zone || '—'],
+    ['Flood', floodLine],
     [
       'Ground elevation',
-      h.ground_elevation_ft != null ? h.ground_elevation_ft + ' ft' : '—',
+      elev.elevation_ft != null ? elev.elevation_ft + ' ft' : '—',
     ],
   ]
     .map(
@@ -105,49 +148,78 @@ export function propertyReportHtml(d) {
         `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`,
     )
     .join('');
-  const history =
-    Array.isArray(d.event_history) && d.event_history.length
-      ? '<ul>' +
-        d.event_history
-          .map(
-            (e) =>
-              `<li>${escapeHtml(e.date || '')} — ${escapeHtml(e.event || '')}${e.detail ? ' · ' + escapeHtml(e.detail) : ''}</li>`,
-          )
-          .join('') +
-        '</ul>'
-      : '';
-  const gaps =
-    Array.isArray(d.data_gaps) && d.data_gaps.length
+  const nearby =
+    s.nearby_sales && Array.isArray(s.nearby_sales.sales)
       ? card(
-          'Still needed',
-          '<ul>' +
-            d.data_gaps.map((g) => `<li>${escapeHtml(g)}</li>`).join('') +
-            '</ul>',
+          s.nearby_sales.label || 'Nearby sales',
+          (s.nearby_sales.note
+            ? `<p>${escapeHtml(s.nearby_sales.note)}</p>`
+            : '') +
+            (s.nearby_sales.sales.length
+              ? '<ul>' +
+                s.nearby_sales.sales
+                  .map(
+                    (x) =>
+                      `<li>${escapeHtml(x.address || '')}${x.town ? ' (' + escapeHtml(x.town) + ')' : ''} — ${escapeHtml(money(x.price))}${x.date ? ' · ' + escapeHtml(x.date) : ''}${x.distance_m != null ? ' · ' + escapeHtml(x.distance_m) + ' m away' : ''}</li>`,
+                  )
+                  .join('') +
+                '</ul>'
+              : '<p>No arm’s-length sales recorded nearby in the current extract.</p>'),
         )
       : '';
-  const sources =
-    Array.isArray(d.sources) && d.sources.length
-      ? `<p class="gev-local-note">${d.sources
-          .map((s) => escapeHtml(s.name || ''))
-          .filter(Boolean)
-          .join(' · ')}</p>`
+  const history = d.event_history?.label
+    ? `<p>${escapeHtml(d.event_history.label)}</p>`
+    : '';
+  const sensitive =
+    s.sensitive_places && typeof s.sensitive_places === 'object'
+      ? card(
+          s.sensitive_places.label || 'No Second Amendment Zones',
+          (s.sensitive_places.within_place
+            ? `<p>This parcel is inside the mapped footprint of ${escapeHtml(s.sensitive_places.within_place)}.</p>`
+            : '') +
+            (s.sensitive_places.nearest
+              ? `<p>Nearest mapped place: ${escapeHtml(s.sensitive_places.nearest.name || '')}${s.sensitive_places.nearest.category ? ' (' + escapeHtml(s.sensitive_places.nearest.category) + ')' : ''}${s.sensitive_places.nearest.distance_m != null ? ' — ' + escapeHtml(s.sensitive_places.nearest.distance_m) + ' m away' : ''}</p>`
+              : '') +
+            `<p>${s.sensitive_places.in_drug_free_school_zone ? 'In a drug-free school zone (within 1,000 ft of a school) — N.J.S.A. 2C:35-7.' : 'Not in a mapped drug-free school zone.'}</p>` +
+            (s.sensitive_places.note
+              ? `<p>${escapeHtml(s.sensitive_places.note)}</p>`
+              : ''),
+        )
       : '';
+  const gaps = d.still_needed
+    ? card('Still needed', `<p>${escapeHtml(d.still_needed)}</p>`)
+    : '';
+  const localRecords =
+    typeof s.local_records === 'string' && s.local_records
+      ? card('Local records', `<p>${escapeHtml(s.local_records)}</p>`)
+      : '';
+  const registry = d.registry?.line
+    ? card('Registry check', `<p>${escapeHtml(d.registry.line)}</p>`)
+    : '';
+  const sources =
+    typeof d.sources === 'string' && d.sources
+      ? `<p class="gev-local-note">${escapeHtml(d.sources)}</p>`
+      : '';
+  const bl = d.block_lot || {};
   return `
-    <p class="gev-local-meta"><span>${escapeHtml(d.town || '')}</span><span>Block ${escapeHtml(d.block ?? '—')} · Lot ${escapeHtml(d.lot ?? '—')}</span><span>PIN ${escapeHtml(d.pin || '')}</span>${d.property_class ? `<span class="gev-local-badge" data-tone="info">Class ${escapeHtml(d.property_class)}</span>` : ''}</p>
+    <p class="gev-local-meta"><span>${escapeHtml(d.town || '')}</span><span>Block ${escapeHtml(bl.block ?? '—')} · Lot ${escapeHtml(bl.lot ?? '—')}</span><span>PIN ${escapeHtml(d.pin || '')}</span>${h.building?.prop_class ? `<span class="gev-local-badge" data-tone="info">Class ${escapeHtml(h.building.prop_class)}</span>` : ''}</p>
     <div class="gev-local-cards">
       ${card('At a glance', `<dl class="gev-local-fields">${glance}</dl>`)}
-      ${card('Last sale', `<dl class="gev-local-fields">${fieldRows(d.last_sale)}</dl>`)}
-      ${card('Assessment & tax', `<dl class="gev-local-fields">${fieldRows(d.assessment)}</dl>`)}
-      ${card('Building', `<dl class="gev-local-fields">${fieldRows(d.building)}</dl>`)}
-      ${card('The land', `<dl class="gev-local-fields">${fieldRows(d.land)}</dl>`)}
-      ${card('Flood & elevation', `<dl class="gev-local-fields">${fieldRows(d.flood_and_elevation)}</dl>`)}
-      ${card('Ownership & records', `<dl class="gev-local-fields">${fieldRows(d.ownership)}</dl>`)}
+      ${card('Last sale', `<dl class="gev-local-fields">${fieldRows({ price: ls.price != null ? money(ls.price) : null, date: ls.date, sales_code: ls.sales_code, note: ls.code_note })}</dl>`)}
+      ${card('Assessment & tax', `<dl class="gev-local-fields">${fieldRows({ land: s.taxes?.assessment?.land != null ? money(s.taxes.assessment.land) : null, improvements: s.taxes?.assessment?.improvements != null ? money(s.taxes.assessment.improvements) : null, total: s.taxes?.assessment?.total != null ? money(s.taxes.assessment.total) : null })}</dl>`)}
+      ${card('Building', `<dl class="gev-local-fields">${fieldRows(s.building)}</dl>`)}
+      ${card('The land', `<dl class="gev-local-fields">${fieldRows(s.land)}</dl>`)}
+      ${card('Flood & elevation', `<dl class="gev-local-fields">${fieldRows({ flood: floodLine, flood_note: flood.note || flood.label, elevation: elev.elevation_ft != null ? elev.elevation_ft + ' ft' : elev.label, elevation_note: elev.note })}</dl>`)}
+      ${card('Ownership & records', `<dl class="gev-local-fields">${fieldRows(s.ownership)}</dl>`)}
       ${card('Event history', history)}
     </div>
+    ${nearby}
+    ${sensitive}
+    ${localRecords}
     ${gaps}
-    ${card('Registry check', `<dl class="gev-local-fields">${fieldRows(d.registry_check)}</dl>`)}
+    ${registry}
     ${sources}
-    <p class="gev-local-note">Planning-grade compilation from public records — not a survey, appraisal, title search or legal opinion. Owner name is not in any free public feed for these parcels. <a href="/property?pin=${encodeURIComponent(d.pin || '')}" target="_blank" rel="noopener">Open the printable report</a></p>`;
+    <p class="gev-local-note">${escapeHtml(d.disclaimer || 'Planning-grade compilation from public records — not a survey, appraisal, title search or legal opinion.')} <a href="/property?pin=${encodeURIComponent(d.pin || '')}" target="_blank" rel="noopener">Open the printable report</a></p>`;
 }
 
 /** Search outcome → results list HTML (or the honest empty state). */

@@ -44,10 +44,24 @@ function tile(label, value) {
 function card(title, body) {
   return '<section class="card"><h2>' + esc(title) + '</h2>' + body + '</section>';
 }
+function fmtVal(v) {
+  if (v == null) return '—';
+  if (Array.isArray(v)) {
+    if (!v.length) return '—';
+    if (v.every((x) => x == null || typeof x !== 'object')) return v.map((x) => esc(x ?? '—')).join(', ');
+    return '<ul>' + v.map((x) => '<li>' + fmtVal(x) + '</li>').join('') + '</ul>';
+  }
+  if (typeof v === 'object') {
+    const parts = Object.entries(v)
+      .filter(([, x]) => x != null && x !== '')
+      .map(([k, x]) => esc(k.replaceAll('_', ' ')) + ': ' + (typeof x === 'object' ? fmtVal(x) : esc(x)));
+    return parts.length ? parts.join(' · ') : '—';
+  }
+  return esc(v);
+}
 function rows(obj) {
   return '<dl>' + Object.entries(obj).map(([k, v]) =>
-    '<div><dt>' + esc(k.replaceAll('_', ' ')) + '</dt><dd>' + esc(
-      typeof v === 'object' && v !== null ? JSON.stringify(v) : (v ?? '—')) + '</dd></div>').join('') + '</dl>';
+    '<div><dt>' + esc(k.replaceAll('_', ' ')) + '</dt><dd>' + fmtVal(v) + '</dd></div>').join('') + '</dl>';
 }
 async function loadReport(pin) {
   $('#report').innerHTML = '<p>Loading report…</p>';
@@ -55,15 +69,17 @@ async function loadReport(pin) {
   const d = await r.json();
   if (!d.ok) { $('#report').innerHTML = '<p>' + esc(d.note || d.error || 'Report unavailable.') + '</p>'; return; }
   const h = d.headline;
-  const floodTile = (h.flood.status === 'live' || h.flood.status === 'stored') ? ('Zone ' + (h.flood.zone || '—') + (h.flood.sfha ? ' · SFHA' : ' · not SFHA')) : h.flood.label;
+  const floodTile = (h.flood.status === 'live' || h.flood.status === 'stored') ? ('Zone ' + (h.flood.zone || '—') + (h.flood.sfha ? ' · SFHA' : ' · not SFHA')) : (h.flood.status === 'no_polygon' ? 'No NFHL polygon here — see Flood & elevation' : h.flood.label);
+  const lotTile = h.lot && h.lot.acres != null ? (h.lot.acres + ' acres' + (h.lot.land_desc ? ' (' + h.lot.land_desc + ')' : '')) : (h.lot && h.lot.land_desc ? h.lot.land_desc : '—');
   const landTile = h.land.in_window ? (h.land.character_class || '—') : h.land.label;
   const tiles = [
     tile('Flood', floodTile),
     tile('Assessment (total)', money(h.assessment.total)),
     tile('Last sale', h.last_sale.nominal ? ('Nominal transfer' + (h.last_sale.date ? ' · ' + h.last_sale.date : '')) : money(h.last_sale.price) + (h.last_sale.date ? ' · ' + h.last_sale.date : '')),
-    tile('Sewer / septic', d.sections.sewer_septic),
+    tile('Local records', 'Not in free feeds — see Still needed'),
     tile('Land character', landTile),
     tile('Tenure', h.tenure_years == null ? '—' : h.tenure_years + ' years'),
+    tile('Lot', lotTile),
   ].join('');
   const registry = card('Registry check',
     '<p>' + esc(d.registry.line) + '</p><ul>' +
@@ -80,12 +96,23 @@ async function loadReport(pin) {
     ' · PIN ' + esc(d.pin) + '</p><p class="disclaimer">' + esc(d.disclaimer) + '</p></header>' +
     '<div class="tiles">' + tiles + '</div>' +
     card('Last sale', rows({ price: money(h.last_sale.price), date: h.last_sale.date, sales_code: h.last_sale.sales_code, note: h.last_sale.code_note })) +
-    card('Assessment', rows({ land: money(h.assessment.land), improvements: money(h.assessment.improvements), total: money(h.assessment.total), tax_billed: d.sections.taxes.tax_billed })) +
+    card('Assessment', rows({ land: money(h.assessment.land), improvements: money(h.assessment.improvements), total: money(h.assessment.total) })) +
     card('Building', rows(d.sections.building)) +
     card('Land (Land Watch)', rows(h.land)) +
     card('Flood & elevation', rows({ flood: h.flood, elevation: h.elevation })) +
     card('Ownership', rows(d.sections.ownership)) +
+    (d.sections.nearby_sales ? card(d.sections.nearby_sales.label || 'Nearby sales',
+      (d.sections.nearby_sales.note ? '<p>' + esc(d.sections.nearby_sales.note) + '</p>' : '') +
+      (Array.isArray(d.sections.nearby_sales.sales) && d.sections.nearby_sales.sales.length
+        ? '<ul>' + d.sections.nearby_sales.sales.map((x) => '<li>' + esc(x.address || '') + (x.town ? ' (' + esc(x.town) + ')' : '') + ' — ' + money(x.price) + (x.date ? ' · ' + esc(x.date) : '') + (x.distance_m != null ? ' · ' + esc(x.distance_m) + ' m away' : '') + '</li>').join('') + '</ul>'
+        : '<p>No arm\u2019s-length sales recorded nearby in the current extract.</p>')) : '') +
     card('Event history', '<p>' + esc(d.event_history.label) + '</p>') +
+    (d.sections.local_records ? card('Local records', '<p>' + esc(d.sections.local_records) + '</p>') : '') +
+    (d.sections.sensitive_places ? card(d.sections.sensitive_places.label || 'No Second Amendment Zones',
+      (d.sections.sensitive_places.within_place ? '<p>This parcel is inside the mapped footprint of ' + esc(d.sections.sensitive_places.within_place) + '.</p>' : '') +
+      (d.sections.sensitive_places.nearest ? '<p>Nearest mapped place: ' + esc(d.sections.sensitive_places.nearest.name || '') + (d.sections.sensitive_places.nearest.category ? ' (' + esc(d.sections.sensitive_places.nearest.category) + ')' : '') + (d.sections.sensitive_places.nearest.distance_m != null ? ' — ' + esc(d.sections.sensitive_places.nearest.distance_m) + ' m away' : '') + '</p>' : '') +
+      '<p>' + (d.sections.sensitive_places.in_drug_free_school_zone ? 'In a drug-free school zone (within 1,000 ft of a school) — N.J.S.A. 2C:35-7.' : 'Not in a mapped drug-free school zone.') + '</p>' +
+      (d.sections.sensitive_places.note ? '<p>' + esc(d.sections.sensitive_places.note) + '</p>' : '')) : '') +
     '<section class="card flag"><h2>' + esc(${JSON.stringify(STILL_NEEDED_HEADING)}) + '</h2><p>' + esc(d.still_needed) + '</p></section>' +
     registry +
     '<footer class="sources"><p>' + esc(d.sources) + '</p>' +
