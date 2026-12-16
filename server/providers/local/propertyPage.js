@@ -160,7 +160,7 @@ export function renderPropertyHtml() {
       <h1>Property File</h1>
       <p>One address in, one report out — ${PROPERTY_DISCLAIMER}</p>
       <div class="search">
-        <input id="q" type="text" placeholder="Street address or PAMS PIN, e.g. 130 County Rd" aria-label="Search by address or PIN">
+        <input id="q" type="text" placeholder="Street address or PAMS PIN, e.g. 4 Moore Rd" aria-label="Search by address or PIN">
         <button id="go" type="button">Search</button>
       </div>
       <div id="results" aria-live="polite"></div>

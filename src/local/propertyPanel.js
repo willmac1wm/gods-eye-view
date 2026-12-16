@@ -229,7 +229,7 @@ export function renderPropertyTab(body, _token, isCurrent = () => true) {
   body.innerHTML = `
     <form class="gev-local-form" data-form="property-search">
       <label class="gev-local-label" for="gev-property-q">Street address, PAMS PIN, or block / lot</label>
-      <input id="gev-property-q" name="q" type="search" autocomplete="off" placeholder="130 County Rd" />
+      <input id="gev-property-q" name="q" type="search" autocomplete="off" placeholder="4 Moore Rd" />
       <button type="submit" class="gev-local-btn">Search</button>
     </form>
     <p class="gev-local-note">Every Cape May County parcel in the county store (95,290). Or click a property on the map while this tab is open — the nearest parcel's report opens here.</p>
