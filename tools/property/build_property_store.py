@@ -179,13 +179,23 @@ def _flood_rank(attrs):
 
 
 class FloodIndex:
-    """Grid-indexed NFHL polygons for centroid point-in-polygon joins."""
+    """Grid-indexed NFHL polygons for centroid point-in-polygon joins.
+
+    Two indexes over the same parts: a coarse part grid for at(), and
+    a finer segment grid for nearest() — nearest-by-part re-scanned
+    whole polygons (the county X polygon has ~35k vertices) for every
+    uncovered parcel and did not finish a county build; the segment
+    grid bounds the work by local edge density instead.
+    """
 
     CELL = 0.05  # degrees (~5 km) — a parcel centroid checks one cell
+    SEG_CELL = 0.01  # degrees (~1 km) — segment buckets for nearest()
 
     def __init__(self, geojson):
         self.parts = []  # (bbox, [rings per part], attrs)
         self.grid = {}
+        self.segments = []  # (ax, ay, bx, by, attrs)
+        self.seg_grid = {}
         for feat in geojson.get("features", []):
             geom = feat.get("geometry") or {}
             attrs = feat.get("properties") or {}
@@ -207,6 +217,19 @@ class FloodIndex:
                 for cx in range(cx0, cx1 + 1):
                     for cy in range(cy0, cy1 + 1):
                         self.grid.setdefault((cx, cy), []).append(idx)
+                for ring in rings:
+                    for i in range(len(ring) - 1):
+                        ax, ay = ring[i][0], ring[i][1]
+                        bx, by = ring[i + 1][0], ring[i + 1][1]
+                        sidx = len(self.segments)
+                        self.segments.append((ax, ay, bx, by, attrs))
+                        scx0 = int(min(ax, bx) // self.SEG_CELL)
+                        scx1 = int(max(ax, bx) // self.SEG_CELL)
+                        scy0 = int(min(ay, by) // self.SEG_CELL)
+                        scy1 = int(max(ay, by) // self.SEG_CELL)
+                        for scx in range(scx0, scx1 + 1):
+                            for scy in range(scy0, scy1 + 1):
+                                self.seg_grid.setdefault((scx, scy), []).append(sidx)
 
     def at(self, lon, lat):
         """NFHL attributes of the most severe polygon at the point, or None."""
@@ -231,30 +254,36 @@ class FloodIndex:
         2026: mainland Lower Township point queries return zero
         features). The report shows this as context, never as the
         parcel's zone. Distance is point-to-polygon-edge in metres.
+
+        Expands square rings of segment-grid cells outward from the
+        point and stops once every unvisited segment is provably
+        farther than the best distance found (or beyond max_m).
         """
         kx = 111_320.0 * max(0.2, abs(math.cos(math.radians(lat))))
         ky = 111_320.0
         px, py = lon * kx, lat * ky
-        dlat = max_m / ky
-        dlon = max_m / kx
-        cx0, cx1 = int((lon - dlon) // self.CELL), int((lon + dlon) // self.CELL)
-        cy0, cy1 = int((lat - dlat) // self.CELL), int((lat + dlat) // self.CELL)
+        cell_m = self.SEG_CELL * min(kx, ky)
+        max_ring = int(max_m / cell_m) + 2
+        ccx, ccy = int(lon // self.SEG_CELL), int(lat // self.SEG_CELL)
         seen = set()
         best, best_d = None, None
-        for cx in range(cx0, cx1 + 1):
-            for cy in range(cy0, cy1 + 1):
-                for idx in self.grid.get((cx, cy), []):
-                    if idx in seen:
+        for r in range(0, max_ring + 1):
+            if best_d is not None and (r - 1) * cell_m > best_d:
+                break
+            if best_d is not None and r * cell_m > max_m:
+                break
+            for cx in range(ccx - r, ccx + r + 1):
+                for cy in range(ccy - r, ccy + r + 1):
+                    if r and max(abs(cx - ccx), abs(cy - ccy)) != r:
                         continue
-                    seen.add(idx)
-                    _bbox, rings, attrs = self.parts[idx]
-                    for ring in rings:
-                        for i in range(len(ring) - 1):
-                            ax, ay = ring[i][0] * kx, ring[i][1] * ky
-                            bx, by = ring[i + 1][0] * kx, ring[i + 1][1] * ky
-                            d = _seg_dist(px, py, ax, ay, bx, by)
-                            if best_d is None or d < best_d:
-                                best, best_d = attrs, d
+                    for sidx in self.seg_grid.get((cx, cy), []):
+                        if sidx in seen:
+                            continue
+                        seen.add(sidx)
+                        ax, ay, bx, by, attrs = self.segments[sidx]
+                        d = _seg_dist(px, py, ax * kx, ay * ky, bx * kx, by * ky)
+                        if best_d is None or d < best_d:
+                            best, best_d = attrs, d
         if best is None or best_d is None or best_d > max_m:
             return None
         return best, round(best_d)

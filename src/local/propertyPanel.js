@@ -205,7 +205,7 @@ export function propertyReportHtml(d) {
     <p class="gev-local-meta"><span>${escapeHtml(d.town || '')}</span><span>Block ${escapeHtml(bl.block ?? '—')} · Lot ${escapeHtml(bl.lot ?? '—')}</span><span>PIN ${escapeHtml(d.pin || '')}</span>${h.building?.prop_class ? `<span class="gev-local-badge" data-tone="info">Class ${escapeHtml(h.building.prop_class)}</span>` : ''}</p>
     <div class="gev-local-cards">
       ${card('At a glance', `<dl class="gev-local-fields">${glance}</dl>`)}
-      ${card('Last sale', `<dl class="gev-local-fields">${fieldRows({ price: ls.price != null ? money(ls.price) : null, date: ls.date, sales_code: ls.sales_code, note: ls.code_note })}</dl>`)}
+      ${card('Last sale', `<dl class="gev-local-fields">${fieldRows({ price: ls.price != null ? (ls.nominal ? 'Nominal transfer' : money(ls.price)) : null, date: ls.date, sales_code: ls.sales_code, note: ls.code_note })}</dl>`)}
       ${card('Assessment & tax', `<dl class="gev-local-fields">${fieldRows({ land: s.taxes?.assessment?.land != null ? money(s.taxes.assessment.land) : null, improvements: s.taxes?.assessment?.improvements != null ? money(s.taxes.assessment.improvements) : null, total: s.taxes?.assessment?.total != null ? money(s.taxes.assessment.total) : null })}</dl>`)}
       ${card('Building', `<dl class="gev-local-fields">${fieldRows(s.building)}</dl>`)}
       ${card('The land', `<dl class="gev-local-fields">${fieldRows(s.land)}</dl>`)}
