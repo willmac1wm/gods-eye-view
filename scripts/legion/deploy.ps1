@@ -1,7 +1,17 @@
 <#
   Deploy Cape May Dispatch on Legion: update the prod checkout to origin/main,
   reinstall dependencies, rebuild dist/, restart the GodsEyeView service
-  (node server/prod.mjs), and verify the page serves the new build.
+  (node server/prod.mjs) AND the CapeSidecar service (the Python API the
+  property/news endpoints actually run on), and verify both answer.
+
+  The sidecar restart is not optional garnish: on 2026-12-16 a deploy
+  updated the checkout and restarted only GodsEyeView, reported "live
+  from <new commit>", and the property API kept serving the OLD sidecar
+  code from memory until the sidecar was restarted by hand. A deploy
+  that leaves a service running stale code while reporting success is
+  a silent failure -- this script now restarts the sidecar and checks
+  its /health (which reports the property store it sees) before it
+  prints OK.
 
   Run from an elevated PowerShell on Legion (stopping a service needs admin):
     powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\willm\gods-eye-view-prod\scripts\legion\deploy.ps1
@@ -15,7 +25,9 @@ param(
   [string]$Ref = 'origin/main',
   [string]$Dir = 'C:\Users\willm\gods-eye-view-prod',
   [string]$Service = 'GodsEyeView',
-  [int]$Port = 4173
+  [int]$Port = 4173,
+  [string]$SidecarService = 'CapeSidecar',
+  [int]$SidecarPort = 8120
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $Dir
@@ -98,4 +110,24 @@ $missing = @($scripts | Where-Object { -not (Test-Path (Join-Path $Dir "dist\ass
 if ($scripts.Count -eq 0 -or $missing.Count -gt 0) {
   throw "The page is not serving this build (scripts: $($scripts -join ', ')). Roll back with -Ref $before"
 }
+
+# Restart the sidecar so it loads the deployed code and the current
+# property store, then prove it answers. The app above stays live either
+# way; a sidecar that does not come back fails this deploy LOUDLY rather
+# than leaving stale API behavior behind a green "OK".
+Write-Host "Restarting $SidecarService..."
+Restart-Service $SidecarService
+$sidecarOk = $false
+$sidecarHealth = $null
+for ($i = 0; $i -lt 15 -and -not $sidecarOk; $i++) {
+  Start-Sleep -Seconds 4
+  try {
+    $sidecarHealth = Invoke-RestMethod -TimeoutSec 10 "http://127.0.0.1:$SidecarPort/health"
+    $sidecarOk = $null -ne $sidecarHealth
+  } catch {}
+}
+if (-not $sidecarOk) {
+  throw "The app is live from $target, but $SidecarService did not answer /health on port $SidecarPort after restart -- the API may be serving stale code. Check the sidecar before trusting this deploy."
+}
+Write-Host "Sidecar health: $($sidecarHealth | ConvertTo-Json -Compress)"
 Write-Host "OK: Cape May Dispatch is live from $target (was $before)."
