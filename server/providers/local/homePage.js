@@ -17,10 +17,7 @@
  * /api/auth/me says a member is already signed in.
  */
 import { BROWSER_HEADERS } from '../../../build/vite.js';
-import {
-  broadcastStoreDir,
-  createBroadcastStore,
-} from './dailyBroadcast.js';
+import { broadcastStoreDir, createBroadcastStore } from './dailyBroadcast.js';
 import { LIGHTHOUSE_CSS, lighthouseMarkSvg } from './lighthouseMark.js';
 
 const esc = (v) =>
