@@ -367,8 +367,11 @@ export function installPropertyMapPick({ viewer, isActive, openPanel } = {}) {
   // The search-select focus: one reusable pin entity + a camera flight.
   // Registered for the tab's lifetime; selecting a suggestion flies,
   // a map click only pins (the camera is already where the user clicked).
+  // The pin is a point, not a Cesium label: repo rule (noCesiumLabels)
+  // sends all world text through the world-overlay host, and the
+  // address already reads in the report the selection opens.
   let pinEntity = null;
-  const showPin = ({ lat, lon, label }) => {
+  const showPin = ({ lat, lon }) => {
     const position = Cesium.Cartesian3.fromDegrees(lon, lat);
     if (!pinEntity) {
       pinEntity = viewer.entities.add({
@@ -380,22 +383,9 @@ export function installPropertyMapPick({ viewer, isActive, openPanel } = {}) {
           outlineWidth: 2,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
         },
-        label: {
-          text: label || '',
-          font: '13px sans-serif',
-          fillColor: Cesium.Color.WHITE,
-          outlineColor: Cesium.Color.BLACK,
-          outlineWidth: 3,
-          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-          pixelOffset: new Cesium.Cartesian2(0, -22),
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        },
       });
     } else {
       pinEntity.position = new Cesium.ConstantProperty(position);
-      if (pinEntity.label) {
-        pinEntity.label.text = new Cesium.ConstantProperty(label || '');
-      }
     }
     pinEntity.show = true;
   };
