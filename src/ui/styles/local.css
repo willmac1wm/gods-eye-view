@@ -833,7 +833,7 @@ button.gev-events-row:focus-visible {
 #gev-county-ticker {
   position: fixed;
   z-index: 95;
-  top: 100px;
+  top: 30px;
   left: 50%;
   transform: translateX(-50%);
   max-width: calc(100vw - 24px);
