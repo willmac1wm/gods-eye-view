@@ -164,7 +164,7 @@ export function propertySearchResultsHtml(data, query) {
     results
       .map(
         (r) =>
-          `<li><button type="button" class="gev-local-item" data-act="property-open" data-pin="${escapeHtml(r.pin || '')}"><strong>${escapeHtml(r.address || r.pin || '')}</strong><span>${escapeHtml(r.town || '')}${r.prop_class ? ' · Class ' + escapeHtml(r.prop_class) : ''}</span><small>${escapeHtml(r.pin || '')}</small></button></li>`,
+          `<li><button type="button" class="gev-local-item" data-act="property-open" data-pin="${escapeHtml(r.pin || '')}"${Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lon)) ? ` data-lat="${escapeHtml(r.lat)}" data-lon="${escapeHtml(r.lon)}"` : ''}><strong>${escapeHtml(r.address || r.pin || '')}</strong><span>${escapeHtml(r.town || '')}${r.prop_class ? ' · Class ' + escapeHtml(r.prop_class) : ''}</span><small>${escapeHtml(r.pin || '')}</small></button></li>`,
       )
       .join('') +
     '</ul>'
@@ -210,6 +210,35 @@ export function queuePropertyReport(pin) {
 }
 export function queuePropertyNotice(html) {
   queuedNoticeHtml = html || '';
+}
+
+/**
+ * Where a chosen parcel sits, from a search stub (lat/lon) or a report
+ * model (centroid) — pure, so the fly-to decision is testable without a
+ * globe. Null when the source carries no real position.
+ */
+export function propertyFocusTarget(source) {
+  const lat = Number(source?.centroid?.lat ?? source?.lat);
+  const lon = Number(source?.centroid?.lon ?? source?.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { lat, lon, label: source?.address || source?.pin || '' };
+}
+
+let focusHandler = null;
+/** The map side (installPropertyMapPick) registers the pin + camera here. */
+export function setPropertyFocusHandler(fn) {
+  focusHandler = typeof fn === 'function' ? fn : null;
+}
+/**
+ * Ask the map to pin a chosen parcel — and fly to it unless told otherwise
+ * (a map click is already there, so it pins without flying). Returns the
+ * target, or null when there is no position or no map registered.
+ */
+export function focusPropertyParcel(source, { fly = true } = {}) {
+  const target = propertyFocusTarget(source);
+  if (!target || !focusHandler) return null;
+  focusHandler(target, { fly });
+  return target;
 }
 
 let renderSeq = 0;
@@ -260,11 +289,7 @@ export function renderPropertyTab(body, _token, isCurrent = () => true) {
     }
   };
 
-  const form = body.querySelector('[data-form="property-search"]');
-  form?.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const q = new FormData(form).get('q')?.toString().trim() || '';
-    if (!q) return;
+  const runSearch = async (q) => {
     resultsEl.innerHTML =
       // i18n-ignore: the Local panel is English-only county content.
       '<div class="gev-local-empty" role="status">Searching the parcel store…</div>';
@@ -278,11 +303,38 @@ export function renderPropertyTab(body, _token, isCurrent = () => true) {
         // i18n-ignore: the Local panel is English-only county content.
         '<div class="gev-local-empty gev-local-error" role="alert">Search could not reach the parcel store.</div>';
     }
+  };
+
+  const form = body.querySelector('[data-form="property-search"]');
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const q = new FormData(form).get('q')?.toString().trim() || '';
+    if (!q) return;
+    await runSearch(q);
+  });
+
+  // Type-ahead: the same search, debounced, as the address is typed — the
+  // store answers partial streets and full postal addresses alike.
+  const qInput = body.querySelector('#gev-property-q');
+  let typeTimer = 0;
+  qInput?.addEventListener('input', () => {
+    window.clearTimeout(typeTimer);
+    const q = qInput.value.trim();
+    if (q.length < 3) return;
+    typeTimer = window.setTimeout(() => void runSearch(q), 200);
   });
 
   body.onclick = (event) => {
     const openBtn = event.target.closest?.('[data-act="property-open"]');
     if (openBtn?.dataset.pin) {
+      // Selecting a suggestion pins it on the map and flies there, the
+      // report opening alongside — the Google-Places shape, served from
+      // the county's own parcel index (no outside geocoder involved).
+      focusPropertyParcel({
+        lat: Number(openBtn.dataset.lat),
+        lon: Number(openBtn.dataset.lon),
+        address: openBtn.querySelector('strong')?.textContent || '',
+      });
       void openReport(openBtn.dataset.pin);
       return;
     }
@@ -311,6 +363,57 @@ export function installPropertyMapPick({ viewer, isActive, openPanel } = {}) {
   if (!viewer?.scene || !viewer.canvas) return () => {};
   const Cesium = globalThis.Cesium;
   if (!Cesium?.ScreenSpaceEventHandler) return () => {};
+
+  // The search-select focus: one reusable pin entity + a camera flight.
+  // Registered for the tab's lifetime; selecting a suggestion flies,
+  // a map click only pins (the camera is already where the user clicked).
+  let pinEntity = null;
+  const showPin = ({ lat, lon, label }) => {
+    const position = Cesium.Cartesian3.fromDegrees(lon, lat);
+    if (!pinEntity) {
+      pinEntity = viewer.entities.add({
+        position,
+        point: {
+          pixelSize: 14,
+          color: Cesium.Color.fromCssColorString('#22d3ee'),
+          outlineColor: Cesium.Color.WHITE,
+          outlineWidth: 2,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+        label: {
+          text: label || '',
+          font: '13px sans-serif',
+          fillColor: Cesium.Color.WHITE,
+          outlineColor: Cesium.Color.BLACK,
+          outlineWidth: 3,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          pixelOffset: new Cesium.Cartesian2(0, -22),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+    } else {
+      pinEntity.position = new Cesium.ConstantProperty(position);
+      if (pinEntity.label) {
+        pinEntity.label.text = new Cesium.ConstantProperty(label || '');
+      }
+    }
+    pinEntity.show = true;
+  };
+  setPropertyFocusHandler((target, { fly } = {}) => {
+    showPin(target);
+    if (fly) {
+      viewer.camera.flyTo({
+        destination: Cesium.Cartesian3.fromDegrees(target.lon, target.lat, 900),
+        orientation: {
+          heading: 0,
+          pitch: Cesium.Math.toRadians(-60),
+          roll: 0,
+        },
+        duration: 1.6,
+      });
+    }
+  });
+
   const handler = new Cesium.ScreenSpaceEventHandler(viewer.canvas);
   handler.setInputAction((click) => {
     if (!isActive?.()) return;
@@ -327,6 +430,13 @@ export function installPropertyMapPick({ viewer, isActive, openPanel } = {}) {
     void (async () => {
       try {
         const at = await fetchParcelAtPoint(target.lat, target.lon);
+        if (at?.found && at.parcel?.centroid) {
+          showPin({
+            lat: at.parcel.centroid.lat,
+            lon: at.parcel.centroid.lon,
+            label: at.parcel.address || '',
+          });
+        }
         if (at?.found && at.parcel?.pin) queuePropertyReport(at.parcel.pin);
         queuePropertyNotice(propertyPickNoticeHtml(at));
       } catch {
