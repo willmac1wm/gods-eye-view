@@ -124,8 +124,10 @@ test('member text is escaped', () => {
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
 });
 
-test('the about links are same-site pages, the guide first', () => {
-  assert.equal(MENU_LINKS[0].href, '/guide');
+test('the about links are same-site pages, home first', () => {
+  // William, Dec 16 2026: the brand/menu leads back to the home screen.
+  assert.equal(MENU_LINKS[0].href, '/home');
+  assert.equal(MENU_LINKS[1].href, '/guide');
   assert.ok(MENU_LINKS.every((link) => link.href.startsWith('/')));
 });
 

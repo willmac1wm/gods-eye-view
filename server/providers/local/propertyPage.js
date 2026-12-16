@@ -14,6 +14,7 @@
  * Print / Save-as-PDF produce the clean sheet. There is no server PDF.
  */
 import { BROWSER_HEADERS } from '../../../build/vite.js';
+import { LIGHTHOUSE_CSS, lighthouseMarkSvg } from './lighthouseMark.js';
 
 export const PROPERTY_DISCLAIMER =
   'Prepared from public records. This is not a title commitment, survey, or flood certification.';
@@ -144,6 +145,7 @@ export function renderPropertyHtml() {
   .wrap { max-width:860px; margin:0 auto; padding:24px 18px 56px; }
   header.site { display:flex; justify-content:space-between; gap:12px; padding-bottom:16px; margin-bottom:20px; border-bottom:1px solid var(--border); }
   .brand { font-weight:700; color:var(--text); text-decoration:none; display:flex; align-items:center; gap:10px; }
+  .brand .lh-mark { width:38px; height:38px; }
   .brand-mark { width:36px; height:36px; border-radius:8px; }
   .report-band { display:flex; align-items:center; gap:14px; background:#050d17; border-radius:12px; padding:14px 18px; margin:20px 0 4px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   .report-band img { width:52px; height:52px; border-radius:9px; }
@@ -171,6 +173,7 @@ export function renderPropertyHtml() {
   dt { min-width:150px; color:var(--muted); text-transform:capitalize; }
   dd { margin:0; }
   .sources { color:var(--muted); font-size:0.78rem; margin-top:28px; border-top:1px solid var(--border); padding-top:12px; }
+  ${LIGHTHOUSE_CSS}
   @media print {
     body { background:#fff; }
     .search, header.site nav, #results { display:none; }
@@ -182,8 +185,8 @@ export function renderPropertyHtml() {
 <body>
   <div class="wrap">
     <header class="site">
-      <a class="brand" href="/"><img class="brand-mark" src="/brand/cape-may-dispatch-badge.png" alt=""> <span>Cape May Dispatch</span></a>
-      <nav aria-label="Site navigation"><a href="/">Live Map</a><a href="/news">News</a><a href="/submit">Share media</a></nav>
+      <a class="brand" href="/home">${lighthouseMarkSvg()} <span>Cape May Dispatch</span></a>
+      <nav aria-label="Site navigation"><a href="/">Live Map</a><a href="/news">News</a><a href="/broadcast">Broadcast</a><a href="/submit">Share media</a></nav>
     </header>
     <main>
       <h1>Property File</h1>
