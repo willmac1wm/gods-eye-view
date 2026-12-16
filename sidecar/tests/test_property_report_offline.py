@@ -41,6 +41,17 @@ ROWS = [
      1940, 626000, 1203100, 1829100, 2025000, "200615", "Z", "53X100",
      "3S-F-AG", 1, "346 SEABRIGHT RD", 39.2903, -74.5556, None, None,
      None, None, None, 0),
+    # Search fixtures (Dec 16 2026): suffix spelled out (COURT) in a postal
+    # place (North Cape May) the store's town field calls LOWER TWP, and the
+    # county courthouse — the public example address.
+    ("0505_496.29_13", "LOWER TWP", "CAPE MAY", "2", None, 0.25,
+     1990, 80000, 200000, 280000, 300000, "150601", "Z", "50X100",
+     "1S-F", 1, "8 MERGANSER COURT", 38.9770, -74.9580, None, None,
+     None, None, None, 0),
+    ("0506_12_1", "MIDDLE TWP", "CAPE MAY", "15C", None, 5.0,
+     1968, 500000, 2000000, 2500000, 0, None, "26", "5AC",
+     "PUB", 0, "4 MOORE RD", 39.0826, -74.8235, None, None,
+     None, None, None, 0),
 ]
 
 
@@ -182,6 +193,49 @@ def test_search(tmp_path, monkeypatch):
     assert hits["count"] == 1 and hits["results"][0]["address"] == "346 SEABRIGHT RD"
     assert pr.search("")["count"] == 0
     assert pr.report("9999_1_1", fetch_json=_fema_ok) is None
+
+
+def _pins(data):
+    return [r["pin"] for r in data["results"]]
+
+
+def test_search_full_postal_addresses(tmp_path, monkeypatch):
+    """Dec 16 2026 acceptance: the way people actually type an address."""
+    _fixture(tmp_path, monkeypatch)
+    # Full postal form: abbreviated suffix + place + state + ZIP.
+    hits = pr.search("8 merganser ct north cape may nj 08204")
+    assert _pins(hits) == ["0505_496.29_13"] and hits["match"] == "normalized"
+    # Abbreviated and spelled-out suffixes both find the spelled-out store row.
+    assert _pins(pr.search("8 merganser ct")) == ["0505_496.29_13"]
+    assert _pins(pr.search("8 Merganser Court")) == ["0505_496.29_13"]
+    # Spelled-out ROAD + the multiword place name the store never carries.
+    hits = pr.search("4 Moore Road Cape May Court House")
+    assert _pins(hits) == ["0506_12_1"] and hits["match"] == "normalized"
+    # Type-ahead partial street token still lands (normalized tier).
+    assert _pins(pr.search("8 merg ct")) == ["0505_496.29_13"]
+
+
+def test_search_regressions_still_work(tmp_path, monkeypatch):
+    _fixture(tmp_path, monkeypatch)
+    assert _pins(pr.search("8 merganser")) == ["0505_496.29_13"]
+    assert _pins(pr.search("merganser")) == ["0505_496.29_13"]
+    assert _pins(pr.search("4 moore rd")) == ["0506_12_1"]
+    assert _pins(pr.search("0505_496.29_13")) == ["0505_496.29_13"]
+    assert _pins(pr.search("496.29_13")) == ["0505_496.29_13"]
+
+
+def test_search_geocode_fallback(tmp_path, monkeypatch):
+    """A wrong-suffix full address falls back to geocode + nearest parcel."""
+    _fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(pr, "_geocode_address", lambda q: (38.9770, -74.9580))
+    hits = pr.search("8 merganser cove north cape may nj")
+    assert _pins(hits) == ["0505_496.29_13"]
+    assert hits["match"] == "geocode"
+    assert hits["results"][0]["via"] == "geocode"
+    # Geocoder unavailable: an honest empty answer, never an exception.
+    monkeypatch.setattr(pr, "_geocode_address", lambda q: None)
+    hits = pr.search("8 merganser cove north cape may nj")
+    assert hits["count"] == 0 and hits["match"] == "none"
 
 
 def test_missing_store_envelope(tmp_path, monkeypatch):

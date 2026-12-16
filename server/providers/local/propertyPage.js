@@ -122,6 +122,8 @@ async function loadReport(pin) {
 }
 $('#go').addEventListener('click', search);
 $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+let typeTimer = 0;
+$('#q').addEventListener('input', () => { clearTimeout(typeTimer); if ($('#q').value.trim().length < 3) return; typeTimer = setTimeout(search, 200); });
 const startPin = new URLSearchParams(window.location.search).get('pin');
 if (startPin) loadReport(startPin);
 `;

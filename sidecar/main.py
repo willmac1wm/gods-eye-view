@@ -229,8 +229,10 @@ def api_firewire_incidents(limit: int = 50) -> dict:
 
 @app.get("/api/property/search")
 def api_property_search(q: str = "") -> dict:
-    """Property File search: case-insensitive PROP_LOC substring, PAMS_PIN,
-    or block/lot text; up to 20 stubs. Clean not-configured envelope when
+    """Property File search: tiered matching — address substring / PAMS_PIN /
+    block-lot text first, then normalized matching (full postal addresses,
+    suffix variants, town/state/ZIP stripped), then a geocode + nearest-
+    parcel fallback; up to 20 stubs. Clean not-configured envelope when
     the store has not been built (never a crash)."""
     return property_report.search(q)
 

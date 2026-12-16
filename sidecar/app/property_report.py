@@ -40,6 +40,8 @@ import math
 import os
 import re
 import sqlite3
+import urllib.parse
+import urllib.request
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -362,6 +364,160 @@ def _sensitive_places(lat: float | None, lon: float | None) -> dict[str, Any] | 
         "in_drug_free_school_zone": in_dfz,
         "note": SENSITIVE_PLACES_NOTE,
     }
+# --- Address normalization -------------------------------------------------
+# The store's PROP_LOC is street-only ("8 MERGANSER COURT", "4 MOORE RD"):
+# no town, state or ZIP, and suffixes are inconsistent in the source data
+# (COURT spelled out on one street, RD abbreviated on the next). People type
+# full postal addresses ("8 merganser ct north cape may nj 08204"), so the
+# raw substring match missed them. The parser below strips ZIP/state/place
+# names and canonicalizes suffixes on BOTH sides before comparing.
+
+_SUFFIX_CANON = {
+    "COURT": "CT", "CT": "CT", "CRT": "CT",
+    "ROAD": "RD", "RD": "RD",
+    "AVENUE": "AVE", "AVE": "AVE", "AV": "AVE",
+    "STREET": "ST", "ST": "ST",
+    "LANE": "LN", "LN": "LN",
+    "DRIVE": "DR", "DR": "DR",
+    "CIRCLE": "CIR", "CIR": "CIR",
+    "PLACE": "PL", "PL": "PL",
+    "BOULEVARD": "BLVD", "BLVD": "BLVD",
+    "TERRACE": "TER", "TER": "TER",
+    "TRAIL": "TRL", "TRL": "TRL",
+    "HIGHWAY": "HWY", "HWY": "HWY",
+    "PARKWAY": "PKWY", "PKWY": "PKWY",
+    "SQUARE": "SQ", "SQ": "SQ",
+    "ALLEY": "ALY", "ALY": "ALY",
+    "WAY": "WAY", "COVE": "COVE", "POINT": "PT", "PT": "PT",
+}
+
+_DIRECTIONALS = {"NORTH", "SOUTH", "EAST", "WEST", "N", "S", "E", "W"}
+
+# Cape May County municipalities and postal place names people append to an
+# address. Longest first so multiword names win over their parts.
+_PLACE_NAMES = [
+    "CAPE MAY COURT HOUSE", "CAPE MAY POINT", "NORTH CAPE MAY",
+    "WEST CAPE MAY", "SEA ISLE CITY", "STONE HARBOR", "WILDWOOD CREST",
+    "NORTH WILDWOOD", "WEST WILDWOOD", "OCEAN CITY", "BEESLEYS POINT",
+    "BEESLEY'S POINT", "GRASSY SOUND", "AVALON MANOR", "SOUTH DENNIS",
+    "CAPE MAY", "LOWER TOWNSHIP", "MIDDLE TOWNSHIP", "DENNIS TOWNSHIP",
+    "UPPER TOWNSHIP", "LOWER TWP", "MIDDLE TWP", "DENNIS TWP", "UPPER TWP",
+    "CORBIN CITY", "DENNISVILLE", "OCEAN VIEW", "RIO GRANDE", "DEL HAVEN",
+    "GREEN CREEK", "DIAMOND BEACH", "WILDWOOD", "AVALON", "WOODBINE",
+    "VILLAS", "ERMA", "BURLEIGH", "WHITESBORO", "GOSHEN", "SEAVILLE",
+    "MARMORA", "PALERMO", "TUCKAHOE", "STRATHMERE", "PETERSBURG",
+    "BELLEPLAIN", "ELDORA", "CLERMONT",
+]
+
+_HOUSE_RE = re.compile(r"^\d{1,6}[A-Z]?$")
+_ZIP_RE = re.compile(r"\b\d{5}(?:-\d{4})?\b")
+
+
+def _tokens(text: str) -> list[str]:
+    return re.sub(r"[^A-Z0-9 ]", " ", (text or "").upper()).split()
+
+
+def _parse_address(text: str, *, strip_places: bool) -> dict[str, Any]:
+    """Split an address string into house number, street tokens, suffix.
+
+    With strip_places (query side), ZIP, state and Cape May County place
+    names are removed first — the store carries none of them.
+    """
+    raw = (text or "").upper()
+    if strip_places:
+        raw = _ZIP_RE.sub(" ", raw)
+        raw = re.sub(r"[^A-Z0-9 ]", " ", raw)
+        for place in _PLACE_NAMES:
+            raw = re.sub(
+                r"\b" + re.escape(place.replace("'", "")) + r"\b", " ", raw
+            )
+        raw = re.sub(r"\bNEW JERSEY\b", " ", raw)
+        raw = re.sub(r"\bNJ\b", " ", raw)
+        tokens = raw.split()
+    else:
+        tokens = _tokens(raw)
+    house = None
+    if tokens and _HOUSE_RE.match(tokens[0]):
+        house = tokens.pop(0)
+    suffix = None
+    if tokens and tokens[-1] in _SUFFIX_CANON:
+        suffix = _SUFFIX_CANON[tokens.pop()]
+    street = [t for t in tokens if t not in _DIRECTIONALS]
+    return {"house": house, "street": street, "suffix": suffix}
+
+
+def _address_matches(query: dict[str, Any], stored: dict[str, Any]) -> bool:
+    """Normalized query vs normalized stored address.
+
+    House numbers must be equal when the query has one; every query street
+    token must appear in the stored street (the last query token may be a
+    prefix, so type-ahead partials match); suffixes must agree when both
+    sides carry one.
+    """
+    if query["house"] is not None and query["house"] != stored["house"]:
+        return False
+    if not query["street"]:
+        return False
+    stored_street = stored["street"]
+    for i, tok in enumerate(query["street"]):
+        if tok in stored_street:
+            continue
+        if i == len(query["street"]) - 1 and any(
+            s.startswith(tok) for s in stored_street
+        ):
+            continue
+        return False
+    if (
+        query["suffix"] is not None
+        and stored["suffix"] is not None
+        and query["suffix"] != stored["suffix"]
+    ):
+        return False
+    return True
+
+
+def _stub(row: Any, **extra: Any) -> dict[str, Any]:
+    stub = {
+        "pin": row["pin"],
+        "address": row["prop_loc"],
+        "town": row["mun_name"],
+        "prop_class": row["prop_class"],
+        "lat": row["lat"],
+        "lon": row["lon"],
+    }
+    stub.update(extra)
+    return stub
+
+
+def _geocode_address(query: str) -> tuple[float, float] | None:
+    """Keyless Nominatim lookup, bounded to Cape May County.
+
+    Returns (lat, lon) or None on any failure — the fallback degrades to
+    "no match", never to an error. Tests monkeypatch this function.
+    """
+    params = urllib.parse.urlencode(
+        {
+            "q": query,
+            "format": "jsonv2",
+            "limit": "1",
+            "countrycodes": "us",
+            # left, top, right, bottom — a box around Cape May County.
+            "viewbox": "-75.10,39.65,-74.35,38.85",
+            "bounded": "1",
+        }
+    )
+    req = urllib.request.Request(
+        "https://nominatim.openstreetmap.org/search?" + params,
+        headers={"User-Agent": "CapeMayDispatch/1.0 (+https://capemaydispatch.com)"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if data:
+            return float(data[0]["lat"]), float(data[0]["lon"])
+    except Exception:
+        return None
+    return None
 
 
 def search(q: str, limit: int = 20) -> dict[str, Any]:
@@ -370,26 +526,79 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
     needle = (q or "").strip()
     if not needle:
         return {"ok": True, "count": 0, "results": []}
+    limit = max(1, min(int(limit), 20))
     like = f"%{needle}%"
     # Block/lot text: '94_6', 'block 94', '94/6' all try the pin form too.
     pin_like = "%" + re.sub(r"[^0-9A-Za-z.]", "_", needle) + "%"
     with _open() as con:
         rows = con.execute(
-            "SELECT pin, prop_loc, mun_name, prop_class FROM parcels"
+            "SELECT pin, prop_loc, mun_name, prop_class, lat, lon FROM parcels"
             " WHERE prop_loc LIKE ? COLLATE NOCASE OR pin LIKE ? COLLATE NOCASE"
             " ORDER BY prop_loc LIMIT ?",
-            (like, pin_like, max(1, min(int(limit), 20))),
+            (like, pin_like, limit),
         ).fetchall()
-    results = [
-        {
-            "pin": r["pin"],
-            "address": r["prop_loc"],
-            "town": r["mun_name"],
-            "prop_class": r["prop_class"],
+    if rows:
+        return {
+            "ok": True,
+            "count": len(rows),
+            "results": [_stub(r) for r in rows],
+            "match": "address",
         }
-        for r in rows
-    ]
-    return {"ok": True, "count": len(results), "results": results}
+
+    # Tier 2: normalized matching — full postal addresses, spelled-out or
+    # abbreviated suffixes, town/state/ZIP baggage the store does not carry.
+    parsed = _parse_address(needle, strip_places=True)
+    if parsed["street"]:
+        longest = max(parsed["street"], key=len)
+        with _open() as con:
+            candidates = con.execute(
+                "SELECT pin, prop_loc, mun_name, prop_class, lat, lon FROM parcels"
+                " WHERE prop_loc LIKE ? COLLATE NOCASE",
+                (f"%{longest}%",),
+            ).fetchall()
+        hits = [
+            r
+            for r in candidates
+            if _address_matches(
+                parsed, _parse_address(r["prop_loc"], strip_places=False)
+            )
+        ]
+        hits.sort(key=lambda r: r["prop_loc"])
+        if hits:
+            return {
+                "ok": True,
+                "count": len(hits[:limit]),
+                "results": [_stub(r) for r in hits[:limit]],
+                "match": "normalized",
+            }
+
+    # Tier 3: geocode the full address and take the nearest parcel — the
+    # same honest nearest-centroid answer a map click gives, distance and
+    # all. Only for full-address-shaped queries (house number + street).
+    if parsed["house"] is not None and parsed["street"]:
+        coords = _geocode_address(needle)
+        if coords is not None:
+            found = lookup_at(coords[0], coords[1], LOOKUP_AT_MAX_RADIUS_M)
+            if found.get("found") and found.get("parcel"):
+                parcel = found["parcel"]
+                return {
+                    "ok": True,
+                    "count": 1,
+                    "results": [
+                        {
+                            "pin": parcel["pin"],
+                            "address": parcel["address"],
+                            "town": parcel["town"],
+                            "prop_class": parcel["prop_class"],
+                            "lat": parcel["centroid"]["lat"],
+                            "lon": parcel["centroid"]["lon"],
+                            "via": "geocode",
+                            "distance_m": found.get("distance_m"),
+                        }
+                    ],
+                    "match": "geocode",
+                }
+    return {"ok": True, "count": 0, "results": [], "match": "none"}
 
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
