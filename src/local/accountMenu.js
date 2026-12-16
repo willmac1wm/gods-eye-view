@@ -33,7 +33,9 @@ const PROVIDERS = Object.freeze({
 
 export const MENU_LINKS = Object.freeze([
   // i18n-ignore: the menu is English-only county chrome.
-  Object.freeze({ href: '/guide', label: 'Field guide', primary: true }),
+  Object.freeze({ href: '/home', label: 'Home', primary: true }),
+  // i18n-ignore: the menu is English-only county chrome.
+  Object.freeze({ href: '/guide', label: 'Field guide' }),
   // i18n-ignore: the menu is English-only county chrome.
   Object.freeze({ href: '/support', label: 'Support' }),
   // i18n-ignore: the menu is English-only county chrome.

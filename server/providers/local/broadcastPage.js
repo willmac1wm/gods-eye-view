@@ -20,6 +20,7 @@ import {
   createBroadcastStore,
   patternStoreDir,
 } from './dailyBroadcast.js';
+import { LIGHTHOUSE_CSS, lighthouseMarkSvg } from './lighthouseMark.js';
 
 const esc = (v) =>
   String(v ?? '').replace(
@@ -132,7 +133,7 @@ export function renderBroadcastHtml({ status, edition }) {
   .wrap { max-width:860px; margin:0 auto; padding:24px 18px 56px; }
   header.site { display:flex; justify-content:space-between; gap:12px; padding-bottom:16px; margin-bottom:20px; border-bottom:1px solid var(--border); }
   .brand { font-weight:700; color:var(--text); text-decoration:none; display:flex; align-items:center; gap:10px; }
-  .brand-mark { width:36px; height:36px; border-radius:8px; }
+  .brand .lh-mark { width:38px; height:38px; }
   nav a { color:var(--muted); text-decoration:none; margin-left:14px; font-size:0.9rem; }
   .masthead { text-align:center; border-bottom:3px double var(--text); padding-bottom:14px; margin-bottom:18px; }
   .masthead .paper { font-family:Georgia, "Times New Roman", serif; font-size:2rem; font-weight:700; letter-spacing:0.02em; margin:0; }
@@ -153,13 +154,14 @@ export function renderBroadcastHtml({ status, edition }) {
   .conf-low { background:#fee2e2; color:#991b1b; }
   ul.archive { margin:0; padding-left:18px; }
   .sources { color:var(--muted); font-size:0.78rem; margin-top:28px; border-top:1px solid var(--border); padding-top:12px; }
+  ${LIGHTHOUSE_CSS}
   @media print { body { background:#fff; } header.site nav { display:none; } .card { break-inside:avoid; border-color:#999; } .wrap { max-width:none; padding:0; } }
 </style>
 </head>
 <body>
   <div class="wrap">
     <header class="site">
-      <a class="brand" href="/"><img class="brand-mark" src="/brand/cape-may-dispatch-badge.png" alt=""> <span>Cape May Dispatch</span></a>
+      <a class="brand" href="/home">${lighthouseMarkSvg()} <span>Cape May Dispatch</span></a>
       <nav aria-label="Site navigation"><a href="/">Live Map</a><a href="/news">News</a><a href="/property">Property File</a><a href="/submit">Share media</a></nav>
     </header>
     <div class="masthead">
