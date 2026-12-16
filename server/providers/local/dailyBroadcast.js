@@ -103,12 +103,20 @@ export function composeEdition({ notes, lastPass, now = Date.now() }) {
     .sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
   if (!passNotes.length) return null;
   const kind = editionKind(passAt);
-  const recap = passNotes.map((n) => ({
-    title: n.title,
-    description: n.description,
-    confidenceLabel: n.confidenceLabel || null,
-    job: n.job || 'general',
-  }));
+  // The roundup leads the recap: it is the window's record (the night
+  // that just passed); pattern analysis follows in confidence order.
+  const recap = [...passNotes]
+    .sort((a, b) => {
+      const ra = a.job === 'county-roundup' ? 0 : 1;
+      const rb = b.job === 'county-roundup' ? 0 : 1;
+      return ra - rb || (b.confidence || 0) - (a.confidence || 0);
+    })
+    .map((n) => ({
+      title: n.title,
+      description: n.description,
+      confidenceLabel: n.confidenceLabel || null,
+      job: n.job || 'general',
+    }));
   const ahead = passNotes
     .filter((n) => String(n.watch || '').trim())
     .map((n) => ({

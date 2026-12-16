@@ -175,6 +175,26 @@ async function fetchSidecarAlerts() {
   }
 }
 
+/**
+ * The sidecar's ingested local news (Cape May Scanner + the other local
+ * feeds) for the pattern pass — the county's published record, read over
+ * the same HTTP route the /news page uses. A sidecar that is down simply
+ * contributes no headlines to the pass.
+ */
+async function fetchSidecarNews() {
+  try {
+    const body = await fetchJson(
+      `${resolveSidecarUrl()}/api/news/latest?limit=40`,
+      {
+        timeoutMs: 8000,
+      },
+    );
+    return Array.isArray(body?.items) ? body.items : [];
+  } catch {
+    return [];
+  }
+}
+
 const REPORT_DIR = path.join(process.cwd(), '.gev-data', 'community-reports');
 const REPORT_CATEGORIES = [
   'flooding',
@@ -790,6 +810,7 @@ export function localAwarenessProxy() {
     patternReasoningService.install({
       getConditions: localConditions,
       getAlerts: fetchSidecarAlerts,
+      getNews: fetchSidecarNews,
     });
     installIncidentRoutes(server, {
       localSources: LOCAL_SOURCES,

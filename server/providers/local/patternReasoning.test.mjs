@@ -20,6 +20,7 @@ import {
   fetchCman4Series,
   fetchMesonetSeries,
   fetchMetarHistory,
+  fetchTafReports,
   fitSummary,
   nextPassAt,
   nyWallToUtcMs,
@@ -27,6 +28,7 @@ import {
   parseMetarHistory,
   parseNdbcSeries,
   parsePatternNotes,
+  PATTERN_SYSTEM_PROMPT,
   patternConfig,
   runPatternPass,
   summarizeStationSeries,
@@ -248,6 +250,41 @@ const ALERTS = [
   },
 ];
 
+// Sidecar /api/news/latest items, in the route's served shape: one fresh
+// (inside the 14 h pass window), one stale (outside it).
+const NEWS = [
+  {
+    id: 'cms-harbor-fire',
+    source_id: 'cape-may-scanner',
+    source_name: 'Cape May Scanner',
+    kind: 'news',
+    title: 'Crews battle harbor-front fire in Stone Harbor',
+    url: 'https://www.capemayscanner.com/news',
+    summary: 'Firefighters from several towns responded to the blaze.',
+    publisher: 'Cape May Scanner',
+    published: '2026-12-14T20:30:00Z',
+    pub_ms: NOW - 3600e3,
+  },
+  {
+    id: 'cms-stale-bridge',
+    source_id: 'cape-may-scanner',
+    source_name: 'Cape May Scanner',
+    kind: 'news',
+    title: 'Bridge work wraps up for the season',
+    url: 'https://www.capemayscanner.com/news',
+    summary: 'Old item, outside the pass window.',
+    publisher: 'Cape May Scanner',
+    published: '2026-12-13T15:30:00Z',
+    pub_ms: NOW - 30 * 3600e3,
+  },
+];
+
+// Raw TAF text per station, as fetchTafReports returns it.
+const TAFS = {
+  KMIV: 'TAF KMIV 142020Z 1420/1518 18010KT P6SM SCT040 FM150200 20008KT P6SM BKN050',
+  KWWD: 'TAF KWWD 142020Z 1420/1518 19012G22KT P6SM BKN045 FM150300 21010KT P6SM SCT050',
+};
+
 function fixtureSeries() {
   return {
     metar: parseMetarHistory(METAR_ROWS),
@@ -443,6 +480,185 @@ test('assembleSummary: evidence registry, station line order, windowing', () => 
     ),
   );
   assert.equal(summary.counts.nwsAlerts, 1);
+});
+
+test('assembleSummary: local streams rank ahead of global ACARS noise', () => {
+  // Dec 16, 2026, from the live store: 75 of the 100 most recent alerts
+  // were worldwide ACARS traffic; the county's structure fires were
+  // buried under newer same-severity ACARS rows. Local first, always.
+  const alerts = [
+    {
+      incident_key: 'acars-newer',
+      rule_id: 'acars_engine_failure',
+      severity: 'high',
+      title: 'ACARS: engine failure — somewhere over the Atlantic',
+      summary: 'Global watcher traffic, not county news',
+      first_seen: NOW / 1000 - 600,
+      last_seen: NOW / 1000 - 300,
+      sources: [{ name: 'acars_watch' }],
+    },
+    {
+      incident_key: 'fw-older',
+      rule_id: 'firewire_group',
+      severity: 'high',
+      title: 'Structure fire — Stone Harbor',
+      summary: 'Second alarm, mutual aid responding',
+      first_seen: NOW / 1000 - 4500,
+      last_seen: NOW / 1000 - 4200,
+      sources: [{ name: 'Fire Wire group' }],
+    },
+  ];
+  const { summary } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts,
+    series: fixtureSeries(),
+    now: NOW,
+    lookbackHours: 14,
+  });
+  assert.equal(summary.incidents.length, 2);
+  assert.equal(summary.incidents[0].id, 'alert:fw-older');
+  assert.equal(summary.incidents[1].id, 'alert:acars-newer');
+});
+
+test('county-roundup: the prompt names the job and the validator keeps it', () => {
+  assert.match(PATTERN_SYSTEM_PROMPT, /county-roundup/);
+  const { evidence } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts: ALERTS,
+    series: fixtureSeries(),
+    now: NOW,
+    lookbackHours: 14,
+  });
+  const reply = JSON.stringify({
+    notes: [
+      {
+        title: 'Overnight in the county',
+        description:
+          'A second-alarm structure fire in Stone Harbor drew mutual aid; an aircraft squawked 7700 over Delaware Bay.',
+        confidence: 0.8,
+        job: 'county-roundup',
+        watch: '',
+        evidence: ['alert:fw-2026-12-14-stone-harbor', 'alert:adsb-7700-abc123'],
+      },
+    ],
+  });
+  const { notes, dropped } = parsePatternNotes(reply, evidence);
+  assert.equal(dropped.length, 0);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].job, 'county-roundup');
+});
+
+test('fetchTafReports: raw blocks split per station, unknown blocks skipped', async () => {
+  const text = [
+    'TAF KMIV 142020Z 1420/1518 18010KT P6SM SCT040',
+    '     FM150200 20008KT P6SM BKN050',
+    '',
+    'TAF KWWD 142020Z 1420/1518 19012G22KT P6SM BKN045',
+    '',
+    'SOME UNRELATED BLOCK',
+  ].join('\n');
+  const tafs = await fetchTafReports({ fetchTextImpl: async () => text });
+  assert.match(tafs.KMIV, /TAF KMIV/);
+  assert.match(tafs.KMIV, /FM150200/);
+  assert.match(tafs.KWWD, /TAF KWWD/);
+  assert.equal(tafs.KACY, undefined);
+});
+
+test('assembleSummary: local news windowed + citable; TAFs citable', () => {
+  const { summary, evidence } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts: ALERTS,
+    news: NEWS,
+    series: fixtureSeries(),
+    tafs: TAFS,
+    now: NOW,
+    lookbackHours: 14,
+  });
+  // Only the in-window headline survives, registered as news: evidence.
+  assert.equal(summary.localNews.length, 1);
+  assert.equal(summary.localNews[0].id, 'news:cms-harbor-fire');
+  assert.equal(summary.localNews[0].source, 'Cape May Scanner');
+  assert.ok(evidence.has('news:cms-harbor-fire'));
+  assert.ok(!evidence.has('news:cms-stale-bridge'));
+  assert.equal(summary.counts.localNews, 1);
+  assert.ok(
+    summary.sourceHealth.some(
+      (h) => h.section === 'local-news' && h.status === 'ok',
+    ),
+  );
+  // TAFs land per station, citable as taf: evidence.
+  assert.deepEqual(
+    summary.airportForecasts.map((f) => f.id),
+    ['taf:KMIV', 'taf:KWWD'],
+  );
+  assert.ok(evidence.has('taf:KWWD'));
+  assert.ok(
+    summary.sourceHealth.some(
+      (h) => h.section === 'airport-forecasts' && h.status === 'ok',
+    ),
+  );
+});
+
+test('assembleSummary: news health is honest about empty and stale feeds', () => {
+  const base = {
+    conditions: CONDITIONS,
+    alerts: ALERTS,
+    series: fixtureSeries(),
+    now: NOW,
+    lookbackHours: 14,
+  };
+  const empty = assembleSummary({ ...base, news: [] });
+  assert.equal(empty.summary.localNews.length, 0);
+  assert.ok(
+    empty.summary.sourceHealth.some(
+      (h) => h.section === 'local-news' && h.status === 'unavailable',
+    ),
+  );
+  const stale = assembleSummary({ ...base, news: [NEWS[1]] });
+  assert.equal(stale.summary.localNews.length, 0);
+  assert.ok(
+    stale.summary.sourceHealth.some(
+      (h) => h.section === 'local-news' && h.status === 'no-data-in-window',
+    ),
+  );
+});
+
+test('parsePatternNotes: a roundup citing news + TAF evidence survives', () => {
+  const { evidence } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts: ALERTS,
+    news: NEWS,
+    series: fixtureSeries(),
+    tafs: TAFS,
+    now: NOW,
+    lookbackHours: 14,
+  });
+  const reply = JSON.stringify({
+    notes: [
+      {
+        title: 'Overnight in the county',
+        description:
+          'Cape May Scanner reports crews battling a harbor-front fire in Stone Harbor, matching the second-alarm Fire Wire incident.',
+        confidence: 0.8,
+        job: 'county-roundup',
+        watch:
+          'The KWWD TAF keeps gusty southwest winds into Tuesday, which would push smoke toward Avalon.',
+        evidence: [
+          'news:cms-harbor-fire',
+          'alert:fw-2026-12-14-stone-harbor',
+          'taf:KWWD',
+        ],
+      },
+    ],
+  });
+  const { notes, dropped } = parsePatternNotes(reply, evidence);
+  assert.equal(dropped.length, 0);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].job, 'county-roundup');
+  assert.deepEqual(
+    notes[0].evidence.map((e) => e.id),
+    ['news:cms-harbor-fire', 'alert:fw-2026-12-14-stone-harbor', 'taf:KWWD'],
+  );
 });
 
 test('fitSummary: staged reductions bring an oversized summary under cap', () => {

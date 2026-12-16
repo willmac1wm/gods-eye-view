@@ -15,12 +15,12 @@
  * rule forecaster (three rules compute numbers; the LLM only drafts the
  * wording) plus retrieval Q&A over the sidecar's own snapshots. This
  * service is the open-ended counterpart on the Node side — it reasons
- * across the fused Local picture (including the two named jobs below)
+ * across the fused Local picture (including the named jobs below)
  * and keeps its notes separate from the forecaster's predictions. The
  * two share the Gemini key and the global LLM budget discipline
  * (src/publicExposure.mjs: GEV_LLM_DISABLED + daily caps).
  *
- * The two named jobs (William, 2026-12-14):
+ * The named jobs (William, 2026-12-14; roundup added 2026-12-16):
  *  - FRONT PASSAGE: a wind shift + pressure trough + temp/dewpoint
  *    change arriving at the western/northern stations (Millville, ACY)
  *    before the coastal ones (Cape May County, CMAN4), timing cited
@@ -28,6 +28,15 @@
  *  - THE CAPE MAY BUBBLE: during precipitation/storm events, the coastal
  *    stations diverging from inland (inland snow/rain/storms while the
  *    Cape stays dry or warmer, or cells weaken at the bay). A bubble
+ *    note must cite readings from BOTH sides — enforced in validation.
+ *  - COUNTY ROUNDUP: the broadcast's record of the window — significant
+ *    local incidents (Fire Wire / scanner) and notable ADS-B watcher
+ *    activity, each cited. Added when the first live edition (Dec 16,
+ *    2026) came out as a single weather note: the pass's original rules
+ *    forbade restating single feed items, so the county's own record
+ *    never reached the broadcast. The roundup is that record, and the
+ *    incident list now ranks local streams ahead of global ACARS noise
+ *    so the county's events reach the model at all.
  *    note must cite readings from BOTH sides — enforced in validation.
  *
  * Cost discipline: the feature ships DISABLED by default
@@ -334,6 +343,37 @@ export async function fetchMetarHistory({
   return parseMetarHistory(rows);
 }
 
+export const TAF_STATIONS = METAR_STATIONS;
+
+/**
+ * aviationweather.gov raw TAF text → per-station raw reports. The raw
+ * response carries one block per station, blocks separated by blank
+ * lines, each starting with "TAF" (or the station id) and continued on
+ * indented lines. Tolerant by design: a block whose station cannot be
+ * identified is skipped, never guessed.
+ */
+export function parseTafReports(text, stations = TAF_STATIONS) {
+  const byStation = {};
+  for (const block of String(text || '').split(/\n\s*\n/)) {
+    const station = stations.find((id) =>
+      block.trimStart().slice(0, 16).includes(id),
+    );
+    if (!station) continue;
+    byStation[station] = block.trim();
+  }
+  return byStation;
+}
+
+export async function fetchTafReports({
+  fetchTextImpl = fetchText,
+  stations = TAF_STATIONS,
+} = {}) {
+  const text = await fetchTextImpl(
+    `https://aviationweather.gov/api/data/taf?ids=${stations.join(',')}&format=raw`,
+  );
+  return parseTafReports(text, stations);
+}
+
 export async function fetchCman4Series({
   fetchTextImpl = fetchText,
   lookbackHours = 14,
@@ -389,7 +429,7 @@ function downsample(points, max = 16) {
 
 /**
  * One station's series, compacted for the prompt: downsampled points plus
- * the derived facts the two named jobs turn on (pressure trend, biggest
+ * the derived facts the named jobs turn on (pressure trend, biggest
  * wind shift, temperature range, whether precipitation was reported).
  * `fields` names which reading keys the points carry, so a station
  * without dewpoint (CMAN4) is never summarised as if it had one.
@@ -449,15 +489,18 @@ const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 /**
  * Assemble the compact, evidence-labelled summary one pass reasons over.
  * Inputs are the already-public Local conditions object, the sidecar's
- * stored alerts (news_alerts rows, read over HTTP — never its DB), and
- * the station series. Every item gets a stable evidence id; the returned
+ * stored alerts (news_alerts rows, read over HTTP — never its DB), the
+ * sidecar's local-news items, the station series, and the airports' TAF
+ * forecasts. Every item gets a stable evidence id; the returned
  * `evidence` map is the ONLY set of ids a stored note may cite.
  * Raw streams never enter: counts, extremes and notable items only.
  */
 export function assembleSummary({
   conditions,
   alerts = [],
+  news = [],
   series = {},
+  tafs = {},
   now = Date.now(),
   lookbackHours = PATTERN_LOOKBACK_HOURS_DEFAULT,
 } = {}) {
@@ -500,10 +543,26 @@ export function assembleSummary({
   // --- Sidecar alerts (Fire Wire incidents, squawk/IPAWS watchers, …),
   // windowed by last_seen. Group labels keep the squawk watcher visible
   // as its own stream inside the incident list.
+  // Local streams first: the county's own record (Fire Wire, the scanner
+  // stream, the local ADS-B watchers) outranks the global ACARS watch,
+  // whose worldwide emergency/medical traffic otherwise floods the top of
+  // the list and buries the county's own incidents (Dec 16, 2026: 75 of
+  // the 100 most recent alerts were ACARS; the county's two structure
+  // fires never reached the model's attention).
+  const LOCAL_STREAM = /firewire|adsb|squawk|scanner|ipaws|local/i;
+  const streamTier = (a) => {
+    const text = `${a.rule_id || ''} ${(a.sources || [])
+      .map((src) =>
+        typeof src === 'string' ? src : src?.name || src?.source || '',
+      )
+      .join(' ')}`;
+    return LOCAL_STREAM.test(text) ? 0 : 1;
+  };
   const incidentRows = (alerts || [])
     .filter((a) => (a.last_seen || 0) * 1000 >= sinceMs)
     .sort(
       (x, y) =>
+        streamTier(x) - streamTier(y) ||
         (SEVERITY_RANK[String(x.severity || '').toLowerCase()] ?? 5) -
           (SEVERITY_RANK[String(y.severity || '').toLowerCase()] ?? 5) ||
         (y.last_seen || 0) - (x.last_seen || 0),
@@ -531,6 +590,35 @@ export function assembleSummary({
   const squawkAlerts = incidents.filter((a) =>
     /adsb|squawk/i.test(`${a.rule || ''} ${(a.sources || []).join(' ')}`),
   );
+
+  // --- Local news (Cape May Scanner + the other ingested local feeds,
+  // read from the sidecar's /api/news/latest). Roundup material: the
+  // county's own published record, windowed by publication time.
+  const newsRows = (news || [])
+    .filter((n) => (n.pub_ms || 0) >= sinceMs)
+    .sort((a, b) => (b.pub_ms || 0) - (a.pub_ms || 0));
+  const localNews = newsRows.slice(0, 12).map((n) => ({
+    id: reg(
+      `news:${n.id}`,
+      n.source_name || n.publisher || 'local news',
+      iso(n.pub_ms),
+      trunc(n.title, 120),
+    ),
+    source: n.source_name || n.publisher || null,
+    publishedAt: iso(n.pub_ms),
+    title: trunc(n.title, 140),
+    summary: trunc(n.summary, 200),
+  }));
+  health.push({
+    section: 'local-news',
+    source: 'Cape May Scanner + local feeds (sidecar /api/news/latest)',
+    status: localNews.length
+      ? 'ok'
+      : (news || []).length
+        ? 'no-data-in-window'
+        : 'unavailable',
+    updated: localNews[0]?.publishedAt || null,
+  });
 
   // --- Scanner calls + traffic (from conditions).
   const scannerCalls = (c.publicSafetyCalls?.items || [])
@@ -697,11 +785,37 @@ export function assembleSummary({
   metaOf('airport-weather', 'airports');
   metaOf('mesonet', 'mesonet');
 
+  // --- Airport TAFs: the official days-ahead substance for the three
+  // county-area airports, kept raw (the model reads TAF fluently) and
+  // citable per station.
+  const airportForecasts = [];
+  for (const station of TAF_STATIONS) {
+    const raw = tafs?.[station];
+    if (!raw) continue;
+    airportForecasts.push({
+      id: reg(
+        `taf:${station}`,
+        `NWS TAF ${station}`,
+        null,
+        `TAF forecast for ${station}`,
+      ),
+      station,
+      raw: trunc(raw, 600),
+    });
+  }
+  health.push({
+    section: 'airport-forecasts',
+    source: 'NOAA Aviation Weather Center (TAF)',
+    status: airportForecasts.length ? 'ok' : 'unavailable',
+    updated: airportForecasts.length ? iso(now) : null,
+  });
+
   const summary = {
     window: { from: iso(sinceMs), to: iso(now), lookbackHours },
     counts: {
       nwsAlerts: nwsAlerts.length,
       incidents: incidents.length,
+      localNews: localNews.length,
       scannerCalls: scannerCalls.length,
       trafficIncidents: traffic.length,
       stormReports: stormReports.length,
@@ -709,6 +823,7 @@ export function assembleSummary({
     },
     nwsAlerts,
     incidents,
+    localNews,
     squawkAlerts: squawkAlerts.map((a) => a.id),
     scannerCalls,
     trafficIncidents: traffic,
@@ -719,6 +834,7 @@ export function assembleSummary({
     marine,
     airQuality,
     stationLine,
+    airportForecasts,
     sourceHealth: health,
   };
   return { summary, evidence };
@@ -746,6 +862,11 @@ export function fitSummary(summary, maxTokens = PATTERN_MAX_INPUT_TOKENS) {
       }));
       summary.scannerCalls = (summary.scannerCalls || []).slice(0, 6);
       summary.stormReports = (summary.stormReports || []).slice(0, 5);
+      summary.localNews = (summary.localNews || []).slice(0, 6).map((n) => ({
+        ...n,
+        title: trunc(n.title, 100),
+        summary: trunc(n.summary, 120),
+      }));
       applied.push('incident/call/report lists shortened and clipped');
     },
     () => {
@@ -759,7 +880,11 @@ export function fitSummary(summary, maxTokens = PATTERN_MAX_INPUT_TOKENS) {
       summary.trafficIncidents = [];
       summary.scannerCalls = [];
       summary.stormReports = [];
-      applied.push('marine, mPING, traffic, call and report sections dropped');
+      summary.localNews = [];
+      summary.airportForecasts = [];
+      applied.push(
+        'marine, mPING, traffic, call, report, news and forecast sections dropped',
+      );
     },
   ];
   let i = 0;
@@ -776,16 +901,17 @@ export const PATTERN_SYSTEM_PROMPT = [
   'You are the pattern-reasoning pass for Cape May Dispatch, a county situational-awareness service for Cape May County, New Jersey.',
   'You receive ONE compact JSON summary of public data feeds for a time window. Reason over the WHOLE picture and report only patterns that connect facts across the summary — never restate a single feed item as a "pattern".',
   'Rules, all mandatory:',
-  '1. Every claim in a note must cite evidence ids from the summary, in the note\'s "evidence" list. Cite ONLY ids that appear in the summary. Never invent a reading, a place, a time or a number that is not in the summary.',
-  '2. If nothing in the window connects into a pattern worth flagging, return an empty notes list. "No pattern" is a normal, expected result — most passes should return few notes or none.',
+  '1. Every claim in a note must cite evidence ids from the summary, in the note\'s "evidence" list. Cite ONLY ids that appear in the summary. Never invent a reading, a place, a time or a number that is not in the summary. (The COUNTY ROUNDUP job below is the one exception to the cross-feed rule: listing the window\'s significant recorded events, each cited, IS its job.)',
+  '2. If nothing in the window connects into a pattern worth flagging, return an empty notes list. "No pattern" is a normal, expected result — most passes should return few notes or none. Exception: a window with significant local incidents or notable air activity always earns its COUNTY ROUNDUP note.',
   '3. Prefer few strong notes over many weak ones. At most 5 notes.',
   '4. Every note is a HYPOTHESIS, not a confirmed fact. Write descriptions in that register ("suggests", "is consistent with", "worth watching") and never present a note as official guidance or as a confirmed incident.',
-  '5. Two named jobs, always checked:',
+  '5. Three named jobs, always checked:',
   '   - FRONT PASSAGE (job "front-passage"): look at the stationLine in order (inland to coast). A front passage shows as a wind-direction shift plus a pressure trough (fall then rise, or a sharp trend change) plus a temperature/dewpoint change arriving at the western/northern stations (KMIV, KACY, Woodbine) BEFORE the coastal ones (Cape May Court House, West Cape May, KWWD, CMAN4). State the observed timing per station and cite at least two station ids.',
   '   - THE CAPE MAY BUBBLE (job "cape-may-bubble"): during precipitation or storm conditions, check whether the coastal stations diverge from the inland ones — inland reporting precipitation or storms while the coastal stations stay dry, warmer, or show the weather weakening toward the bay (Delaware Bay and the Atlantic moderate the Cape). A bubble note MUST cite at least one inland station id AND at least one coastal station id. (Illustrative example from 2026-12-13, NOT today\'s data: inland stations reported morning snow while Cape May Court House stayed 51 °F and dry.)',
+  '   - COUNTY ROUNDUP (job "county-roundup"): the broadcast\'s record of the window — the night that just passed, or the day so far. If the incident list contains significant LOCAL events (structure fires, motor-vehicle crashes, brush fires, rescues, road closures — the Fire Wire group, the scanner stream) or notable air activity from the ADS-B watchers (Special Air Mission, VIP, military, Coast Guard or medevac movements; emergency squawks), return ONE roundup note: title it for the window (for example "Overnight in the county"), describe the significant events in time order with their places, and cite each event\'s evidence id. Global ACARS traffic (airliner engine, medical and smoke reports from around the world) is NOT county news: mention it only when it involves this county\'s airspace or airports. If the window holds no significant local events and no notable air activity, return no roundup note. The localNews headlines are roundup material too: use them to corroborate and add context to incidents (for example, a news story about the same fire) and to note county items worth flagging (county government, Code Blue declarations, road or bridge work), citing each by its news: id. Ground any outlook or watch claim about the days ahead in the NWS alerts and the airport TAFs (the taf: ids in airportForecasts) when they are present, and cite them.',
   '   Notes for other cross-feed patterns use job "general".',
   '6. Respect the sourceHealth section: do not build a note on a section whose status is unavailable or no-data-in-window, and say so in the watch field if a gap limits the conclusion.',
-  'Reply as JSON only, exactly: {"notes": [{"title": "...", "description": "...", "confidence": 0.0 to 1.0, "job": "front-passage" | "cape-may-bubble" | "general", "watch": "what to watch next, or empty", "evidence": ["<id>", ...]}]}',
+  'Reply as JSON only, exactly: {"notes": [{"title": "...", "description": "...", "confidence": 0.0 to 1.0, "job": "front-passage" | "cape-may-bubble" | "county-roundup" | "general", "watch": "what to watch next, or empty", "evidence": ["<id>", ...]}]}',
 ].join('\n');
 
 export function buildPatternPrompt(summaryText) {
@@ -836,9 +962,12 @@ export function parsePatternNotes(text, evidence) {
     let confidence = Number(raw.confidence);
     if (!Number.isFinite(confidence) && typeof raw.confidence === 'string')
       confidence = CONFIDENCE_LABELS[raw.confidence.toLowerCase()] ?? NaN;
-    const job = ['front-passage', 'cape-may-bubble', 'general'].includes(
-      raw.job,
-    )
+    const job = [
+      'front-passage',
+      'cape-may-bubble',
+      'county-roundup',
+      'general',
+    ].includes(raw.job)
       ? raw.job
       : 'general';
     const ids = [
@@ -1004,6 +1133,7 @@ export async function runPatternPass({
   store,
   getConditions,
   getAlerts,
+  getNews,
   fetchJsonImpl = fetchJson,
   fetchTextImpl = fetchText,
   geminiFetch = (...args) => globalThis.fetch(...args),
@@ -1018,27 +1148,32 @@ export async function runPatternPass({
   if (!admission.ok)
     return { ran: false, reason: admission.code || 'llm-budget' };
   try {
-    const [conditions, alerts, metar, cman4, mesonet] = await Promise.all([
-      getConditions(),
-      getAlerts ? getAlerts().catch(() => []) : Promise.resolve([]),
-      fetchMetarHistory({
-        fetchJsonImpl,
-        hours: config.lookbackHours,
-      }).catch(() => null),
-      fetchCman4Series({
-        fetchTextImpl,
-        lookbackHours: config.lookbackHours,
-        now,
-      }).catch(() => null),
-      fetchMesonetSeries({
-        fetchJsonImpl,
-        lookbackHours: config.lookbackHours,
-      }).catch(() => null),
-    ]);
+    const [conditions, alerts, news, metar, cman4, mesonet, tafs] =
+      await Promise.all([
+        getConditions(),
+        getAlerts ? getAlerts().catch(() => []) : Promise.resolve([]),
+        getNews ? getNews().catch(() => []) : Promise.resolve([]),
+        fetchMetarHistory({
+          fetchJsonImpl,
+          hours: config.lookbackHours,
+        }).catch(() => null),
+        fetchCman4Series({
+          fetchTextImpl,
+          lookbackHours: config.lookbackHours,
+          now,
+        }).catch(() => null),
+        fetchMesonetSeries({
+          fetchJsonImpl,
+          lookbackHours: config.lookbackHours,
+        }).catch(() => null),
+        fetchTafReports({ fetchTextImpl }).catch(() => null),
+      ]);
     const { summary, evidence } = assembleSummary({
       conditions,
       alerts,
+      news,
       series: { metar, cman4, mesonet },
+      tafs: tafs || {},
       now,
       lookbackHours: config.lookbackHours,
     });
@@ -1205,6 +1340,7 @@ export function createPatternReasoning({
       store,
       getConditions: state.deps.getConditions,
       getAlerts: state.deps.getAlerts,
+      getNews: state.deps.getNews,
       fetchJsonImpl: state.deps.fetchJsonImpl,
       fetchTextImpl: state.deps.fetchTextImpl,
       geminiFetch: state.deps.geminiFetch,

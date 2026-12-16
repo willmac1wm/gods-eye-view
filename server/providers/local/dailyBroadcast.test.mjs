@@ -92,6 +92,33 @@ test('composeEdition leads with the highest-confidence note', () => {
   assert.match(e.label, /hypotheses/);
 });
 
+test('composeEdition: the county roundup leads the recap', () => {
+  // The roundup is the window's record; it leads "the night just
+  // passed" even when a pattern note carries higher confidence. The
+  // headline still goes to the highest-confidence note.
+  const roundup = {
+    id: `pn-${PASS_AT}-2`,
+    generatedAt: new Date(PASS_AT).toISOString(),
+    model: 'gemini-4-carbon',
+    title: 'Overnight in the county',
+    description: 'A structure fire in Stone Harbor drew mutual aid.',
+    confidence: 0.6,
+    confidenceLabel: 'moderate',
+    job: 'county-roundup',
+    watch: '',
+    evidence: ['alert:fw-1'],
+    status: 'hypothesis',
+  };
+  const e = composeEdition({
+    notes: [...NOTES, roundup],
+    lastPass: { ...LAST_PASS, notes: 3 },
+    now: PASS_AT,
+  });
+  assert.equal(e.recap[0].job, 'county-roundup');
+  assert.equal(e.recap[0].title, 'Overnight in the county');
+  assert.equal(e.headline, 'Bay breeze held the coast warmer overnight');
+});
+
 test('composeEdition is null when the pass produced no notes', () => {
   assert.equal(composeEdition({ notes: [], lastPass: LAST_PASS }), null);
   assert.equal(composeEdition({ notes: NOTES, lastPass: null }), null);
