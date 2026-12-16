@@ -183,7 +183,7 @@ export function renderPropertyHtml() {
   <div class="wrap">
     <header class="site">
       <a class="brand" href="/"><img class="brand-mark" src="/brand/cape-may-dispatch-badge.png" alt=""> <span>Cape May Dispatch</span></a>
-      <nav aria-label="Site navigation"><a href="/">Live Map</a><a href="/news">News</a><a href="/submit">Share media</a></nav>
+      <nav aria-label="Site navigation"><a href="/">Live Map</a><a href="/news">News</a><a href="/broadcast">Broadcast</a><a href="/submit">Share media</a></nav>
     </header>
     <main>
       <h1>Property File</h1>

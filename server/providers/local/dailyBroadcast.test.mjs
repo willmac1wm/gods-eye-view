@@ -1,0 +1,200 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import {
+  broadcastStatus,
+  composeEdition,
+  composeIfNewPass,
+  createBroadcastStore,
+  editionKind,
+} from './dailyBroadcast.js';
+import {
+  createBroadcastPageHandler,
+  renderBroadcastHtml,
+} from './broadcastPage.js';
+
+// A pattern pass in the exact shape the reasoning service stores
+// (patternReasoning.js addPass): notes stamped with the pass time,
+// lastPass carrying the metering.
+const PASS_AT = Date.parse('2026-12-16T13:00:00.000Z'); // 08:00 EST
+const NOTES = [
+  {
+    id: `pn-${PASS_AT}-0`,
+    generatedAt: new Date(PASS_AT).toISOString(),
+    model: 'gemini-4-carbon',
+    title: 'Bay breeze held the coast warmer overnight',
+    description:
+      'Coastal stations stayed 4-6 degrees above the inland stations after midnight as the bay breeze persisted.',
+    confidence: 0.82,
+    confidenceLabel: 'high',
+    job: 'cape-may-bubble',
+    watch: 'Whether the breeze collapses ahead of Thursday\u2019s front.',
+    evidence: ['stn:CMAN4', 'stn:KWWD'],
+    status: 'hypothesis',
+  },
+  {
+    id: `pn-${PASS_AT}-1`,
+    generatedAt: new Date(PASS_AT).toISOString(),
+    model: 'gemini-4-carbon',
+    title: 'Quiet air picture over the county',
+    description: 'No unusual military or medevac activity in the window.',
+    confidence: 0.4,
+    confidenceLabel: 'low',
+    job: 'general',
+    watch: '',
+    evidence: ['adsb:summary'],
+    status: 'hypothesis',
+  },
+];
+const LAST_PASS = {
+  at: PASS_AT,
+  model: 'gemini-4-carbon',
+  notes: 2,
+  inputTokens: 5000,
+  outputTokens: 900,
+  costUsd: 0.038,
+};
+
+function tmpDirs() {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bcast-'));
+  return {
+    patternDir: path.join(base, 'pattern'),
+    store: createBroadcastStore(path.join(base, 'editions')),
+  };
+}
+
+function writePass(patternDir, { notes = NOTES, lastPass = LAST_PASS } = {}) {
+  fs.mkdirSync(patternDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(patternDir, 'notes.json'),
+    JSON.stringify({ notes, lastPassAt: lastPass.at, lastPass }),
+  );
+}
+
+test('editionKind splits the day at the two pass times (NY)', () => {
+  assert.equal(editionKind(Date.parse('2026-12-16T13:00:00Z')), 'morning');
+  assert.equal(editionKind(Date.parse('2026-12-17T01:00:00Z')), 'evening');
+});
+
+test('composeEdition leads with the highest-confidence note', () => {
+  const e = composeEdition({ notes: NOTES, lastPass: LAST_PASS, now: PASS_AT });
+  assert.equal(e.kind, 'morning');
+  assert.equal(e.headline, 'Bay breeze held the coast warmer overnight');
+  assert.equal(e.recap.length, 2);
+  // Only notes with a watch line make the look-ahead section.
+  assert.equal(e.ahead.length, 1);
+  assert.match(e.ahead[0].watch, /Thursday/);
+  assert.equal(e.provenance.notes, 2);
+  assert.equal(e.provenance.costUsd, 0.038);
+  assert.match(e.label, /hypotheses/);
+});
+
+test('composeEdition is null when the pass produced no notes', () => {
+  assert.equal(composeEdition({ notes: [], lastPass: LAST_PASS }), null);
+  assert.equal(composeEdition({ notes: NOTES, lastPass: null }), null);
+});
+
+test('composeIfNewPass publishes once per pass, then stays quiet', () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir);
+  const first = composeIfNewPass({ patternDir, store, now: PASS_AT });
+  assert.ok(first && first.id === `bcast-${PASS_AT}`);
+  assert.equal(composeIfNewPass({ patternDir, store, now: PASS_AT }), null);
+  assert.equal(store.listEditions().length, 1);
+});
+
+test('a noteless pass is marked composed without inventing an edition', () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir, { notes: [], lastPass: { ...LAST_PASS, notes: 0 } });
+  assert.equal(composeIfNewPass({ patternDir, store, now: PASS_AT }), null);
+  assert.equal(store.listEditions().length, 0);
+  assert.equal(store.lastComposedPassAt(), PASS_AT);
+});
+
+test('broadcastStatus is honest about off / waiting / live', () => {
+  const { patternDir, store } = tmpDirs();
+  assert.equal(broadcastStatus({ patternDir, store }).state, 'off');
+  writePass(patternDir, { notes: [], lastPass: { ...LAST_PASS, notes: 0 } });
+  assert.equal(broadcastStatus({ patternDir, store }).state, 'waiting');
+  writePass(patternDir);
+  composeIfNewPass({ patternDir, store, now: PASS_AT });
+  const live = broadcastStatus({ patternDir, store });
+  assert.equal(live.state, 'live');
+  assert.equal(live.editions.length, 1);
+});
+
+function req(url, { method = 'GET' } = {}) {
+  const stream = Readable.from([]);
+  stream.method = method;
+  stream.url = url;
+  stream.headers = {};
+  stream.socket = { remoteAddress: '127.0.0.1' };
+  return stream;
+}
+
+function res() {
+  return {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    writeHead(code, headers) {
+      this.statusCode = code;
+      this.headers = headers || {};
+    },
+    end(chunk) {
+      if (chunk) this.body += chunk;
+    },
+  };
+}
+
+test('the front page renders the edition as a newspaper, AI-labelled', async () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir);
+  composeIfNewPass({ patternDir, store, now: PASS_AT });
+  const handler = createBroadcastPageHandler({ patternDir, store });
+  const r = res();
+  assert.equal(await handler(req('/broadcast'), r), true);
+  assert.equal(r.statusCode, 200);
+  assert.match(r.body, /The Daily Broadcast/);
+  assert.match(r.body, /Morning Edition/);
+  assert.match(r.body, /Bay breeze held the coast warmer overnight/);
+  assert.match(r.body, /The night just passed/);
+  assert.match(r.body, /The days ahead/);
+  assert.match(r.body, /hypotheses with stated confidence/);
+  assert.doesNotMatch(r.body, /\{"title"/);
+});
+
+test('with no editions the page says why instead of inventing copy', async () => {
+  const { patternDir, store } = tmpDirs();
+  const handler = createBroadcastPageHandler({ patternDir, store });
+  const r = res();
+  await handler(req('/broadcast'), r);
+  assert.match(r.body, /No edition yet/);
+  assert.match(r.body, /not running on this server yet/);
+});
+
+test('the handler leaves other paths alone and refuses POST', async () => {
+  const { patternDir, store } = tmpDirs();
+  const handler = createBroadcastPageHandler({ patternDir, store });
+  assert.equal(await handler(req('/property'), res()), false);
+  const r = res();
+  assert.equal(await handler(req('/broadcast', { method: 'POST' }), r), true);
+  assert.equal(r.statusCode, 405);
+});
+
+test('renderBroadcastHtml escapes note text', () => {
+  const e = composeEdition({
+    notes: [{ ...NOTES[0], title: '<script>alert(1)</script>' }],
+    lastPass: LAST_PASS,
+    now: PASS_AT,
+  });
+  const html = renderBroadcastHtml({
+    status: { state: 'live', editions: [e] },
+    edition: e,
+  });
+  assert.doesNotMatch(html, /<script>alert/);
+  assert.match(html, /&lt;script&gt;/);
+});

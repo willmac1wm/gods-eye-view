@@ -37,6 +37,7 @@ import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
 import { installPropertyRoutes } from './propertyPage.js';
+import { installBroadcastRoutes } from './broadcastPage.js';
 import { installAuthRoutes } from './auth.js';
 import { installWatchRoutes } from './watchList.js';
 import { eventsRoute, installEventLog } from './eventLog.js';
@@ -771,6 +772,10 @@ export function localAwarenessProxy() {
     installMediaSubmissionRoutes(server);
     // Property File page (/property): light page, no globe.
     installPropertyRoutes(server);
+    // Daily Broadcast (/broadcast): front page composed from each
+    // completed AI pattern pass (8 AM / 8 PM); the install also runs
+    // the composer tick that publishes new editions.
+    installBroadcastRoutes(server);
     installAuthRoutes(server);
     // Members' watched places, and push alerts for incidents near them.
     installWatchRoutes(server, { loadEnvelopes: watchEnvelopes });
