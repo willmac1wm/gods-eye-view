@@ -76,7 +76,7 @@ test('home renders the explainer, sign-in and the map link', () => {
 test('home shows the latest morning edition and links its broadcast', () => {
   const html = renderHomeHtml({ editions: [MORNING] });
   assert.match(html, /Bay breeze held the coast warmer overnight/);
-  assert.match(html, /\/broadcast\?edition=bcast-1/);
+  assert.match(html, /\/dispatch\?edition=bcast-1/);
   assert.doesNotMatch(html, /No morning edition yet/);
   assert.match(html, /No evening edition yet/);
 });

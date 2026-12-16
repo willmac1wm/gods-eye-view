@@ -793,7 +793,7 @@ export function localAwarenessProxy() {
     installMediaSubmissionRoutes(server);
     // Property File page (/property): light page, no globe.
     installPropertyRoutes(server);
-    // Daily Broadcast (/broadcast): front page composed from each
+    // The Daily Dispatch (/dispatch, alias /broadcast): front page composed from each
     // completed AI pattern pass (8 AM / 8 PM); the install also runs
     // the composer tick that publishes new editions.
     installBroadcastRoutes(server);

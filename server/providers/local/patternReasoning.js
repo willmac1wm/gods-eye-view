@@ -29,12 +29,12 @@
  *    stations diverging from inland (inland snow/rain/storms while the
  *    Cape stays dry or warmer, or cells weaken at the bay). A bubble
  *    note must cite readings from BOTH sides — enforced in validation.
- *  - COUNTY ROUNDUP: the broadcast's record of the window — significant
+ *  - COUNTY ROUNDUP: The Daily Dispatch's record of the window — significant
  *    local incidents (Fire Wire / scanner) and notable ADS-B watcher
  *    activity, each cited. Added when the first live edition (Dec 16,
  *    2026) came out as a single weather note: the pass's original rules
  *    forbade restating single feed items, so the county's own record
- *    never reached the broadcast. The roundup is that record, and the
+ *    never reached the Dispatch. The roundup is that record, and the
  *    incident list now ranks local streams ahead of global ACARS noise
  *    so the county's events reach the model at all.
  *    note must cite readings from BOTH sides — enforced in validation.
@@ -486,6 +486,120 @@ const trunc = (s, n) => {
 };
 const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 
+// ------------------------------------------------- news event times ----
+// A news item's publication time is when the story was posted, not when
+// the event happened. When the story's own text names the event's date
+// ("December 16", "Dec. 16", "on Wednesday") — optionally with a clock
+// time ("at 3:45 p.m.", "around 2 a.m.") — extract it DETERMINISTICALLY
+// so the roundup can say when something happened, not just when it was
+// published. No explicit date in the text → no eventAt: never guessed
+// or inferred (William's event-time matching ask, Dec 16, 2026).
+
+const NEWS_MONTHS = {
+  january: 1,
+  jan: 1,
+  february: 2,
+  feb: 2,
+  march: 3,
+  mar: 3,
+  april: 4,
+  apr: 4,
+  may: 5,
+  june: 6,
+  jun: 6,
+  july: 7,
+  jul: 7,
+  august: 8,
+  aug: 8,
+  september: 9,
+  sept: 9,
+  sep: 9,
+  october: 10,
+  oct: 10,
+  november: 11,
+  nov: 11,
+  december: 12,
+  dec: 12,
+};
+const NEWS_WEEKDAYS = {
+  sunday: 0,
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+};
+const NEWS_MONTH_RE =
+  /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/i;
+const NEWS_WEEKDAY_RE =
+  /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i;
+const NEWS_TIME_RE = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\b/i;
+
+/** Clock time named in the text, as NY wall-clock parts; null if none. */
+function newsTimeParts(text) {
+  const m = NEWS_TIME_RE.exec(text);
+  if (!m) return null;
+  let hour = Number(m[1]);
+  if (hour < 1 || hour > 12) return null;
+  hour %= 12;
+  if (m[3].toLowerCase() === 'p') hour += 12;
+  return { hour, minute: Number(m[2] || 0) };
+}
+
+/**
+ * The event time a news item's own text states, resolved in
+ * America/New_York against its publication time: the most recent
+ * matching date not after publication (+1 day tolerance for timezone
+ * edges). Returns an ISO string, or null when the text names no date.
+ * With no clock time in the text the date is anchored at local
+ * midnight — only the date is meaningful then.
+ */
+export function extractNewsEventAt(title, summary, pubMs) {
+  if (!Number.isFinite(pubMs) || pubMs <= 0) return null;
+  const text = `${title || ''} ${summary || ''}`;
+  const time = newsTimeParts(text) || { hour: 0, minute: 0 };
+  const limit = pubMs + 24 * 3600e3;
+  const monthMatch = NEWS_MONTH_RE.exec(text);
+  if (monthMatch) {
+    const month = NEWS_MONTHS[monthMatch[1].toLowerCase()];
+    const day = Number(monthMatch[2]);
+    if (month && day >= 1 && day <= 31) {
+      const pubYear = nyParts(pubMs).year;
+      let best = null;
+      for (const year of [pubYear - 1, pubYear, pubYear + 1]) {
+        const ms = nyWallToUtcMs({ year, month, day, ...time });
+        const p = nyParts(ms);
+        if (p.month === month && p.day === day && ms <= limit)
+          if (best === null || ms > best) best = ms;
+      }
+      if (best !== null) return new Date(best).toISOString();
+    }
+    return null;
+  }
+  const weekdayMatch = NEWS_WEEKDAY_RE.exec(text);
+  if (weekdayMatch) {
+    const target = NEWS_WEEKDAYS[weekdayMatch[1].toLowerCase()];
+    const pub = nyParts(pubMs);
+    const pubWeekday = new Date(
+      Date.UTC(pub.year, pub.month - 1, pub.day),
+    ).getUTCDay();
+    let back = (pubWeekday - target + 7) % 7;
+    for (let tries = 0; tries < 2; tries += 1) {
+      const d = new Date(Date.UTC(pub.year, pub.month - 1, pub.day - back));
+      const ms = nyWallToUtcMs({
+        year: d.getUTCFullYear(),
+        month: d.getUTCMonth() + 1,
+        day: d.getUTCDate(),
+        ...time,
+      });
+      if (ms <= limit) return new Date(ms).toISOString();
+      back += 7;
+    }
+  }
+  return null;
+}
+
 /**
  * Assemble the compact, evidence-labelled summary one pass reasons over.
  * Inputs are the already-public Local conditions object, the sidecar's
@@ -597,18 +711,22 @@ export function assembleSummary({
   const newsRows = (news || [])
     .filter((n) => (n.pub_ms || 0) >= sinceMs)
     .sort((a, b) => (b.pub_ms || 0) - (a.pub_ms || 0));
-  const localNews = newsRows.slice(0, 12).map((n) => ({
-    id: reg(
-      `news:${n.id}`,
-      n.source_name || n.publisher || 'local news',
-      iso(n.pub_ms),
-      trunc(n.title, 120),
-    ),
-    source: n.source_name || n.publisher || null,
-    publishedAt: iso(n.pub_ms),
-    title: trunc(n.title, 140),
-    summary: trunc(n.summary, 200),
-  }));
+  const localNews = newsRows.slice(0, 12).map((n) => {
+    const eventAt = extractNewsEventAt(n.title, n.summary, n.pub_ms || 0);
+    return {
+      id: reg(
+        `news:${n.id}`,
+        n.source_name || n.publisher || 'local news',
+        iso(n.pub_ms),
+        trunc(n.title, 120),
+      ),
+      source: n.source_name || n.publisher || null,
+      publishedAt: iso(n.pub_ms),
+      ...(eventAt ? { eventAt } : {}),
+      title: trunc(n.title, 140),
+      summary: trunc(n.summary, 200),
+    };
+  });
   health.push({
     section: 'local-news',
     source: 'Cape May Scanner + local feeds (sidecar /api/news/latest)',
@@ -908,7 +1026,7 @@ export const PATTERN_SYSTEM_PROMPT = [
   '5. Three named jobs, always checked:',
   '   - FRONT PASSAGE (job "front-passage"): look at the stationLine in order (inland to coast). A front passage shows as a wind-direction shift plus a pressure trough (fall then rise, or a sharp trend change) plus a temperature/dewpoint change arriving at the western/northern stations (KMIV, KACY, Woodbine) BEFORE the coastal ones (Cape May Court House, West Cape May, KWWD, CMAN4). State the observed timing per station and cite at least two station ids.',
   '   - THE CAPE MAY BUBBLE (job "cape-may-bubble"): during precipitation or storm conditions, check whether the coastal stations diverge from the inland ones — inland reporting precipitation or storms while the coastal stations stay dry, warmer, or show the weather weakening toward the bay (Delaware Bay and the Atlantic moderate the Cape). A bubble note MUST cite at least one inland station id AND at least one coastal station id. (Illustrative example from 2026-12-13, NOT today\'s data: inland stations reported morning snow while Cape May Court House stayed 51 °F and dry.)',
-  '   - COUNTY ROUNDUP (job "county-roundup"): the broadcast\'s record of the window — the night that just passed, or the day so far. If the incident list contains significant LOCAL events (structure fires, motor-vehicle crashes, brush fires, rescues, road closures — the Fire Wire group, the scanner stream) or notable air activity from the ADS-B watchers (Special Air Mission, VIP, military, Coast Guard or medevac movements; emergency squawks), return ONE roundup note: title it for the window (for example "Overnight in the county"), describe the significant events in time order with their places, and cite each event\'s evidence id. Global ACARS traffic (airliner engine, medical and smoke reports from around the world) is NOT county news: mention it only when it involves this county\'s airspace or airports. If the window holds no significant local events and no notable air activity, return no roundup note. The localNews headlines are roundup material too: use them to corroborate and add context to incidents (for example, a news story about the same fire) and to note county items worth flagging (county government, Code Blue declarations, road or bridge work), citing each by its news: id. Ground any outlook or watch claim about the days ahead in the NWS alerts and the airport TAFs (the taf: ids in airportForecasts) when they are present, and cite them.',
+  '   - COUNTY ROUNDUP (job "county-roundup"): The Daily Dispatch\'s record of the window — the night that just passed, or the day so far. If the incident list contains significant LOCAL events (structure fires, motor-vehicle crashes, brush fires, rescues, road closures — the Fire Wire group, the scanner stream) or notable air activity from the ADS-B watchers (Special Air Mission, VIP, military, Coast Guard or medevac movements; emergency squawks), return ONE roundup note: title it for the window (for example "Overnight in the county"), describe the significant events in time order with their places, and cite each event\'s evidence id. Global ACARS traffic (airliner engine, medical and smoke reports from around the world) is NOT county news: mention it only when it involves this county\'s airspace or airports. If the window holds no significant local events and no notable air activity, return no roundup note. The localNews headlines are roundup material too: use them to corroborate and add context to incidents (for example, a news story about the same fire) and to note county items worth flagging (county government, Code Blue declarations, road or bridge work), citing each by its news: id. Some localNews items carry an eventAt field: the date and time the story\'s own text gives for the event itself, which can be earlier than publishedAt. When an item has eventAt, state the event\'s date and time in the note (for example "Tuesday afternoon") rather than only when the story was published. Ground any outlook or watch claim about the days ahead in the NWS alerts and the airport TAFs (the taf: ids in airportForecasts) when they are present, and cite them.',
   '   Notes for other cross-feed patterns use job "general".',
   '6. Respect the sourceHealth section: do not build a note on a section whose status is unavailable or no-data-in-window, and say so in the watch field if a gap limits the conclusion.',
   'Reply as JSON only, exactly: {"notes": [{"title": "...", "description": "...", "confidence": 0.0 to 1.0, "job": "front-passage" | "cape-may-bubble" | "county-roundup" | "general", "watch": "what to watch next, or empty", "evidence": ["<id>", ...]}]}',

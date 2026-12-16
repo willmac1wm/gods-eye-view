@@ -1,6 +1,7 @@
 /**
- * Daily Broadcast page:
+ * The Daily Dispatch page:
  *   GET / HEAD  /broadcast            the front page (latest edition)
+ *   GET / HEAD  /dispatch             the same front page (alias)
  *   GET         /broadcast?edition=…  one earlier edition
  *
  * A light, server-rendered newspaper front page — no globe, no client
@@ -95,7 +96,7 @@ function archiveHtml(editions, currentId) {
     .map((e) =>
       e.id === currentId
         ? `<li><strong>${esc(dateLine(e.passAt))} — ${e.kind === 'morning' ? 'Morning' : 'Evening'}</strong> (this edition)</li>`
-        : `<li><a href="/broadcast?edition=${encodeURIComponent(e.id)}">${esc(dateLine(e.passAt))} — ${e.kind === 'morning' ? 'Morning' : 'Evening'}</a>: ${esc(e.headline)}</li>`,
+        : `<li><a href="/dispatch?edition=${encodeURIComponent(e.id)}">${esc(dateLine(e.passAt))} — ${e.kind === 'morning' ? 'Morning' : 'Evening'}</a>: ${esc(e.headline)}</li>`,
     )
     .join('');
   return `<section class="card"><h2>Earlier editions</h2><ul class="archive">${items}</ul></section>`;
@@ -105,7 +106,7 @@ function emptyHtml(state) {
   const why =
     state === 'waiting'
       ? 'The AI pattern eval is installed but no pass has completed yet. Editions are written right after the 8:00 AM and 8:00 PM evals — the first front page appears after the next one.'
-      : 'The AI pattern eval is not running on this server yet, so there is no broadcast to print. When it is enabled, a new edition is written right after each 8:00 AM and 8:00 PM eval — the previous night or day, and what to watch in the days ahead.';
+      : 'The AI pattern eval is not running on this server yet, so there is no edition to print. When it is enabled, a new edition is written right after each 8:00 AM and 8:00 PM eval — the previous night or day, and what to watch in the days ahead.';
   return (
     `<h1 class="headline">No edition yet</h1>` +
     `<section class="card"><p>${why}</p>` +
@@ -124,7 +125,7 @@ export function renderBroadcastHtml({ status, edition }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0e17">
-<title>Daily Broadcast — Cape May Dispatch</title>
+<title>The Daily Dispatch — Cape May Dispatch</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <style>
   :root { --bg:#f7f5f0; --panel:#ffffff; --border:#d8d2c4; --text:#1c2330; --muted:#5b6472; --accent:#0e7490; }
@@ -165,7 +166,7 @@ export function renderBroadcastHtml({ status, edition }) {
       <nav aria-label="Site navigation"><a href="/">Live Map</a><a href="/news">News</a><a href="/property">Property File</a><a href="/submit">Share media</a></nav>
     </header>
     <div class="masthead">
-      <p class="paper">The Daily Broadcast</p>
+      <p class="paper">The Daily Dispatch</p>
       <p class="tag">Cape May County · Morning &amp; Evening Editions</p>
     </div>
     <main>
@@ -187,7 +188,7 @@ export function createBroadcastPageHandler(deps = {}) {
       return false;
     }
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
-    if (pathname !== '/broadcast') return false;
+    if (pathname !== '/broadcast' && pathname !== '/dispatch') return false;
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, {
         ...BROWSER_HEADERS,
@@ -219,7 +220,7 @@ export function createBroadcastPageHandler(deps = {}) {
 export const handleBroadcastRequest = createBroadcastPageHandler();
 
 /**
- * Serve /broadcast and run the composer tick: every few minutes, check
+ * Serve /broadcast (and its /dispatch alias) and run the composer tick: every few minutes, check
  * whether a new pattern pass has landed and compose its edition. The
  * tick is the whole publishing pipeline — an edition exists only
  * because a real eval produced the notes behind it.
@@ -236,7 +237,7 @@ export function installBroadcastRoutes(server, deps = {}) {
       .catch(() => {
         if (!res.writableEnded) {
           res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Broadcast page failed.' }));
+          res.end(JSON.stringify({ error: 'Dispatch page failed.' }));
         }
       });
   });

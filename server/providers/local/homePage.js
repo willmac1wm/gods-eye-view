@@ -9,7 +9,7 @@
  * and the link onward to the live map page.
  *
  * Server-rendered like the other light pages. The AM/PM cards read
- * the Daily Broadcast editions store (dailyBroadcast.js) — the
+ * the Daily Dispatch editions store (dailyBroadcast.js) — the
  * latest morning edition and the latest evening edition. A kind that
  * has not been written yet says when it lands; nothing is invented
  * to fill the card. Sign-in itself is the existing /login page
@@ -74,7 +74,7 @@ function editionCard(kind, edition) {
     `<section class="card report"><h2>${label} — ${esc(dateLine(edition.passAt))}</h2>` +
     `<p class="headline-sm">${esc(edition.headline)}</p>` +
     `<p>${esc(edition.deck)}</p>` +
-    `<p><a class="btn is-quiet" href="/broadcast?edition=${encodeURIComponent(edition.id)}">Read this edition</a></p></section>`
+    `<p><a class="btn is-quiet" href="/dispatch?edition=${encodeURIComponent(edition.id)}">Read this edition</a></p></section>`
   );
 }
 
@@ -121,21 +121,21 @@ export function renderHomeHtml({ editions = [] } = {}) {
   <div class="wrap">
     <header class="site">
       <a class="brand" href="/home">${lighthouseMarkSvg()} <span>Cape May Dispatch</span></a>
-      <nav aria-label="Site navigation"><a href="/">Live Map</a><a href="/broadcast">Broadcast</a><a href="/news">News</a><a href="/property">Property File</a><a id="nav-signin" href="/login">Sign in</a></nav>
+      <nav aria-label="Site navigation"><a href="/">Live Map</a><a href="/dispatch">Dispatch</a><a href="/news">News</a><a href="/property">Property File</a><a id="nav-signin" href="/login">Sign in</a></nav>
     </header>
     <main>
       <section class="hero">
         ${lighthouseMarkSvg()}
         <h1>Cape May County, live.</h1>
         <p>Cape May Dispatch is one screen for everything moving in Cape May County — weather and tides, aircraft and vessels, scanner incidents, road and power status, and public property records — fused from public sources and updated as it happens.</p>
-        <p>Twice a day, at 8 AM and 8 PM, an AI pattern eval reads the period just passed and writes the Daily Broadcast: what happened, and what to watch in the days ahead.</p>
+        <p>Twice a day, at 8 AM and 8 PM, an AI pattern eval reads the period just passed and writes The Daily Dispatch: what happened, and what to watch in the days ahead.</p>
         <a class="cta" href="/">Open the Live Map</a>
       </section>
       <div class="grid">
         ${editionCard('morning', morning)}
         ${editionCard('evening', evening)}
       </div>
-      <p style="text-align:center"><a href="/broadcast">All broadcast editions →</a></p>
+      <p style="text-align:center"><a href="/dispatch">All Daily Dispatch editions →</a></p>
       <div class="grid">
         <section class="card"><h2>The Live Map</h2><p>The globe over Cape May County: flights, boats, weather radar, tides, cameras and incidents, all on one map.</p><p><a class="btn is-quiet" href="/">Open the map</a></p></section>
         <section class="card"><h2>Property File</h2><p>One address in, one report out — flood zone, assessment, sales and land character from public records.</p><p><a class="btn is-quiet" href="/property">Look up a property</a></p></section>
@@ -149,7 +149,7 @@ export function renderHomeHtml({ editions = [] } = {}) {
           <p><a class="btn" href="/login">Sign in</a> <a class="btn is-quiet" href="/account">My account</a></p>
         </div>
       </section>
-      <footer class="sources"><p>Cape May Dispatch is an independent, free situational-awareness service for Cape May County, New Jersey, built from public data sources. It is not a 9-1-1 service: in an emergency, call 9-1-1. The AM/PM reports are written from an AI pattern eval and are labelled as such on the Broadcast page — hypotheses with stated confidence, not official forecasts or guidance.</p></footer>
+      <footer class="sources"><p>Cape May Dispatch is an independent, free situational-awareness service for Cape May County, New Jersey, built from public data sources. It is not a 9-1-1 service: in an emergency, call 9-1-1. The AM/PM reports are written from an AI pattern eval and are labelled as such on the Dispatch page — hypotheses with stated confidence, not official forecasts or guidance.</p></footer>
     </main>
   </div>
   <script src="/home/app.js" defer></script>
