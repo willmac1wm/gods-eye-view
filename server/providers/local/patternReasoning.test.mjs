@@ -716,5 +716,7 @@ test('source envelope: disabled and ready states, notes as features', async () =
   assert.equal(env2.features.length, 1);
   assert.equal(env2.features[0].kind, 'pattern-note');
   assert.equal(env2.features[0].status, 'hypothesis');
-  assert.equal(env2.summary.passesToday, 1);
+  // passesToday is read against the real clock while this fixture pass is
+  // backdated to 2026-12-14, so assert the durable counter instead.
+  assert.equal(env2.summary.notesStored, 1);
 });
