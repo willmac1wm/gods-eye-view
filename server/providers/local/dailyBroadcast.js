@@ -1,5 +1,5 @@
 /**
- * Daily Broadcast — the front-page post written from the twice-daily AI
+ * The Daily Dispatch — the front-page post written from the twice-daily AI
  * pattern-reasoning pass (server/providers/local/patternReasoning.js,
  * passes at 08:00 and 20:00 America/New_York).
  *

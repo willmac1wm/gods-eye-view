@@ -17,6 +17,7 @@ import {
   createPatternStore,
   estimateCostUsd,
   estimateTokens,
+  extractNewsEventAt,
   fetchCman4Series,
   fetchMesonetSeries,
   fetchMetarHistory,
@@ -659,6 +660,108 @@ test('parsePatternNotes: a roundup citing news + TAF evidence survives', () => {
     notes[0].evidence.map((e) => e.id),
     ['news:cms-harbor-fire', 'alert:fw-2026-12-14-stone-harbor', 'taf:KWWD'],
   );
+});
+
+// ------------------------------------------------------- news eventAt ----
+const PUB_WED = Date.parse('2026-12-16T15:00:00Z'); // Wed Dec 16, 10 AM EST
+
+test('extractNewsEventAt: explicit date with a clock time', () => {
+  assert.equal(
+    extractNewsEventAt(
+      'Structure fire on December 15 at 3:45 p.m. in Stone Harbor',
+      '',
+      PUB_WED,
+    ),
+    '2026-12-15T20:45:00.000Z', // Dec 15, 3:45 PM EST
+  );
+});
+
+test('extractNewsEventAt: abbreviated date, no time → date only', () => {
+  assert.equal(
+    extractNewsEventAt('Dec. 16 road closure announced', '', PUB_WED),
+    '2026-12-16T05:00:00.000Z', // Dec 16, midnight EST
+  );
+});
+
+test('extractNewsEventAt: weekday only, with and without a time', () => {
+  assert.equal(
+    extractNewsEventAt('Crews responded around 2 a.m. on Tuesday', '', PUB_WED),
+    '2026-12-15T07:00:00.000Z', // Tue Dec 15, 2 AM EST
+  );
+  assert.equal(
+    extractNewsEventAt('The crash happened on Tuesday', '', PUB_WED),
+    '2026-12-15T05:00:00.000Z', // Tue Dec 15, midnight EST
+  );
+});
+
+test('extractNewsEventAt: no date in the text → null, never guessed', () => {
+  assert.equal(
+    extractNewsEventAt(
+      'Crews battle harbor-front fire in Stone Harbor',
+      'Firefighters from several towns responded to the blaze.',
+      PUB_WED,
+    ),
+    null,
+  );
+  assert.equal(extractNewsEventAt('Anything', '', NaN), null);
+});
+
+test('extractNewsEventAt: month boundary resolves to the nearest year', () => {
+  // Published New Year's morning: "December 31" is the day just passed.
+  assert.equal(
+    extractNewsEventAt(
+      "New Year's Eve crash on December 31",
+      '',
+      Date.parse('2027-01-01T14:00:00Z'),
+    ),
+    '2026-12-31T05:00:00.000Z',
+  );
+  // Published New Year's Eve: "January 1" is tomorrow, inside tolerance.
+  assert.equal(
+    extractNewsEventAt(
+      'January 1 celebration planned for the bayfront',
+      '',
+      Date.parse('2026-12-31T14:00:00Z'),
+    ),
+    '2027-01-01T05:00:00.000Z',
+  );
+});
+
+test('extractNewsEventAt: summer dates resolve in EDT, not EST', () => {
+  assert.equal(
+    extractNewsEventAt(
+      'Fireworks on July 4 at 9 p.m. over the bay',
+      '',
+      Date.parse('2026-07-05T14:00:00Z'),
+    ),
+    '2026-07-05T01:00:00.000Z', // Jul 4, 9 PM EDT
+  );
+});
+
+test('assembleSummary: dated news gains eventAt; undated news stays without', () => {
+  const { summary } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts: [],
+    news: [
+      {
+        ...NEWS[0],
+        id: 'cms-dated-crash',
+        title: 'Crash on December 14 at 6:30 p.m. closes Route 9',
+        pub_ms: NOW - 3600e3,
+      },
+      NEWS[0],
+    ],
+    series: fixtureSeries(),
+    now: NOW,
+    lookbackHours: 14,
+  });
+  const dated = summary.localNews.find((n) => n.id === 'news:cms-dated-crash');
+  assert.equal(dated.eventAt, '2026-12-14T23:30:00.000Z'); // Dec 14, 6:30 PM EST
+  const undated = summary.localNews.find(
+    (n) => n.id === 'news:cms-harbor-fire',
+  );
+  assert.equal('eventAt' in undated, false);
+  assert.match(PATTERN_SYSTEM_PROMPT, /eventAt/);
 });
 
 test('fitSummary: staged reductions bring an oversized summary under cap', () => {

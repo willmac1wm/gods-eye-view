@@ -185,7 +185,7 @@ test('the front page renders the edition as a newspaper, AI-labelled', async () 
   const r = res();
   assert.equal(await handler(req('/broadcast'), r), true);
   assert.equal(r.statusCode, 200);
-  assert.match(r.body, /The Daily Broadcast/);
+  assert.match(r.body, /The Daily Dispatch/);
   assert.match(r.body, /Morning Edition/);
   assert.match(r.body, /Bay breeze held the coast warmer overnight/);
   assert.match(r.body, /The night just passed/);
@@ -201,6 +201,18 @@ test('with no editions the page says why instead of inventing copy', async () =>
   await handler(req('/broadcast'), r);
   assert.match(r.body, /No edition yet/);
   assert.match(r.body, /not running on this server yet/);
+});
+
+test('the /dispatch alias serves the same front page', async () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir);
+  composeIfNewPass({ patternDir, store, now: PASS_AT });
+  const handler = createBroadcastPageHandler({ patternDir, store });
+  const r = res();
+  assert.equal(await handler(req('/dispatch'), r), true);
+  assert.equal(r.statusCode, 200);
+  assert.match(r.body, /The Daily Dispatch/);
+  assert.match(r.body, /Morning Edition/);
 });
 
 test('the handler leaves other paths alone and refuses POST', async () => {
