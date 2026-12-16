@@ -1,0 +1,1242 @@
+/**
+ * AI pattern reasoning — scheduled Gemini passes over the fused local
+ * picture (Local conditions + sidecar alerts + station weather series).
+ *
+ * Two passes a day (08:00 and 20:00 America/New_York, configurable). Each
+ * pass assembles a compact, evidence-labelled summary of the window since
+ * the previous pass (default 14 h look-back: the 12 h gap plus a 2 h seam
+ * overlap), sends it to Google's Gemini reasoning model, and stores the
+ * resulting PATTERN NOTES. A note is a HYPOTHESIS: it must cite evidence
+ * ids from the summary (a note citing an unknown id is dropped), it is
+ * labelled as AI-generated wherever it is shown, and it is never merged
+ * into incident facts or published anywhere automatically.
+ *
+ * Relationship to the sidecar's ai_situation.py: that module is a fixed
+ * rule forecaster (three rules compute numbers; the LLM only drafts the
+ * wording) plus retrieval Q&A over the sidecar's own snapshots. This
+ * service is the open-ended counterpart on the Node side — it reasons
+ * across the fused Local picture (including the two named jobs below)
+ * and keeps its notes separate from the forecaster's predictions. The
+ * two share the Gemini key and the global LLM budget discipline
+ * (src/publicExposure.mjs: GEV_LLM_DISABLED + daily caps).
+ *
+ * The two named jobs (William, 2026-12-14):
+ *  - FRONT PASSAGE: a wind shift + pressure trough + temp/dewpoint
+ *    change arriving at the western/northern stations (Millville, ACY)
+ *    before the coastal ones (Cape May County, CMAN4), timing cited
+ *    per station.
+ *  - THE CAPE MAY BUBBLE: during precipitation/storm events, the coastal
+ *    stations diverging from inland (inland snow/rain/storms while the
+ *    Cape stays dry or warmer, or cells weaken at the bay). A bubble
+ *    note must cite readings from BOTH sides — enforced in validation.
+ *
+ * Cost discipline: the feature ships DISABLED by default
+ * (GEV_PATTERN_REASONING_ENABLED). It reads the same global caps as chat
+ * (admitLlmRequest / noteLlmUsage) and adds its own daily dollar cap
+ * (GEV_PATTERN_DAILY_USD_CAP, default $1/day). At the design caps
+ * (~6,000 input tokens, 3,072 output tokens incl. thinking, two passes a
+ * day) the realistic cost is ~$0.09–$0.13/day, worst case ~$0.17/day.
+ * No key or switch off → a clean disabled/not-configured envelope and
+ * every test still passes. NO live Gemini call happens unless a pass is
+ * due, enabled, keyed and under every cap.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { createSource, fetchJson, fetchText, num } from './core.js';
+import { parseMesonetStations } from './mesonet.js';
+import { admitLlmRequest, noteLlmUsage } from '../../../src/publicExposure.mjs';
+
+const truthy = (v) => /^(1|true|yes|on)$/i.test(String(v ?? '').trim());
+
+function envNumber(raw, fallback) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+export const PATTERN_MODEL_DEFAULT = 'gemini-4-carbon';
+export const PATTERN_MAX_INPUT_TOKENS = 6000;
+export const PATTERN_MAX_OUTPUT_TOKENS = 3072;
+export const PATTERN_DAILY_USD_CAP_DEFAULT = 1;
+export const PATTERN_LOOKBACK_HOURS_DEFAULT = 14;
+export const PATTERN_PASS_TIMES_DEFAULT = ['08:00', '20:00'];
+export const PATTERN_TIME_ZONE = 'America/New_York';
+export const PATTERN_NOTES_RETENTION_DAYS = 14;
+export const PATTERN_NOTES_MAX = 90;
+export const PATTERN_NOTES_PER_PASS_MAX = 5;
+
+/** USD per 1M tokens, from Google's pricing page (checked 2026-12-14).
+ * Output includes thinking tokens (they bill at the output rate). An
+ * unlisted model is priced as Carbon — the most expensive — so the cap
+ * math never under-counts. */
+export const MODEL_PRICES_USD_PER_MILLION = {
+  'gemini-4-carbon': { input: 4, output: 20 },
+  'gemini-4-neon': { input: 3, output: 15 },
+};
+
+export function estimateCostUsd(usage, model) {
+  const price =
+    MODEL_PRICES_USD_PER_MILLION[model] ||
+    MODEL_PRICES_USD_PER_MILLION[PATTERN_MODEL_DEFAULT];
+  return (
+    (Math.max(0, usage?.inputTokens || 0) / 1_000_000) * price.input +
+    (Math.max(0, usage?.outputTokens || 0) / 1_000_000) * price.output
+  );
+}
+
+/** Rough token estimate (chars / 4) — the same order of magnitude the
+ * budget code uses; the summary cap is enforced against this. */
+export function estimateTokens(text) {
+  return Math.ceil(String(text || '').length / 4);
+}
+
+export function patternConfig(env = process.env) {
+  const enabled = truthy(env.GEV_PATTERN_REASONING_ENABLED);
+  const llmDisabled = truthy(env.GEV_LLM_DISABLED);
+  const apiKey = String(env.GEMINI_API_KEY || '').trim();
+  const times = String(env.GEV_PATTERN_TIMES || '')
+    .split(',')
+    .map((t) => t.trim())
+    .filter((t) => /^\d{1,2}:\d{2}$/.test(t));
+  const config = {
+    enabled,
+    llmDisabled,
+    apiKey,
+    model:
+      String(env.GEMINI_PATTERN_MODEL || '').trim() || PATTERN_MODEL_DEFAULT,
+    dailyUsdCap: envNumber(
+      env.GEV_PATTERN_DAILY_USD_CAP,
+      PATTERN_DAILY_USD_CAP_DEFAULT,
+    ),
+    lookbackHours: Math.min(
+      48,
+      Math.max(
+        1,
+        envNumber(
+          env.GEV_PATTERN_LOOKBACK_HOURS,
+          PATTERN_LOOKBACK_HOURS_DEFAULT,
+        ),
+      ),
+    ),
+    times: times.length ? times : [...PATTERN_PASS_TIMES_DEFAULT],
+    maxInputTokens: PATTERN_MAX_INPUT_TOKENS,
+    maxOutputTokens: PATTERN_MAX_OUTPUT_TOKENS,
+  };
+  config.state =
+    !enabled || llmDisabled ? 'disabled' : !apiKey ? 'not-configured' : 'ready';
+  return config;
+}
+
+// ------------------------------------------------------------ NY time ----
+// The pass clock is America/New_York wall time. Offset math follows the
+// mesonet.js two-pass method, so a DST transition inside the window
+// cannot skew a slot.
+const nyFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: PATTERN_TIME_ZONE,
+  hour12: false,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
+function nyParts(utcMs) {
+  const parts = Object.fromEntries(
+    nyFormat
+      .formatToParts(new Date(utcMs))
+      .filter((p) => p.type !== 'literal')
+      .map((p) => [p.type, Number(p.value)]),
+  );
+  return { ...parts, hour: parts.hour % 24 };
+}
+
+function nyOffsetMs(utcMs) {
+  const p = nyParts(utcMs);
+  const asUtc = Date.UTC(
+    p.year,
+    p.month - 1,
+    p.day,
+    p.hour,
+    p.minute,
+    p.second,
+  );
+  return asUtc - Math.floor(utcMs / 1000) * 1000;
+}
+
+/** UTC ms for a New York wall-clock time (two-pass, DST-safe). */
+export function nyWallToUtcMs({ year, month, day, hour = 0, minute = 0 }) {
+  const naive = Date.UTC(year, month - 1, day, hour, minute);
+  let utc = naive - nyOffsetMs(naive);
+  utc = naive - nyOffsetMs(utc);
+  return utc;
+}
+
+/** The next pass slot strictly after `nowMs`, in New York wall time. */
+export function nextPassAt(nowMs, times = PATTERN_PASS_TIMES_DEFAULT) {
+  const slots = [...times].sort();
+  const p = nyParts(nowMs);
+  const candidates = [];
+  for (const t of slots) {
+    const [hour, minute] = t.split(':').map(Number);
+    candidates.push(
+      nyWallToUtcMs({ year: p.year, month: p.month, day: p.day, hour, minute }),
+    );
+  }
+  const nextDay = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
+  const [hour, minute] = slots[0].split(':').map(Number);
+  candidates.push(
+    nyWallToUtcMs({
+      year: nextDay.getUTCFullYear(),
+      month: nextDay.getUTCMonth() + 1,
+      day: nextDay.getUTCDate(),
+      hour,
+      minute,
+    }),
+  );
+  return Math.min(...candidates.filter((c) => c > nowMs));
+}
+
+// ------------------------------------------------------- station series ----
+// The front/bubble jobs need a short time series per station, not just
+// the latest reading the display sources keep. All three feeds below are
+// keyless public data already catalogued in DATA_SOURCES.md; the history
+// forms of the same endpoints are used, nothing new is scraped.
+
+export const METAR_STATIONS = ['KMIV', 'KACY', 'KWWD'];
+export const MESONET_STATION_IDS = ['296', '148', '261'];
+/** The station line, inland → coast (fronts cross it west/north first). */
+export const STATION_LINE = [
+  { id: 'KMIV', label: 'Millville (KMIV)', side: 'inland' },
+  { id: 'KACY', label: 'Atlantic City Intl (KACY)', side: 'inland' },
+  { id: 'mesonet:296', label: 'Woodbine Mesonet', side: 'inland' },
+  { id: 'mesonet:148', label: 'Cape May Court House Mesonet', side: 'coast' },
+  { id: 'mesonet:261', label: 'West Cape May Mesonet', side: 'coast' },
+  { id: 'KWWD', label: 'Cape May County Airport (KWWD)', side: 'coast' },
+  { id: 'CMAN4', label: 'Cape May C-MAN (CMAN4)', side: 'coast' },
+];
+const INLAND_IDS = new Set(
+  STATION_LINE.filter((s) => s.side === 'inland').map((s) => `wx:${s.id}`),
+);
+const COAST_IDS = new Set(
+  STATION_LINE.filter((s) => s.side === 'coast').map((s) => `wx:${s.id}`),
+);
+
+const cToF1 = (c) =>
+  num(c) === null ? null : Math.round(((num(c) * 9) / 5 + 32) * 10) / 10;
+
+/** aviationweather.gov METAR rows (ids+hours form) → per-station series. */
+export function parseMetarHistory(rows, stations = METAR_STATIONS) {
+  const out = {};
+  for (const id of stations) out[id] = [];
+  for (const r of rows || []) {
+    const id = String(r?.icaoId || '');
+    if (!out[id]) continue;
+    const obsMs = r.obsTime ? r.obsTime * 1000 : Date.parse(r.reportTime || '');
+    if (!Number.isFinite(obsMs)) continue;
+    out[id].push({
+      at: new Date(obsMs).toISOString(),
+      windDirDeg: typeof r.wdir === 'number' ? r.wdir : num(r.wdir),
+      windKt: num(r.wspd),
+      gustKt: num(r.wgst),
+      tempF: cToF1(r.temp),
+      dewpointF: cToF1(r.dewp),
+      pressureHpa: num(r.altim),
+      presentWeather: r.wxString ? String(r.wxString) : null,
+      flightCategory: r.fltCat || null,
+    });
+  }
+  for (const id of stations)
+    out[id].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  return out;
+}
+
+/**
+ * NDBC 5-day file (stdmet columns, newest first) → ascending series.
+ * CMAN4 carries NO dewpoint in this product — the parser never emits
+ * one, so the summary cannot imply a coastal dewpoint series.
+ */
+export function parseNdbcSeries(text, { sinceMs = 0 } = {}) {
+  const lines = String(text || '')
+    .split('\n')
+    .filter((l) => l.trim());
+  if (lines.length < 3) return [];
+  const header = lines[0].replace(/^#/, '').trim().split(/\s+/);
+  const points = [];
+  for (const line of lines.slice(1)) {
+    if (line.startsWith('#')) continue;
+    const cols = line.trim().split(/\s+/);
+    if (cols.length < header.length - 2) continue;
+    const f = Object.fromEntries(
+      header.map((h, i) => [h, cols[i] === 'MM' ? null : cols[i]]),
+    );
+    const t = Date.UTC(+f.YY, +f.MM - 1, +f.DD, +f.hh, +f.mm);
+    if (!Number.isFinite(t) || t < sinceMs) continue;
+    points.push({
+      at: new Date(t).toISOString(),
+      windDirDeg: num(f.WDIR),
+      windKt:
+        num(f.WSPD) === null
+          ? null
+          : Math.round(num(f.WSPD) * 1.94384 * 10) / 10,
+      pressureHpa: num(f.PRES),
+      airTempF: cToF1(f.ATMP),
+      waterTempF: cToF1(f.WTMP),
+      pressureTendencyHpa: num(f.PTDY),
+    });
+  }
+  return points.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+/**
+ * NJWxNet snapshots (newest-first list of GeoJSON FeatureCollections, as
+ * the maplayers index serves them) → per-station series. Pressure is
+ * converted inHg → hPa so it can be compared with the METAR/NDBC series.
+ */
+export function parseMesonetSeries(snapshots) {
+  const byId = {};
+  for (const id of MESONET_STATION_IDS) byId[id] = [];
+  for (const snap of snapshots || []) {
+    for (const f of parseMesonetStations(snap)) {
+      if (!byId[f.stationId] || !f.observedAt) continue;
+      const r = f.reading || {};
+      byId[f.stationId].push({
+        at: f.observedAt,
+        tempF: r.tempF ?? null,
+        dewpointF: r.dewpointF ?? null,
+        pressureHpa:
+          r.pressureInHg === null || r.pressureInHg === undefined
+            ? null
+            : Math.round(r.pressureInHg * 33.8639 * 10) / 10,
+        windDirDeg: r.windDirDeg ?? null,
+        windMph: r.windMph ?? null,
+        gustMph: r.gustMph ?? null,
+        precip1hIn: r.precip1hIn ?? null,
+      });
+    }
+  }
+  for (const id of MESONET_STATION_IDS) {
+    const seen = new Set();
+    byId[id] = byId[id]
+      .filter((p) => (seen.has(p.at) ? false : seen.add(p.at)))
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  }
+  return byId;
+}
+
+export async function fetchMetarHistory({
+  fetchJsonImpl = fetchJson,
+  hours = 14,
+} = {}) {
+  const rows = await fetchJsonImpl(
+    `https://aviationweather.gov/api/data/metar?ids=${METAR_STATIONS.join(',')}&format=json&hours=${Math.ceil(hours)}`,
+  );
+  return parseMetarHistory(rows);
+}
+
+export async function fetchCman4Series({
+  fetchTextImpl = fetchText,
+  lookbackHours = 14,
+  now = Date.now(),
+} = {}) {
+  const text = await fetchTextImpl(
+    'https://www.ndbc.noaa.gov/data/5day2/CMAN4_5day.txt',
+  );
+  return parseNdbcSeries(text, { sinceMs: now - lookbackHours * 3600e3 });
+}
+
+export async function fetchMesonetSeries({
+  fetchJsonImpl = fetchJson,
+  lookbackHours = 14,
+} = {}) {
+  const index = await fetchJsonImpl(
+    'https://www.njweather.org/export/maps/maplayers.json',
+  );
+  const paths = index?.maplayers?.geojson || [];
+  // Snapshots are 5 minutes apart, newest first: sample ~hourly.
+  const picks = [];
+  for (
+    let i = 0;
+    i < paths.length && picks.length <= Math.ceil(lookbackHours);
+    i += 12
+  )
+    picks.push(paths[i]);
+  if (!picks.length && paths[0]) picks.push(paths[0]);
+  const snapshots = await Promise.all(
+    picks.map((p) =>
+      fetchJsonImpl(`https://www.njweather.org/export/maps/geojson/${p}`).catch(
+        () => null,
+      ),
+    ),
+  );
+  return parseMesonetSeries(snapshots.filter(Boolean));
+}
+
+// ------------------------------------------------- series summarisation ----
+function circularDelta(a, b) {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+function downsample(points, max = 16) {
+  if (points.length <= max) return points;
+  const step = Math.ceil(points.length / max);
+  const out = points.filter((_, i) => i % step === 0);
+  if (out[out.length - 1] !== points[points.length - 1])
+    out.push(points[points.length - 1]);
+  return out;
+}
+
+/**
+ * One station's series, compacted for the prompt: downsampled points plus
+ * the derived facts the two named jobs turn on (pressure trend, biggest
+ * wind shift, temperature range, whether precipitation was reported).
+ * `fields` names which reading keys the points carry, so a station
+ * without dewpoint (CMAN4) is never summarised as if it had one.
+ */
+export function summarizeStationSeries(stationId, points, { fields } = {}) {
+  const pts = (points || []).filter((p) => p && p.at);
+  if (!pts.length) return null;
+  const pressures = pts
+    .map((p) => p.pressureHpa)
+    .filter((v) => v !== null && v !== undefined);
+  let windShift = null;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (a.windDirDeg == null || b.windDirDeg == null) continue;
+    const change = circularDelta(a.windDirDeg, b.windDirDeg);
+    if (!windShift || change > windShift.changeDeg)
+      windShift = {
+        changeDeg: change,
+        fromDeg: a.windDirDeg,
+        toDeg: b.windDirDeg,
+        betweenAt: [a.at, b.at],
+      };
+  }
+  const temps = pts
+    .map((p) => (p.tempF !== undefined ? p.tempF : p.airTempF))
+    .filter((v) => v !== null && v !== undefined);
+  return {
+    points: downsample(pts),
+    fields: fields || Object.keys(pts[0]).filter((k) => k !== 'at'),
+    pressureTrendHpa:
+      pressures.length > 1
+        ? Math.round((pressures[pressures.length - 1] - pressures[0]) * 10) / 10
+        : null,
+    windShift,
+    tempRangeF: temps.length ? [Math.min(...temps), Math.max(...temps)] : null,
+    precipitationReported: pts.some((p) =>
+      /RA|SN|DZ|TS|SH|FZ|PL|GR|GS/i.test(String(p.presentWeather || '')),
+    ),
+  };
+}
+
+// ------------------------------------------------------ summary assembly ----
+const SEVERITY_RANK = { critical: 0, high: 1, moderate: 2, low: 3, info: 4 };
+const slug = (s) =>
+  String(s || 'item')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'item';
+const trunc = (s, n) => {
+  const t = String(s ?? '');
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+
+/**
+ * Assemble the compact, evidence-labelled summary one pass reasons over.
+ * Inputs are the already-public Local conditions object, the sidecar's
+ * stored alerts (news_alerts rows, read over HTTP — never its DB), and
+ * the station series. Every item gets a stable evidence id; the returned
+ * `evidence` map is the ONLY set of ids a stored note may cite.
+ * Raw streams never enter: counts, extremes and notable items only.
+ */
+export function assembleSummary({
+  conditions,
+  alerts = [],
+  series = {},
+  now = Date.now(),
+  lookbackHours = PATTERN_LOOKBACK_HOURS_DEFAULT,
+} = {}) {
+  const sinceMs = now - lookbackHours * 3600e3;
+  const evidence = new Map();
+  const reg = (id, source, at, label) => {
+    if (!evidence.has(id))
+      evidence.set(id, { id, source, at: at || null, label });
+    return id;
+  };
+  const c = conditions || {};
+  const health = [];
+  const metaOf = (section, key) => {
+    const m = c[key];
+    if (m)
+      health.push({
+        section,
+        source: m.source || null,
+        status: m.status || null,
+        updated: m.updated || null,
+      });
+  };
+
+  // --- NWS alerts (active now; they frame the whole window).
+  const nwsAlerts = (c.alerts?.active || []).map((a, i) => ({
+    id: reg(
+      `nws:${slug(a.event)}:${i}`,
+      c.alerts?.source || 'National Weather Service',
+      c.alerts?.updated,
+      `${a.event} — ${a.area || 'area not stated'}`,
+    ),
+    event: a.event,
+    severity: a.severity || null,
+    area: a.area || null,
+    expires: a.expires || null,
+    headline: trunc(a.headline, 200),
+  }));
+  metaOf('nws-alerts', 'alerts');
+
+  // --- Sidecar alerts (Fire Wire incidents, squawk/IPAWS watchers, …),
+  // windowed by last_seen. Group labels keep the squawk watcher visible
+  // as its own stream inside the incident list.
+  const incidentRows = (alerts || [])
+    .filter((a) => (a.last_seen || 0) * 1000 >= sinceMs)
+    .sort(
+      (x, y) =>
+        (SEVERITY_RANK[String(x.severity || '').toLowerCase()] ?? 5) -
+          (SEVERITY_RANK[String(y.severity || '').toLowerCase()] ?? 5) ||
+        (y.last_seen || 0) - (x.last_seen || 0),
+    );
+  const incidents = incidentRows.slice(0, 25).map((a) => {
+    const sources = (a.sources || []).map((s) =>
+      typeof s === 'string' ? s : s?.name || s?.source || 'unknown',
+    );
+    return {
+      id: reg(
+        `alert:${a.incident_key}`,
+        sources[0] || 'sidecar alerts',
+        iso((a.last_seen || 0) * 1000),
+        trunc(a.title, 120),
+      ),
+      rule: a.rule_id || null,
+      severity: a.severity || null,
+      title: trunc(a.title, 140),
+      summary: trunc(a.summary, 200),
+      firstSeen: iso((a.first_seen || 0) * 1000),
+      lastSeen: iso((a.last_seen || 0) * 1000),
+      sources,
+    };
+  });
+  const squawkAlerts = incidents.filter((a) =>
+    /adsb|squawk/i.test(`${a.rule || ''} ${(a.sources || []).join(' ')}`),
+  );
+
+  // --- Scanner calls + traffic (from conditions).
+  const scannerCalls = (c.publicSafetyCalls?.items || [])
+    .slice(0, 12)
+    .map((f, i) => ({
+      id: reg(
+        `call:${i}:${slug(f.type)}`,
+        c.publicSafetyCalls?.source || 'Fire Wire scanner',
+        f.observedAt,
+        `${f.type}${f.location ? ` — ${f.location}` : ''}`,
+      ),
+      type: f.type,
+      location: f.location || null,
+      at: f.observedAt || null,
+      summary: trunc(f.summary, 160),
+    }));
+  metaOf('public-safety-calls', 'publicSafetyCalls');
+  const traffic = (c.trafficIncidents?.items || []).slice(0, 8).map((f, i) => ({
+    id: reg(
+      `traffic:${i}:${slug(f.type)}`,
+      c.trafficIncidents?.source || 'traffic',
+      null,
+      f.type,
+    ),
+    type: f.type,
+    road: f.road || f.from || null,
+    description: trunc(f.description, 120),
+  }));
+  metaOf('traffic-incidents', 'trafficIncidents');
+
+  // --- Flood / gauges / tides.
+  const flood = {
+    gaugesReporting: c.floodGauges?.reporting ?? null,
+    atOrAboveFloodStage: (c.floodGauges?.atOrAboveFloodStage || []).map(
+      (g) => ({
+        gauge: g.gauge,
+        category: g.category,
+        observedNow: Boolean(g.observedNow),
+        forecastTime: g.forecastTime || null,
+      }),
+    ),
+    tideStations: (c.floodGauges?.tideStations || []).map((t) => ({
+      station: t.station,
+      observedFtMLLW: t.observedFtMLLW ?? null,
+      observedAt: t.observedAt || null,
+    })),
+    predictedFloodingAnchors: (c.predictedFlooding?.anchors || []).map((a) => ({
+      gauge: a.gauge,
+      levelFt: a.levelFt,
+    })),
+  };
+  metaOf('tide-gauges', 'floodGauges');
+
+  // --- Outages.
+  const outages = {
+    byCounty: (c.powerOutages?.byCounty || []).map((k) => ({
+      county: k.county,
+      out: k.out,
+      served: k.served,
+    })),
+    topTowns: (c.powerOutages?.topTowns || []).map((t) => ({
+      town: t.town,
+      out: t.out,
+    })),
+  };
+  metaOf('power-outages', 'powerOutages');
+
+  // --- Storm reports + mPING (observed weather on the ground).
+  const stormReports = (c.stormReports?.items || [])
+    .slice(0, 10)
+    .map((r, i) => ({
+      id: reg(
+        `lsr:${i}:${slug(r.type)}`,
+        c.stormReports?.source || 'IEM Local Storm Reports',
+        r.observedAt,
+        `${r.type} at ${r.place || 'South Jersey'}`,
+      ),
+      type: r.type,
+      place: r.place || null,
+      magnitude: r.magnitude || null,
+      at: r.observedAt || null,
+      narrative: trunc(r.narrative, 140),
+    }));
+  metaOf('storm-reports', 'stormReports');
+  const mping = (c.mping?.items || []).slice(0, 6).map((r) => ({
+    type: r.type,
+    description: trunc(r.description, 100),
+    at: r.observedAt || null,
+  }));
+  if (c.mping) metaOf('mping', 'mping');
+
+  // --- Marine context (bay water temperature feeds the bubble job).
+  const marine = (c.marine?.stations || [])
+    .filter((s) => s.status === 'observed')
+    .map((s) => ({
+      station: s.station,
+      waveHeightFt: s.waveHeightFt ?? null,
+      waterTempF: s.waterTempF ?? null,
+      windKt: s.windKt ?? null,
+      at: s.observedAt || null,
+    }));
+  metaOf('marine-buoys', 'marine');
+
+  // --- Air quality, when a provider has landed (OpenAQ et al.). Until
+  // then the section is honestly absent and the health list says so.
+  let airQuality = null;
+  if (c.airQuality) {
+    airQuality = {
+      source: c.airQuality.source || null,
+      status: c.airQuality.status || null,
+      items: (c.airQuality.items || []).slice(0, 8),
+    };
+    metaOf('air-quality', 'airQuality');
+  } else {
+    health.push({
+      section: 'air-quality',
+      source: null,
+      status: 'not-yet-available',
+      updated: null,
+    });
+  }
+
+  // --- The station line, inland → coast, each with its evidence id.
+  const seriesById = {
+    KMIV: series.metar?.KMIV,
+    KACY: series.metar?.KACY,
+    KWWD: series.metar?.KWWD,
+    CMAN4: series.cman4,
+    'mesonet:296': series.mesonet?.['296'],
+    'mesonet:148': series.mesonet?.['148'],
+    'mesonet:261': series.mesonet?.['261'],
+  };
+  const stationLine = [];
+  for (const st of STATION_LINE) {
+    const summary = summarizeStationSeries(st.id, seriesById[st.id]);
+    if (!summary) {
+      health.push({
+        section: `station:${st.id}`,
+        source: null,
+        status: 'no-data-in-window',
+        updated: null,
+      });
+      continue;
+    }
+    reg(
+      `wx:${st.id}`,
+      st.label,
+      summary.points[summary.points.length - 1]?.at,
+      `${st.label} weather series`,
+    );
+    stationLine.push({
+      id: `wx:${st.id}`,
+      station: st.label,
+      side: st.side,
+      ...summary,
+    });
+  }
+  health.push({
+    section: 'station-series',
+    source: 'NOAA Aviation Weather Center (METAR) · NDBC · Rutgers NJWxNet',
+    status: stationLine.length ? 'live' : 'unavailable',
+    updated: iso(now),
+  });
+  metaOf('airport-weather', 'airports');
+  metaOf('mesonet', 'mesonet');
+
+  const summary = {
+    window: { from: iso(sinceMs), to: iso(now), lookbackHours },
+    counts: {
+      nwsAlerts: nwsAlerts.length,
+      incidents: incidents.length,
+      scannerCalls: scannerCalls.length,
+      trafficIncidents: traffic.length,
+      stormReports: stormReports.length,
+      stationsReporting: stationLine.length,
+    },
+    nwsAlerts,
+    incidents,
+    squawkAlerts: squawkAlerts.map((a) => a.id),
+    scannerCalls,
+    trafficIncidents: traffic,
+    flood,
+    outages,
+    stormReports,
+    mping,
+    marine,
+    airQuality,
+    stationLine,
+    sourceHealth: health,
+  };
+  return { summary, evidence };
+}
+
+/**
+ * Shrink a summary until its JSON fits the input-token cap. Reductions
+ * are staged and recorded on summary.truncated — the model is told the
+ * picture was trimmed, and how.
+ */
+export function fitSummary(summary, maxTokens = PATTERN_MAX_INPUT_TOKENS) {
+  const applied = [];
+  const size = () => estimateTokens(JSON.stringify(summary));
+  const reductions = [
+    () => {
+      for (const st of summary.stationLine || [])
+        st.points = downsample(st.points, 8);
+      applied.push('station series thinned to 8 points');
+    },
+    () => {
+      summary.incidents = (summary.incidents || []).slice(0, 10).map((a) => ({
+        ...a,
+        title: trunc(a.title, 100),
+        summary: trunc(a.summary, 120),
+      }));
+      summary.scannerCalls = (summary.scannerCalls || []).slice(0, 6);
+      summary.stormReports = (summary.stormReports || []).slice(0, 5);
+      applied.push('incident/call/report lists shortened and clipped');
+    },
+    () => {
+      for (const st of summary.stationLine || [])
+        st.points = downsample(st.points, 4);
+      applied.push('station series thinned to 4 points');
+    },
+    () => {
+      summary.marine = [];
+      summary.mping = [];
+      summary.trafficIncidents = [];
+      summary.scannerCalls = [];
+      summary.stormReports = [];
+      applied.push('marine, mPING, traffic, call and report sections dropped');
+    },
+  ];
+  let i = 0;
+  while (size() > maxTokens && i < reductions.length) {
+    reductions[i]();
+    i += 1;
+  }
+  if (applied.length) summary.truncated = applied;
+  return { text: JSON.stringify(summary), tokens: size(), truncated: applied };
+}
+
+// ------------------------------------------------------------ the prompt ----
+export const PATTERN_SYSTEM_PROMPT = [
+  'You are the pattern-reasoning pass for Cape May Dispatch, a county situational-awareness service for Cape May County, New Jersey.',
+  'You receive ONE compact JSON summary of public data feeds for a time window. Reason over the WHOLE picture and report only patterns that connect facts across the summary — never restate a single feed item as a "pattern".',
+  'Rules, all mandatory:',
+  '1. Every claim in a note must cite evidence ids from the summary, in the note\'s "evidence" list. Cite ONLY ids that appear in the summary. Never invent a reading, a place, a time or a number that is not in the summary.',
+  '2. If nothing in the window connects into a pattern worth flagging, return an empty notes list. "No pattern" is a normal, expected result — most passes should return few notes or none.',
+  '3. Prefer few strong notes over many weak ones. At most 5 notes.',
+  '4. Every note is a HYPOTHESIS, not a confirmed fact. Write descriptions in that register ("suggests", "is consistent with", "worth watching") and never present a note as official guidance or as a confirmed incident.',
+  '5. Two named jobs, always checked:',
+  '   - FRONT PASSAGE (job "front-passage"): look at the stationLine in order (inland to coast). A front passage shows as a wind-direction shift plus a pressure trough (fall then rise, or a sharp trend change) plus a temperature/dewpoint change arriving at the western/northern stations (KMIV, KACY, Woodbine) BEFORE the coastal ones (Cape May Court House, West Cape May, KWWD, CMAN4). State the observed timing per station and cite at least two station ids.',
+  '   - THE CAPE MAY BUBBLE (job "cape-may-bubble"): during precipitation or storm conditions, check whether the coastal stations diverge from the inland ones — inland reporting precipitation or storms while the coastal stations stay dry, warmer, or show the weather weakening toward the bay (Delaware Bay and the Atlantic moderate the Cape). A bubble note MUST cite at least one inland station id AND at least one coastal station id. (Illustrative example from 2026-12-13, NOT today\'s data: inland stations reported morning snow while Cape May Court House stayed 51 °F and dry.)',
+  '   Notes for other cross-feed patterns use job "general".',
+  '6. Respect the sourceHealth section: do not build a note on a section whose status is unavailable or no-data-in-window, and say so in the watch field if a gap limits the conclusion.',
+  'Reply as JSON only, exactly: {"notes": [{"title": "...", "description": "...", "confidence": 0.0 to 1.0, "job": "front-passage" | "cape-may-bubble" | "general", "watch": "what to watch next, or empty", "evidence": ["<id>", ...]}]}',
+].join('\n');
+
+export function buildPatternPrompt(summaryText) {
+  return {
+    system: PATTERN_SYSTEM_PROMPT,
+    user: `Window summary (JSON). Evidence ids are the "id" fields and the stationLine ids.\n\n${summaryText}`,
+  };
+}
+
+// ------------------------------------------------------- note validation ----
+const CONFIDENCE_LABELS = { low: 0.3, moderate: 0.55, medium: 0.55, high: 0.8 };
+
+export function confidenceLabel(confidence) {
+  if (confidence >= 0.7) return 'high';
+  if (confidence >= 0.45) return 'moderate';
+  return 'low';
+}
+
+/**
+ * Parse + validate the model's reply. A note survives only if every
+ * evidence id it cites exists in the summary's evidence map (the same
+ * citation discipline ai_situation.py applies to Q&A), its fields are
+ * sane, and — for the bubble job — its evidence spans BOTH the inland
+ * and the coastal side of the station line. Drops are reported, never
+ * silent.
+ */
+export function parsePatternNotes(text, evidence) {
+  const dropped = [];
+  let parsed;
+  try {
+    parsed = JSON.parse(
+      String(text || '')
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, ''),
+    );
+  } catch {
+    return { notes: [], dropped: [{ reason: 'reply was not JSON' }] };
+  }
+  const rawNotes = Array.isArray(parsed?.notes) ? parsed.notes : [];
+  const notes = [];
+  for (const raw of rawNotes) {
+    if (!raw || typeof raw !== 'object') {
+      dropped.push({ reason: 'note was not an object' });
+      continue;
+    }
+    const title = trunc(raw.title, 140).trim();
+    const description = trunc(raw.description, 600).trim();
+    let confidence = Number(raw.confidence);
+    if (!Number.isFinite(confidence) && typeof raw.confidence === 'string')
+      confidence = CONFIDENCE_LABELS[raw.confidence.toLowerCase()] ?? NaN;
+    const job = ['front-passage', 'cape-may-bubble', 'general'].includes(
+      raw.job,
+    )
+      ? raw.job
+      : 'general';
+    const ids = [
+      ...new Set((Array.isArray(raw.evidence) ? raw.evidence : []).map(String)),
+    ];
+    if (!title || !description) {
+      dropped.push({ reason: 'note missing title or description' });
+      continue;
+    }
+    if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
+      dropped.push({ reason: `note "${title}" had an unusable confidence` });
+      continue;
+    }
+    if (!ids.length || ids.some((id) => !evidence.has(id))) {
+      dropped.push({
+        reason: `note "${title}" cited evidence not in the summary`,
+      });
+      continue;
+    }
+    if (job === 'cape-may-bubble') {
+      const hasInland = ids.some((id) => INLAND_IDS.has(id));
+      const hasCoast = ids.some((id) => COAST_IDS.has(id));
+      if (!hasInland || !hasCoast) {
+        dropped.push({
+          reason: `bubble note "${title}" did not cite both inland and coastal stations`,
+        });
+        continue;
+      }
+    }
+    if (
+      job === 'front-passage' &&
+      ids.filter((id) => id.startsWith('wx:')).length < 2
+    ) {
+      dropped.push({
+        reason: `front note "${title}" cited fewer than two stations`,
+      });
+      continue;
+    }
+    notes.push({
+      title,
+      description,
+      confidence: Math.round(confidence * 100) / 100,
+      confidenceLabel: confidenceLabel(confidence),
+      job,
+      watch: trunc(raw.watch, 240).trim(),
+      evidence: ids.map((id) => evidence.get(id)),
+    });
+    if (notes.length >= PATTERN_NOTES_PER_PASS_MAX) break;
+  }
+  return { notes, dropped };
+}
+
+// ------------------------------------------------------------------ store ----
+export function patternStoreDir(env = process.env) {
+  return (
+    String(env.GEV_PATTERN_DIR || '').trim() ||
+    path.join(process.cwd(), '.gev-data', 'pattern-reasoning')
+  );
+}
+
+const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * Notes + metering on disk, repo-style (the community-reports pattern):
+ * plain JSON files under .gev-data. Injectable directory for tests.
+ * Metering is kept per UTC day to line up with the global LLM budget.
+ */
+export function createPatternStore(dir) {
+  const notesFile = path.join(dir, 'notes.json');
+  const meteringFile = path.join(dir, 'metering.json');
+  const read = (file, fallback) => {
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      return fallback;
+    }
+  };
+  const write = (file, value) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(value, null, 2));
+  };
+  return {
+    dir,
+    listNotes(limit = 20) {
+      const data = read(notesFile, { notes: [] });
+      return (data.notes || []).slice(0, limit);
+    },
+    lastPassAt() {
+      return read(notesFile, { lastPassAt: null }).lastPassAt || null;
+    },
+    lastPass() {
+      return read(notesFile, { lastPass: null }).lastPass || null;
+    },
+    addPass({ at, model, usage, costUsd, notes }) {
+      const data = read(notesFile, {
+        notes: [],
+        lastPassAt: null,
+        lastPass: null,
+      });
+      const stamped = (notes || []).map((n, i) => ({
+        id: `pn-${at}-${i}`,
+        generatedAt: new Date(at).toISOString(),
+        model,
+        ...n,
+      }));
+      const cutoff = at - PATTERN_NOTES_RETENTION_DAYS * 24 * 3600e3;
+      data.notes = [...stamped, ...(data.notes || [])]
+        .filter((n) => Date.parse(n.generatedAt) >= cutoff)
+        .slice(0, PATTERN_NOTES_MAX);
+      data.lastPassAt = at;
+      data.lastPass = {
+        at,
+        model,
+        notes: stamped.length,
+        inputTokens: usage?.inputTokens || 0,
+        outputTokens: usage?.outputTokens || 0,
+        costUsd: Math.round((costUsd || 0) * 10000) / 10000,
+      };
+      write(notesFile, data);
+      const metering = read(meteringFile, { days: {} });
+      const day = utcDay(at);
+      const entry = metering.days[day] || {
+        passes: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        usd: 0,
+      };
+      entry.passes += 1;
+      entry.inputTokens += usage?.inputTokens || 0;
+      entry.outputTokens += usage?.outputTokens || 0;
+      entry.usd = Math.round((entry.usd + (costUsd || 0)) * 10000) / 10000;
+      metering.days[day] = entry;
+      // Keep roughly a month of metering.
+      for (const key of Object.keys(metering.days))
+        if (key < utcDay(at - 31 * 24 * 3600e3)) delete metering.days[key];
+      write(meteringFile, metering);
+      return stamped;
+    },
+    meteringFor(day) {
+      const metering = read(meteringFile, { days: {} });
+      return (
+        metering.days[day] || {
+          passes: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          usd: 0,
+        }
+      );
+    },
+  };
+}
+
+// -------------------------------------------------------------- the pass ----
+/**
+ * One pattern pass. Never throws; every refusal is a structured
+ * { ran: false, reason }. All network seams are injectable — tests drive
+ * it with fixtures and a fake Gemini response, and NO live Gemini call
+ * happens in tests or during development.
+ */
+export async function runPatternPass({
+  env = process.env,
+  now = Date.now(),
+  store,
+  getConditions,
+  getAlerts,
+  fetchJsonImpl = fetchJson,
+  fetchTextImpl = fetchText,
+  geminiFetch = (...args) => globalThis.fetch(...args),
+} = {}) {
+  const config = patternConfig(env);
+  if (config.state !== 'ready') return { ran: false, reason: config.state };
+  if (!store || !getConditions) return { ran: false, reason: 'deps-missing' };
+  const meter = store.meteringFor(utcDay(now));
+  if (meter.usd >= config.dailyUsdCap)
+    return { ran: false, reason: 'feature-daily-cap', meter };
+  const admission = admitLlmRequest(env, now);
+  if (!admission.ok)
+    return { ran: false, reason: admission.code || 'llm-budget' };
+  try {
+    const [conditions, alerts, metar, cman4, mesonet] = await Promise.all([
+      getConditions(),
+      getAlerts ? getAlerts().catch(() => []) : Promise.resolve([]),
+      fetchMetarHistory({
+        fetchJsonImpl,
+        hours: config.lookbackHours,
+      }).catch(() => null),
+      fetchCman4Series({
+        fetchTextImpl,
+        lookbackHours: config.lookbackHours,
+        now,
+      }).catch(() => null),
+      fetchMesonetSeries({
+        fetchJsonImpl,
+        lookbackHours: config.lookbackHours,
+      }).catch(() => null),
+    ]);
+    const { summary, evidence } = assembleSummary({
+      conditions,
+      alerts,
+      series: { metar, cman4, mesonet },
+      now,
+      lookbackHours: config.lookbackHours,
+    });
+    const fitted = fitSummary(summary, config.maxInputTokens);
+    const prompt = buildPatternPrompt(fitted.text);
+    const response = await geminiFetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'x-goog-api-key': config.apiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt.user }] }],
+          systemInstruction: { parts: [{ text: prompt.system }] },
+          generationConfig: {
+            responseMimeType: 'application/json',
+            maxOutputTokens: config.maxOutputTokens,
+            thinkingConfig: { thinkingLevel: 'LOW' },
+          },
+        }),
+        signal: AbortSignal.timeout(120_000),
+      },
+    );
+    if (!response.ok)
+      return { ran: false, reason: `gemini-http-${response.status}` };
+    const data = await response.json();
+    const text = (data?.candidates?.[0]?.content?.parts || [])
+      .map((p) => p.text || '')
+      .join('');
+    const usage = {
+      inputTokens: data?.usageMetadata?.promptTokenCount || 0,
+      outputTokens:
+        (data?.usageMetadata?.candidatesTokenCount || 0) +
+        (data?.usageMetadata?.thoughtsTokenCount || 0),
+    };
+    const costUsd = estimateCostUsd(usage, config.model);
+    noteLlmUsage(usage.inputTokens + usage.outputTokens, env);
+    const { notes, dropped } = parsePatternNotes(text, evidence);
+    const stored = store.addPass({
+      at: now,
+      model: config.model,
+      usage,
+      costUsd,
+      notes,
+    });
+    console.info(
+      `[PatternReasoning] pass ${new Date(now).toISOString()}: ` +
+        `${stored.length} note(s), ${usage.inputTokens} in / ${usage.outputTokens} out tokens, ` +
+        `est $${costUsd.toFixed(4)} (summary ~${fitted.tokens} tokens${fitted.truncated.length ? `, trimmed: ${fitted.truncated.join('; ')}` : ''})`,
+    );
+    return { ran: true, notes: stored, dropped, usage, costUsd };
+  } catch (error) {
+    console.warn('[PatternReasoning] pass failed:', error?.message);
+    return {
+      ran: false,
+      reason: 'error',
+      error: error?.message || String(error),
+    };
+  }
+}
+
+// ------------------------------------------------- source + scheduling ----
+function noteToFeature(note) {
+  return {
+    id: `pattern:${note.id}`,
+    kind: 'pattern-note',
+    geometry: null,
+    title: note.title,
+    description: note.description,
+    job: note.job,
+    confidence: note.confidence,
+    confidenceLabel: note.confidenceLabel,
+    watch: note.watch || '',
+    evidence: note.evidence || [],
+    model: note.model || null,
+    generatedAt: note.generatedAt,
+    status: 'hypothesis',
+    label: note.title,
+  };
+}
+
+const SCHED_STARTED = Symbol.for('gev.patternReasoningScheduler');
+
+/**
+ * The pattern-reasoning service: a createSource envelope over the note
+ * store (the Local panel reads it like every other source) plus the
+ * twice-daily scheduler. Deps (conditions/alerts assembly) are injected
+ * by index.js at install time, which keeps this module free of the
+ * import cycle with the conditions assembler.
+ */
+export function createPatternReasoning({
+  env = process.env,
+  storeDir,
+  deps = {},
+} = {}) {
+  const store = createPatternStore(storeDir || patternStoreDir(env));
+  const state = { deps: { ...deps } };
+
+  const source = createSource({
+    name: 'pattern-reasoning',
+    source: {
+      name: 'Cape May Dispatch AI pattern reasoning (Google Gemini)',
+      url: 'https://capemaydispatch.com',
+      license:
+        'AI-generated hypotheses over the public feeds in DATA_SOURCES.md. Not confirmed facts; not official guidance.',
+    },
+    ttlMs: 5 * 60e3,
+    staleAfterMs: 30 * 60e3,
+    // No disk-cached envelope: the note store is the persistence, and a
+    // cached envelope could outlive a config change (flag/key) across a
+    // restart. load() only reads the store's two small JSON files.
+    diskName: null,
+    async load() {
+      const config = patternConfig(env);
+      const meter = store.meteringFor(utcDay(Date.now()));
+      const notes = store.listNotes(20);
+      const base = {
+        features: notes.map(noteToFeature),
+        summary: {
+          state: config.state,
+          enabled: config.enabled,
+          configured: Boolean(config.apiKey),
+          model: config.model,
+          lastPassAt: store.lastPassAt()
+            ? new Date(store.lastPassAt()).toISOString()
+            : null,
+          nextPassAt: new Date(
+            nextPassAt(Date.now(), config.times),
+          ).toISOString(),
+          passesToday: meter.passes,
+          estUsdToday: meter.usd,
+          dailyUsdCap: config.dailyUsdCap,
+          notesStored: notes.length,
+        },
+      };
+      if (config.state === 'disabled')
+        return {
+          ...base,
+          status: 'unavailable',
+          note: 'Pattern reasoning is off on this server (GEV_PATTERN_REASONING_ENABLED is not set, or the LLM kill switch is on). Stored notes, if any, are shown below.',
+        };
+      if (config.state === 'not-configured')
+        return {
+          ...base,
+          status: 'unavailable',
+          note: 'Pattern reasoning is switched on but no Gemini API key is configured on the server.',
+        };
+      if (!store.lastPassAt())
+        return {
+          ...base,
+          status: 'delayed',
+          note: 'No pattern pass has run yet. Passes run at 08:00 and 20:00 Eastern.',
+        };
+      return base;
+    },
+  });
+
+  async function runPass(now = Date.now()) {
+    return runPatternPass({
+      env,
+      now,
+      store,
+      getConditions: state.deps.getConditions,
+      getAlerts: state.deps.getAlerts,
+      fetchJsonImpl: state.deps.fetchJsonImpl,
+      fetchTextImpl: state.deps.fetchTextImpl,
+      geminiFetch: state.deps.geminiFetch,
+    });
+  }
+
+  /** Arm the twice-daily timer (eventLog idiom: once per process,
+   * unref'd timers, re-armed from the NY wall clock after each pass). */
+  function install(installDeps = {}) {
+    Object.assign(state.deps, installDeps);
+    if (!patternConfig(env).enabled || globalThis[SCHED_STARTED]) return false;
+    globalThis[SCHED_STARTED] = true;
+    const arm = () => {
+      const now = Date.now();
+      const next = nextPassAt(now, patternConfig(env).times);
+      const timer = setTimeout(tick, Math.max(1000, next - now));
+      timer.unref?.();
+    };
+    const tick = async () => {
+      try {
+        await runPass(Date.now());
+      } catch (error) {
+        console.warn(
+          '[PatternReasoning] scheduled pass failed:',
+          error?.message,
+        );
+      }
+      arm();
+    };
+    arm();
+    return true;
+  }
+
+  return { source, runPass, install, store };
+}

@@ -876,6 +876,35 @@ function causewaysCardHtml(c) {
   );
 }
 
+/** The AI pattern-notes card body (conditions → patterns). Notes are
+ * hypotheses from a twice-daily Gemini pass — labelled as such, with the
+ * evidence each one cites. Never presented as confirmed facts. */
+function patternsCardBody(p) {
+  const head = `<p><em>${escapeHtml(p.disclaimer || 'AI-generated hypotheses — not confirmed facts, not official guidance.')}</em></p>`;
+  if (!p.items?.length) {
+    const why =
+      p.state === 'disabled'
+        ? 'Pattern reasoning is off on this server.'
+        : p.state === 'not-configured'
+          ? 'Pattern reasoning is switched on but not configured on this server.'
+          : p.note ||
+            'No pattern notes from the latest pass — the feeds did not connect into a pattern worth flagging.';
+    return `${head}<p>${escapeHtml(why)}</p>${p.nextPassAt ? `<p>Next pass: ${escapeHtml(easternTime(p.nextPassAt) || '')}.</p>` : ''}`;
+  }
+  const items = p.items
+    .map((n) => {
+      const ev = (n.evidence || [])
+        .map(
+          (e) =>
+            `${escapeHtml(e.source)}${e.at ? ` · ${escapeHtml(easternTime(e.at) || '')}` : ''}`,
+        )
+        .join('; ');
+      return `<li><strong>${escapeHtml(n.title)}</strong> <em>(AI hypothesis · confidence ${escapeHtml(n.confidenceLabel || 'low')})</em><br>${escapeHtml(n.description)}${n.watch ? `<br><strong>Watch:</strong> ${escapeHtml(n.watch)}` : ''}${ev ? `<br><small>Evidence: ${ev}</small>` : ''}</li>`;
+    })
+    .join('');
+  return `${head}<ul>${items}</ul>`;
+}
+
 /** The County tab's conditions cards (/api/local/conditions). */
 function conditionsHtml(c) {
   const town = getMyTown();
@@ -915,6 +944,7 @@ function conditionsHtml(c) {
     ${town.name ? `<div class="gev-local-meta"><span>My Town: ${escapeHtml(town.name)}</span></div>` : ''}
     <div class="gev-local-cards">
       ${card('NWS alerts', c.alerts, c.alerts.active.length ? li(c.alerts.active.map((a) => `<strong>${escapeHtml(a.event)}</strong> — until ${escapeHtml(easternTime(a.expires) || 'n/a')}`)) : '<p>No active alerts.</p>')}
+      ${c.patterns ? card('AI pattern notes — hypotheses, not facts', { status: c.patterns.status, source: 'Google Gemini reasoning pass over the feeds on this page', updatedAgo: c.patterns.updatedAgo }, patternsCardBody(c.patterns)) : ''}
       ${card('Tides & flood gauges', c.floodGauges, `<p>${c.floodGauges.reporting ?? '?'} gauges reporting. ${c.floodGauges.atOrAboveFloodStage.length ? `<strong>At or forecast above flood stage:</strong> ${c.floodGauges.atOrAboveFloodStage.map((g) => `${escapeHtml(g.gauge)} (${escapeHtml(g.category)}, ${g.observedNow ? 'observed now' : 'forecast'})`).join('; ')}` : 'None at or forecast above flood stage.'}</p>${li(tides)}`)}
       ${hasPredictedFlood ? predictedCard : ''}
       ${causewaysCardHtml(c)}
