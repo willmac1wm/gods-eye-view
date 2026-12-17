@@ -35,6 +35,7 @@
   ["drone-airspace", "8"],
   ["drought", "0s"],
   ["earthquakes", "e"],
+  ["ebird-notable", "1y"],
   ["emergency-composite", "1q"],
   ["emergency-facilities", "1g"],
   ["faa-status", "0m"],

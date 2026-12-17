@@ -36,6 +36,7 @@ import { resolveSidecarUrl } from '../sidecar.js';
 import { airQuality, PARAMETER_LABEL } from './openaq.js';
 import { sensorCommunity } from './sensorCommunity.js';
 import { safecast } from './safecast.js';
+import { ebird } from './ebird.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -160,6 +161,7 @@ export const LOCAL_SOURCES = {
   'air-quality-monitors': airQuality,
   'air-quality-sensors': sensorCommunity,
   safecast,
+  ebird,
 };
 
 /**
@@ -254,6 +256,7 @@ export async function localConditions() {
     aq,
     airSensors,
     scast,
+    birds,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -274,6 +277,7 @@ export async function localConditions() {
     get('air-quality-monitors'),
     get('air-quality-sensors'),
     get('safecast'),
+    get('ebird'),
   ]);
   let eventsSnap = null;
   try {
@@ -487,6 +491,15 @@ export async function localConditions() {
       nearest: scast.summary?.nearest ?? null,
       newest: scast.summary?.newest ?? null,
       measurementsInPull: scast.summary?.measurementsInPull ?? 0,
+    },
+    ebird: {
+      ...meta(birds),
+      configured: birds.summary?.configured ?? false,
+      recentSpecies: birds.summary?.recentSpecies ?? 0,
+      recentObservations: birds.summary?.recentObservations ?? 0,
+      recentSample: birds.summary?.recentSample ?? [],
+      notable: birds.summary?.notable ?? [],
+      notableCount: birds.summary?.notableCount ?? 0,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -1050,6 +1063,16 @@ function conditionsText(c) {
         n
           ? `nearest measurement ${n.value} ${n.unit} at (${n.lat}, ${n.lon}), ${Math.round(n.distanceKm)} km away, captured ${n.capturedAt} — HISTORICAL (${n.ageDays} days old, 2017 mobile survey), NOT a current local reading; no Safecast sensor operates within 200 km of the county`
           : 'no Safecast measurements within 200 km of the county'
+      }`,
+    );
+  }
+  if (c.ebird) {
+    const eb = c.ebird;
+    lines.push(
+      `BIRDS (eBird) ${stamp(eb)}: ${
+        eb.configured
+          ? `${eb.recentSpecies} species reported within 50 km in the last 14 days (${eb.recentObservations} observations); ${eb.notableCount} notable sighting(s)${eb.notable.length ? `: ${eb.notable.map((n) => `${n.comName} at ${n.locName || 'unknown location'} (${n.obsDt || 'time n/a'})`).join('; ')}` : ''}`
+          : 'not configured — a free EBIRD_API_KEY on the server enables county bird sightings'
       }`,
     );
   }
