@@ -36,6 +36,7 @@ export const LAYER_NAME_KEYS = Object.freeze({
   'air-quality-monitors': msg('Air Quality Monitors'),
   'whale-zones': msg('Right Whale Speed Zones'),
   'military-areas': msg('Military / USCG Areas'),
+  'reported-vessels': msg('Reported Vessels'),
   'community-reports': msg('Community Reports'),
   'predicted-flooding': msg('Predicted Flooding (estimate)'),
   'faa-status': msg('FAA Airport Status'),

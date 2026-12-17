@@ -30,6 +30,14 @@ rewritten in Node.
   Ingest is a receiver drop folder scanned every 60 s; transcription is
   local only; retention is permanent. Broadcastify is banned and is not
   an ingest path. Design: `docs/AUDIO-ARCHIVE.md`.
+- **Reported vessels** (`app/vessel_reports.py`): the store for ship
+  reports about vessels that do not broadcast AIS — a sighting, an
+  official release, a radio call. Own SQLite store
+  (`sidecar/data/vessel_reports.db`); ingest via the loopback POST
+  door or a JSON drop folder scanned every 60 s; one live report per
+  vessel, 48 h lifetime. The store serves reports only — the Node app
+  computes the estimated position + probability circle the map draws.
+  Design: `docs/VESSEL-REPORTS.md`.
 - **HTTP front** (`main.py`, FastAPI): the endpoints below, on
   **127.0.0.1:8120 (loopback only)**. The Node app reaches it via
   `server/providers/sidecar.js` (`SIDECAR_URL`, default
@@ -48,6 +56,9 @@ rewritten in Node.
 | GET | `/api/audio/search?q=&channel=&from_ms=&to_ms=` | `audio_archive.search()` |
 | GET | `/api/audio/recent` | newest archived dispatch calls |
 | GET | `/api/audio/{id}` / `/api/audio/{id}.<ext>` | one archive record / its audio |
+| GET | `/api/vessel-reports` | `vessel_reports.active_payload()` (current ship reports) |
+| POST | `/api/vessel-reports` | `vessel_reports.ingest_report()` (loopback operator door) |
+| GET | `/api/vessel-reports/status` | `vessel_reports.status()` (store counts + config) |
 | GET | `/news` | published posts (HTML) |
 | GET | `/news/feed.xml` | published posts as RSS 2.0 |
 | GET | `/news/{slug}` | one published article (HTML) |

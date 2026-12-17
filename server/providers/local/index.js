@@ -30,6 +30,7 @@ import {
   airportRadio,
 } from './marineAir.js';
 import { news } from './news.js';
+import { reportedVessels } from './reportedVessels.js';
 import { mesonet } from './mesonet.js';
 import { createPatternReasoning } from './patternReasoning.js';
 import { resolveSidecarUrl } from '../sidecar.js';
@@ -155,6 +156,7 @@ export const LOCAL_SOURCES = {
   'military-areas': militaryAreas,
   'airport-radio': airportRadio,
   'public-safety-calls': publicSafetyCalls,
+  'reported-vessels': reportedVessels,
   'local-news': news,
   'mping-reports': mpingReports,
   mesonet,

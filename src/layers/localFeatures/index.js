@@ -20,6 +20,35 @@ function ringCentroid(ring) {
   return { lat: lat / ring.length, lon: lon / ring.length };
 }
 
+const NM_METERS = 1852;
+
+/**
+ * Points on a circle of `radiusM` metres around (lat, lon), as
+ * [lon, lat] pairs, closing back on the first point. Used for the
+ * reported-vessel probability circle: a dashed ring, never a track.
+ */
+function circleRing(lat, lon, radiusM, points = 72) {
+  const angular = radiusM / 6371000;
+  const lat1 = (lat * Math.PI) / 180;
+  const lon1 = (lon * Math.PI) / 180;
+  const ring = [];
+  for (let i = 0; i <= points; i += 1) {
+    const bearing = (i / points) * 2 * Math.PI;
+    const lat2 = Math.asin(
+      Math.sin(lat1) * Math.cos(angular) +
+        Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing),
+    );
+    const lon2 =
+      lon1 +
+      Math.atan2(
+        Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1),
+        Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2),
+      );
+    ring.push([(lon2 * 180) / Math.PI, (lat2 * 180) / Math.PI]);
+  }
+  return ring;
+}
+
 /**
  * A map layer for one /api/local source: points, outlined areas and road
  * segments, with a label per item and a details record per item.
@@ -115,6 +144,49 @@ export function createLocalFeatureLayer({
             }),
           );
           registerDetails(baseId, record);
+          // A feature may carry a probability circle (reported vessels):
+          // a faint fill + a DASHED ring around the estimated centre.
+          // Dashed on purpose — an estimate must never read as the solid
+          // outline of a measured area or as a vessel track.
+          if (f.circleRadiusNm > 0) {
+            const radiusM = f.circleRadiusNm * NM_METERS;
+            const centre = Cesium.Cartesian3.fromDegrees(
+              f.geometry.lon,
+              f.geometry.lat,
+            );
+            dataSource.entities.add(
+              new Cesium.Entity({
+                id: `${baseId}#area`,
+                position: centre,
+                ellipse: {
+                  semiMajorAxis: radiusM,
+                  semiMinorAxis: radiusM,
+                  material: color.withAlpha(0.07),
+                  heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                },
+              }),
+            );
+            dataSource.entities.add(
+              new Cesium.Entity({
+                id: `${baseId}#ring`,
+                polyline: {
+                  positions: Cesium.Cartesian3.fromDegreesArray(
+                    circleRing(f.geometry.lat, f.geometry.lon, radiusM).flatMap(
+                      ([x, y]) => [x, y],
+                    ),
+                  ),
+                  width: 2,
+                  material: new Cesium.PolylineDashMaterialProperty({
+                    color: color.withAlpha(0.95),
+                    dashLength: 12,
+                  }),
+                  clampToGround: true,
+                },
+              }),
+            );
+            registerDetails(`${baseId}#area`, record);
+            registerDetails(`${baseId}#ring`, record);
+          }
         } else if (f.geometry.rings) {
           for (const [ri, ring] of f.geometry.rings.entries()) {
             if (!Array.isArray(ring) || ring.length < 3) continue;

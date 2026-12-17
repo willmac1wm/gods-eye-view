@@ -64,7 +64,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // (CITY_POIS), and the county's local layers extend the manifest.
     // Storm Reports (IEM Local Storm Reports) extends the manifest.
     // Air Quality Monitors (OpenAQ) and LandWatch extend the manifest.
-    'ce275319d32d4f830860b675b304b662c5277e44d4d3e3aace42c33ddb9f28af',
+    '3c4ba9aff5f4084fc331ed38bd33d13a64713b521da01517c078460b830174a2',
   );
 });
 

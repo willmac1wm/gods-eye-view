@@ -16,6 +16,9 @@ of rewriting them in Node. It serves ONLY the news/alert surface:
   GET /api/history/status    stored row counts + the honest window
   GET /api/firewire/status   Fire Wire group feed health + counts
   GET /api/firewire/incidents  Fire Wire group incidents (map-ready)
+  GET /api/vessel-reports    current ship reports (reported vessels)
+  POST /api/vessel-reports   ingest one ship report (loopback operator door)
+  GET /api/vessel-reports/status  reported-vessel store counts + config
   GET /api/audio/status      dispatch audio archive counts + coverage
   GET /api/audio/search      archived calls by transcript text/time/channel
   GET /api/audio/recent      newest archived dispatch calls
@@ -63,6 +66,12 @@ Env (names only; values come from the service environment / .env):
                     dispatch audio archive (app/audio_archive.py,
                     docs/AUDIO-ARCHIVE.md): local receiver drops only,
                     local Whisper transcription only, permanent retention
+  VESSEL_REPORTS_DB_FILE / VESSEL_REPORTS_INGEST_DIR /
+  VESSEL_REPORTS_TTL_HOURS
+                    reported-vessel store (app/vessel_reports.py,
+                    docs/VESSEL-REPORTS.md): ship reports for vessels
+                    that do not broadcast AIS; reports only, never a
+                    live position — the Node app computes the estimate
 """
 from __future__ import annotations
 
@@ -81,7 +90,7 @@ os.environ.setdefault(
     "LIGHTNING_DB_FILE", str(DATA_DIR / "lightning_watch.db")
 )
 
-from fastapi import FastAPI, Query  # noqa: E402
+from fastapi import FastAPI, Query, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 
 from app import (  # noqa: E402
@@ -100,6 +109,7 @@ from app import (  # noqa: E402
     news_writer,
     property_report,
     quake_watch,
+    vessel_reports,
 )
 
 log = logging.getLogger("sidecar")
@@ -270,6 +280,40 @@ def api_quakes_status() -> dict:
     5-minute loop (app/quake_watch.py), so they surface through
     /api/alerts like any other incident."""
     return quake_watch.status()
+@app.get("/api/vessel-reports")
+def api_vessel_reports() -> dict:
+    """Reported vessels: the still-current ship reports (raw records).
+
+    The Node app turns these into estimated positions + probability
+    circles; the sidecar only stores and serves the reports as they
+    arrived, source labels and report times attached."""
+    return vessel_reports.active_payload()
+
+
+@app.get("/api/vessel-reports/status")
+def api_vessel_reports_status() -> dict:
+    return vessel_reports.status()
+
+
+@app.post("/api/vessel-reports")
+async def api_vessel_reports_create(request: Request):
+    """Ingest one ship report (schema 'vessel-report/1').
+
+    Loopback operator door: the sidecar is never exposed directly and
+    the Node app does not proxy this POST, so reports are entered on
+    the host by an operator or a local tool — never from the public
+    internet. A newer report for the same vessel replaces the older
+    one; a stale one is rejected with the reason.
+    """
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"error": "body must be JSON"}, status_code=400)
+    try:
+        record, replaced = vessel_reports.ingest_report(payload, origin="api")
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"ok": True, "replaced": replaced, "report": record}
 
 
 @app.get("/api/alerts/{incident_key}")
@@ -600,6 +644,7 @@ async def _startup() -> None:
     news_ingest._init_db()
     news_blog.init_posts_db()
     audio_archive.init_db()
+    vessel_reports.init_db()
     if news_writer.get_api_key():
         log.info("sidecar: blog writer enabled (GEMINI_API_KEY set)")
     else:
@@ -612,6 +657,7 @@ async def _startup() -> None:
     asyncio.create_task(firewire_group._background_sync())
     asyncio.create_task(quake_watch._background_refresher())
     asyncio.create_task(audio_archive._background_scanner())
+    asyncio.create_task(vessel_reports._background_scanner())
     asyncio.create_task(_writer_loop())
     asyncio.create_task(_brief_loop())
     asyncio.create_task(_snapshot_loop())
