@@ -546,6 +546,22 @@ test('on a phone the sheet gets out of the way after an event click', async () =
 
 // ------------------------------------------------------- switches and tabs
 
+test('the Sources tab renders its body instead of a load error', async () => {
+  await openTab('alerts');
+  panelEl().querySelector('[data-tab="sources"]').click();
+  await flush();
+  // Regression: the Sources renderer was called in shell.js without being
+  // imported, so the click threw "renderSourcesTab is not defined" and the
+  // tab showed the "Could not load Sources" error card.
+  assert.doesNotMatch(bodyEl().textContent, /Could not load Sources/);
+  // The fake data manager has no getAll, so no layers are registered and
+  // the tab renders its honest empty state.
+  assert.match(
+    bodyEl().textContent,
+    /No layers are registered with the data manager/,
+  );
+});
+
 test('every layer that left Data Layers has a switch in the Local panel', async () => {
   const shown = new Set();
   for (const tab of ['calls', 'county', 'news', 'replay']) {

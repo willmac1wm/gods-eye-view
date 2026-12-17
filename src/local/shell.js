@@ -56,6 +56,7 @@ import {
 } from './panelWindow.js';
 import { createEventHud } from './eventHud.js';
 import { installPropertyMapPick, renderPropertyTab } from './propertyPanel.js';
+import { renderSourcesTab } from './sourceHealth.js';
 
 const TABS = [
   ['alerts', 'Alerts'],
