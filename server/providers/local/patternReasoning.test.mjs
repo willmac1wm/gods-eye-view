@@ -29,6 +29,7 @@ import {
   parseMetarHistory,
   parseNdbcSeries,
   parsePatternNotes,
+  PATTERN_DROPPED_REASONS_MAX,
   PATTERN_SYSTEM_PROMPT,
   patternConfig,
   runPatternPass,
@@ -895,6 +896,34 @@ test('store: passes stamp notes, metering accumulates per UTC day', () => {
   assert.equal(meter.inputTokens, 5000);
 });
 
+test('store: addPass persists the note drop reasons, capped', () => {
+  const store = tmpStore();
+  store.addPass({
+    at: NOW,
+    model: 'gemini-4-carbon',
+    usage: { inputTokens: 100, outputTokens: 50 },
+    costUsd: 0.01,
+    notes: [],
+    dropped: Array.from({ length: PATTERN_DROPPED_REASONS_MAX + 5 }, (_, i) => ({
+      reason: `drop ${i}`,
+    })),
+  });
+  const last = store.lastPass();
+  assert.equal(last.notes, 0);
+  assert.equal(last.dropped.length, PATTERN_DROPPED_REASONS_MAX);
+  assert.equal(last.dropped[0].reason, 'drop 0');
+  // A pass with no drops on the record reads as an empty list, not a gap.
+  const store2 = tmpStore();
+  store2.addPass({
+    at: NOW,
+    model: 'gemini-4-carbon',
+    usage: { inputTokens: 1, outputTokens: 1 },
+    costUsd: 0,
+    notes: [],
+  });
+  assert.deepEqual(store2.lastPass().dropped, []);
+});
+
 // -------------------------------------------------------------- the pass ----
 const READY_ENV = {
   GEV_PATTERN_REASONING_ENABLED: '1',
@@ -1001,6 +1030,49 @@ test('runPatternPass: the feature daily cap stops further passes', async () => {
   });
   assert.equal(capped.ran, false);
   assert.equal(capped.reason, 'feature-daily-cap');
+});
+
+test('runPatternPass: notes failing citation validation are dropped with reasons stored', async () => {
+  const store = tmpStore();
+  const reply = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                notes: [
+                  {
+                    title: 'Invented front',
+                    description: 'Cites evidence the summary never carried.',
+                    confidence: 0.7,
+                    job: 'general',
+                    watch: '',
+                    evidence: ['wx:NOPE'],
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+      },
+    ],
+    usageMetadata: {
+      promptTokenCount: 5000,
+      candidatesTokenCount: 300,
+      thoughtsTokenCount: 100,
+    },
+  };
+  const result = await runPatternPass(fakeDeps(store, reply));
+  assert.equal(result.ran, true);
+  assert.equal(result.notes.length, 0);
+  assert.equal(result.dropped.length, 1);
+  assert.match(result.dropped[0].reason, /cited evidence not in the summary/);
+  // The zero-note pass explains itself in the stored record.
+  const last = store.lastPass();
+  assert.equal(last.notes, 0);
+  assert.equal(last.dropped.length, 1);
+  assert.match(last.dropped[0].reason, /cited evidence not in the summary/);
 });
 
 test('runPatternPass: a Gemini HTTP failure is a clean refusal', async () => {

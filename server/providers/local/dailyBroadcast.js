@@ -19,8 +19,11 @@
  *    patternDir = $GEV_PATTERN_DIR or <cwd>/.gev-data/pattern-reasoning
  *    (the same resolution the reasoning service uses).
  *  - Owns the editions store: <broadcastDir>/editions.json —
- *    { editions: [...], lastComposedPassAt }.
+ *    { editions: [...], lastComposedPassAt, failures: [...] }.
  *    broadcastDir = $GEV_BROADCAST_DIR or <cwd>/.gev-data/daily-broadcast.
+ *    A pass that produces no edition is still marked composed (no
+ *    retry loop) but is never swallowed silently: it lands in
+ *    `failures` with its reason, and the page shows it.
  *
  * If the reasoning feature is off or has not run, there are simply no
  * editions and the page says so — no placeholder broadcasts, ever.
@@ -29,6 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const BROADCAST_EDITIONS_MAX = 60;
+export const BROADCAST_FAILURES_MAX = 20;
 export const BROADCAST_TICK_MS_DEFAULT = 5 * 60 * 1000;
 export const BROADCAST_TIME_ZONE = 'America/New_York';
 
@@ -145,7 +149,8 @@ export function composeEdition({ notes, lastPass, now = Date.now() }) {
 /** Editions store: plain JSON, injectable directory for tests. */
 export function createBroadcastStore(dir) {
   const file = path.join(dir, 'editions.json');
-  const read = () => readJson(file, { editions: [], lastComposedPassAt: null });
+  const read = () =>
+    readJson(file, { editions: [], lastComposedPassAt: null, failures: [] });
   return {
     dir,
     listEditions(limit = 20) {
@@ -176,7 +181,45 @@ export function createBroadcastStore(dir) {
       fs.writeFileSync(file, JSON.stringify(data, null, 2));
       return edition;
     },
+    listFailures(limit = BROADCAST_FAILURES_MAX) {
+      return (read().failures || []).slice(0, limit);
+    },
+    latestFailure() {
+      return (read().failures || [])[0] || null;
+    },
+    /**
+     * Record that a pass produced no edition, and mark it composed in
+     * the same write — the tick moves on, but the failure stays on the
+     * record with its reason instead of vanishing.
+     */
+    recordFailure(failure, passAt) {
+      const data = read();
+      const rest = (data.failures || []).filter((f) => f.passAt !== passAt);
+      data.failures = [failure, ...rest].slice(0, BROADCAST_FAILURES_MAX);
+      data.lastComposedPassAt = passAt;
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
+      return failure;
+    },
   };
+}
+
+/**
+ * Why a pass produced no edition, in the pass's own terms: the pattern
+ * store's lastPass says how many notes survived and — since the pass
+ * started keeping them — why the rest were dropped.
+ */
+function passFailureReason(lastPass) {
+  const dropped = (Array.isArray(lastPass?.dropped) ? lastPass.dropped : [])
+    .map((d) => String(d?.reason || '').trim())
+    .filter(Boolean);
+  const base =
+    typeof lastPass?.notes === 'number' && lastPass.notes > 0
+      ? 'the pass produced notes, but none composed into an edition'
+      : 'the pass produced no notes';
+  return dropped.length
+    ? `${base} (dropped: ${dropped.slice(0, 3).join('; ')})`
+    : base;
 }
 
 /**
@@ -194,9 +237,20 @@ export function composeIfNewPass({ patternDir, store, now = Date.now() }) {
     now,
   });
   if (!edition) {
-    // A pass that produced no notes still counts as composed, so the
-    // tick does not retry it every few minutes.
-    store.markComposed(pass.lastPassAt);
+    // A pass that produced no edition still counts as composed, so the
+    // tick does not retry it every few minutes — but the failure is
+    // recorded with its reason, never silently swallowed (Dec 16,
+    // 2026: the 8 PM pass stored 0 notes and /dispatch kept showing
+    // the Morning edition as if the evening had gone fine).
+    store.recordFailure(
+      {
+        passAt: pass.lastPassAt,
+        kind: editionKind(pass.lastPassAt),
+        reason: passFailureReason(pass.lastPass),
+        recordedAt: now,
+      },
+      pass.lastPassAt,
+    );
     return null;
   }
   return store.recordEdition(edition, pass.lastPassAt);
@@ -209,13 +263,27 @@ export function composeIfNewPass({ patternDir, store, now = Date.now() }) {
  *    (or its passes produced no notes yet).
  *  - 'off': no pattern store at all — the reasoning feature is not
  *    installed/enabled on this server.
+ * `failure` carries the latest recorded pass failure when it is newer
+ * than the latest edition — the page shows it instead of presenting
+ * the older edition as if it were current.
  */
 export function broadcastStatus({ patternDir, store }) {
   const editions = store.listEditions(BROADCAST_EDITIONS_MAX);
-  if (editions.length) return { state: 'live', editions };
+  const failure =
+    typeof store.latestFailure === 'function' ? store.latestFailure() : null;
+  const latestEditionAt = editions.length
+    ? Date.parse(editions[0].passAt)
+    : null;
+  const visibleFailure =
+    failure && (latestEditionAt === null || failure.passAt > latestEditionAt)
+      ? failure
+      : null;
+  if (editions.length)
+    return { state: 'live', editions, failure: visibleFailure };
   return {
     state: readPatternPass(patternDir) ? 'waiting' : 'off',
     editions: [],
+    failure: visibleFailure,
   };
 }
 

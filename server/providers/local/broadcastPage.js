@@ -102,6 +102,23 @@ function archiveHtml(editions, currentId) {
   return `<section class="card"><h2>Earlier editions</h2><ul class="archive">${items}</ul></section>`;
 }
 
+/**
+ * The notice shown when the most recent pass produced no edition:
+ * the expected edition did not publish, with the recorded reason —
+ * never silence dressed up as the previous edition being current.
+ */
+function failureHtml(failure, hasEditionBelow) {
+  const kindLabel = failure.kind === 'morning' ? 'Morning' : 'Evening';
+  const when = timeLine(new Date(failure.passAt).toISOString());
+  return (
+    `<section class="card notice" role="status"><h2>${kindLabel} edition did not publish</h2>` +
+    `<p>The ${esc(when)} pattern eval ran, but ${esc(failure.reason)}.</p>` +
+    (hasEditionBelow
+      ? `<p>The edition below is the most recent one that did publish.</p></section>`
+      : `<p>No edition has published yet.</p></section>`)
+  );
+}
+
 function emptyHtml(state) {
   const why =
     state === 'waiting'
@@ -116,9 +133,14 @@ function emptyHtml(state) {
 
 export function renderBroadcastHtml({ status, edition }) {
   const editions = status.editions || [];
-  const body = edition
-    ? editionHtml(edition) + archiveHtml(editions, edition.id)
-    : emptyHtml(status.state);
+  const notice = status.failure
+    ? failureHtml(status.failure, Boolean(edition))
+    : '';
+  const body =
+    notice +
+    (edition
+      ? editionHtml(edition) + archiveHtml(editions, edition.id)
+      : emptyHtml(status.state));
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -144,6 +166,7 @@ export function renderBroadcastHtml({ status, edition }) {
   .deck { font-size:1.12rem; line-height:1.55; margin:0 0 12px; }
   .ailabel { background:#eef4f6; border:1px solid var(--border); border-radius:8px; padding:10px 14px; font-size:0.88rem; color:var(--muted); }
   .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin:16px 0; }
+  .card.notice { background:#fdf3e7; border-color:#d9a05b; }
   .card h2 { margin:0 0 10px; font-size:1.15rem; }
   .story { padding:10px 0; border-top:1px solid var(--border); }
   .story:first-of-type { border-top:0; }
