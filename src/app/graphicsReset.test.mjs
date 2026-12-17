@@ -138,3 +138,40 @@ test('leaving the page destroys a live viewer', () => {
   window.dispatchEvent(new window.Event('pagehide'));
   assert.equal(destroyed, true);
 });
+
+test('a back/forward-cache restore reloads; a normal load does not', () => {
+  const { window, document } = page();
+  let reloaded = 0;
+  window.location.reload = () => {
+    reloaded += 1;
+  };
+  const viewer = {
+    canvas: { addEventListener() {}, removeEventListener() {} },
+    isDestroyed: () => false,
+    destroy() {},
+    scene: { renderError: { addEventListener() { return () => {}; } } },
+  };
+  const unbind = bindGraphicsLifecycle(viewer, {
+    documentRef: document,
+    windowRef: window,
+    onReset() {},
+  });
+
+  // A normal load's pageshow is not a cache restore: no reload.
+  window.dispatchEvent(new window.Event('pageshow'));
+  assert.equal(reloaded, 0);
+
+  // A cache restore revives the document with the viewer already destroyed
+  // by the pagehide handler, and no boot code re-runs: reload exactly once.
+  const restored = new window.Event('pageshow');
+  restored.persisted = true;
+  window.dispatchEvent(restored);
+  assert.equal(reloaded, 1);
+
+  // After unbind, a restore no longer reloads.
+  unbind();
+  const afterUnbind = new window.Event('pageshow');
+  afterUnbind.persisted = true;
+  window.dispatchEvent(afterUnbind);
+  assert.equal(reloaded, 1);
+});
