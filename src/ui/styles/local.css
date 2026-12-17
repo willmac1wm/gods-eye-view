@@ -834,9 +834,15 @@ button.gev-events-row:focus-visible {
   position: fixed;
   z-index: 95;
   top: 30px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100vw - 24px);
+  /* Bounded between the corner blocks, never across them: the title bar
+     (top:32px, inline-start:36px) ends near 351px — 52px logo, 12px gap,
+     the 18px tracked wordmark — and the style indicator's widest line
+     ("ACTIVE STYLE", ~108px from inline-end:36px) starts near 144px from
+     the end edge. Centering the strip across the viewport ran its text
+     through both. Logical insets keep the clearances when RTL flips the
+     corners. */
+  inset-inline-start: 392px;
+  inset-inline-end: 184px;
   display: flex;
   gap: 2px;
   overflow-x: auto;
@@ -960,6 +966,8 @@ body.scene-playback-mode #gev-local-alert-chip {
     top: 92px;
     left: 12px;
     right: 60px;
+    inset-inline-start: 12px;
+    inset-inline-end: 60px;
     transform: none;
     max-width: none;
     font-size: 10.5px;
