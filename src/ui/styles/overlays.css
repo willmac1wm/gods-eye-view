@@ -409,12 +409,9 @@
 }
 
 :root[data-scope-mask='off']:not([data-ui-theme='cyber'])
-  :is(#title-bar .subtitle, #style-indicator .indicator-label) {
+  #style-indicator
+  .indicator-label {
   color: var(--text-secondary);
-}
-
-:root[data-scope-mask='off']:not([data-ui-theme='cyber']) #title-bar .subtitle {
-  margin-top: 8px;
 }
 
 :root[data-scope-mask='off']:not([data-ui-theme='cyber'])

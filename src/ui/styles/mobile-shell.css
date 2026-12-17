@@ -94,8 +94,7 @@ body.mobile-shell #title-bar .title-logo {
   width: 58px;
 }
 
-body.mobile-shell #title-bar h1 > :not(.title-logo),
-body.mobile-shell #title-bar .subtitle {
+body.mobile-shell #title-bar h1 > :not(.title-logo) {
   display: none;
 }
 

@@ -255,6 +255,37 @@ test('terminal loading feedback centers its label without an empty detail slot',
   );
 });
 
+test('the loading pill rides below the globe actions and the sync chips', () => {
+  const css = readFileSync(
+    new URL('./ui/styles/status.css', import.meta.url),
+    'utf8',
+  );
+  const topOf = (pattern) => {
+    const match = css.match(pattern);
+    assert.ok(match, `missing rule matching ${pattern}`);
+    return Number(match[1]);
+  };
+  const actionsTop = topOf(/#top-center-actions \{[^}]*?top: (\d+)px/);
+  const buttonHeight = topOf(
+    /#top-center-actions button \{[^}]*?height: (\d+)px/,
+  );
+  const pillTop = topOf(/#global-loading-status \{[^}]*?top: (\d+)px/);
+  const cctvTop = topOf(/#cctv-sync-chip \{\s*top: (\d+)px/);
+  // A sync chip's box: 6px padding top and bottom, 1px borders and the
+  // 8px label on a ~12px line — 26px in all. The traffic chip (176px) and
+  // the cctv chip (210px) stack 34px apart on exactly that box and gap.
+  const CHIP_HEIGHT_PX = 26;
+  const GAP_PX = 8;
+  assert.ok(
+    pillTop >= actionsTop + buttonHeight + GAP_PX,
+    `loading pill at ${pillTop}px covers the globe actions (${actionsTop}px + ${buttonHeight}px tall)`,
+  );
+  assert.ok(
+    pillTop >= cctvTop + CHIP_HEIGHT_PX + GAP_PX,
+    `loading pill at ${pillTop}px crowds the cctv chip (${cctvTop}px + ${CHIP_HEIGHT_PX}px tall)`,
+  );
+});
+
 test('distinguishes accepted-data refresh from initial loading', () => {
   const summary = aggregateLayerLoading([{
     id: 'a', name: 'A', enabled: true, lifecycleState: 'enabled', stats: { loading: true, count: 4 },

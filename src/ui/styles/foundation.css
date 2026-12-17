@@ -533,6 +533,17 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   position: relative;
 }
 
+/* The brand is the way home (the /home front door), like the brand link on
+   the server-rendered pages. The title bar itself ignores the pointer, so
+   the link opts back in; its look is the h1's, unchanged. */
+#title-bar .brand-home-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
 #title-bar .title-logo {
   position: relative;
   display: block;
@@ -621,15 +632,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 .loader-content .title-accent {
   color: var(--accent);
   font-weight: 300;
-}
-
-#title-bar .subtitle {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 5px;
-  color: var(--text-dim);
-  margin-top: 8px;
-  text-transform: uppercase;
 }
 
 #title-bar .frame-rate-readout {

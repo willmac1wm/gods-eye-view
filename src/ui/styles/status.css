@@ -82,7 +82,14 @@
 
 #global-loading-status {
   position: fixed;
-  top: 74px;
+  /* The bottom slot of the top-center stack, below the cctv sync chip:
+     the ticker rides at 30px, the globe actions at 76px (36px tall), the
+     local alert chip at 138px and the traffic/cctv sync chips at
+     176/210px, each chip ~26px tall on an 8px gap. At 74px this pill sat
+     on the globe actions and covered the home and north-up buttons; at
+     244px it keeps the stack's 8px gap below the cctv chip and can never
+     reach the icon row. */
+  top: 244px;
   left: 50%;
   z-index: 102;
   display: inline-flex;
