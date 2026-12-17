@@ -139,6 +139,83 @@ test('a noteless pass is marked composed without inventing an edition', () => {
   assert.equal(composeIfNewPass({ patternDir, store, now: PASS_AT }), null);
   assert.equal(store.listEditions().length, 0);
   assert.equal(store.lastComposedPassAt(), PASS_AT);
+  // …but the failure is on the record, with its reason — not swallowed.
+  const failure = store.latestFailure();
+  assert.equal(failure.passAt, PASS_AT);
+  assert.equal(failure.kind, 'morning');
+  assert.equal(failure.recordedAt, PASS_AT);
+  assert.match(failure.reason, /produced no notes/);
+  // And the tick does not record it twice.
+  assert.equal(composeIfNewPass({ patternDir, store, now: PASS_AT }), null);
+  assert.equal(store.listFailures().length, 1);
+});
+
+test('a noteless pass records the drop reasons the pass kept', () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir, {
+    notes: [],
+    lastPass: {
+      ...LAST_PASS,
+      notes: 0,
+      dropped: [
+        { reason: 'note "Fog bank" cited evidence not in the summary' },
+        { reason: 'reply was not JSON' },
+      ],
+    },
+  });
+  assert.equal(composeIfNewPass({ patternDir, store, now: PASS_AT }), null);
+  assert.match(
+    store.latestFailure().reason,
+    /note "Fog bank" cited evidence not in the summary/,
+  );
+});
+
+// The Dec 16, 2026 shape: a good Morning edition, then the 8 PM pass
+// (01:00Z) completes with zero notes.
+const EVENING_AT = Date.parse('2026-12-17T01:00:00.000Z'); // 20:00 EST
+const EVENING_EMPTY_PASS = {
+  at: EVENING_AT,
+  model: 'gemini-4-carbon',
+  notes: 0,
+  inputTokens: 10949,
+  outputTokens: 333,
+  costUsd: 0.0505,
+};
+
+test('broadcastStatus surfaces a failed pass newer than the latest edition', () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir);
+  composeIfNewPass({ patternDir, store, now: PASS_AT });
+  assert.equal(broadcastStatus({ patternDir, store }).failure, null);
+  writePass(patternDir, { notes: [], lastPass: EVENING_EMPTY_PASS });
+  composeIfNewPass({ patternDir, store, now: EVENING_AT });
+  const status = broadcastStatus({ patternDir, store });
+  assert.equal(status.state, 'live');
+  assert.equal(status.editions.length, 1);
+  assert.equal(status.failure.passAt, EVENING_AT);
+  assert.equal(status.failure.kind, 'evening');
+});
+
+test('a later successful pass supersedes the recorded failure', () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir, { notes: [], lastPass: EVENING_EMPTY_PASS });
+  composeIfNewPass({ patternDir, store, now: EVENING_AT });
+  assert.equal(broadcastStatus({ patternDir, store }).failure.passAt, EVENING_AT);
+  const NEXT_AT = Date.parse('2026-12-17T13:00:00.000Z'); // next 08:00 EST
+  const nextNotes = NOTES.map((n, i) => ({
+    ...n,
+    id: `pn-${NEXT_AT}-${i}`,
+    generatedAt: new Date(NEXT_AT).toISOString(),
+  }));
+  writePass(patternDir, {
+    notes: nextNotes,
+    lastPass: { ...LAST_PASS, at: NEXT_AT },
+  });
+  composeIfNewPass({ patternDir, store, now: NEXT_AT });
+  const status = broadcastStatus({ patternDir, store });
+  assert.equal(status.state, 'live');
+  assert.equal(status.failure, null);
+  assert.equal(status.editions[0].passAt, new Date(NEXT_AT).toISOString());
 });
 
 test('broadcastStatus is honest about off / waiting / live', () => {
@@ -192,6 +269,32 @@ test('the front page renders the edition as a newspaper, AI-labelled', async () 
   assert.match(r.body, /The days ahead/);
   assert.match(r.body, /hypotheses with stated confidence/);
   assert.doesNotMatch(r.body, /\{"title"/);
+});
+
+test('the front page shows the failed pass above the previous edition', async () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir);
+  composeIfNewPass({ patternDir, store, now: PASS_AT });
+  writePass(patternDir, {
+    notes: [],
+    lastPass: {
+      ...EVENING_EMPTY_PASS,
+      dropped: [{ reason: 'note "Fog bank" cited evidence not in the summary' }],
+    },
+  });
+  composeIfNewPass({ patternDir, store, now: EVENING_AT });
+  const handler = createBroadcastPageHandler({ patternDir, store });
+  const r = res();
+  assert.equal(await handler(req('/dispatch'), r), true);
+  assert.equal(r.statusCode, 200);
+  assert.match(r.body, /Evening edition did not publish/);
+  assert.match(r.body, /cited evidence not in the summary/);
+  assert.match(r.body, /most recent one that did publish/);
+  // The notice sits above the previous edition, not in place of it.
+  assert.ok(
+    r.body.indexOf('Evening edition did not publish') <
+      r.body.indexOf('Bay breeze held the coast warmer overnight'),
+  );
 });
 
 test('with no editions the page says why instead of inventing copy', async () => {

@@ -72,6 +72,7 @@ export const PATTERN_TIME_ZONE = 'America/New_York';
 export const PATTERN_NOTES_RETENTION_DAYS = 14;
 export const PATTERN_NOTES_MAX = 90;
 export const PATTERN_NOTES_PER_PASS_MAX = 5;
+export const PATTERN_DROPPED_REASONS_MAX = 10;
 
 /** USD per 1M tokens, from Google's pricing page (checked 2026-12-14).
  * Output includes thinking tokens (they bill at the output rate). An
@@ -1179,7 +1180,7 @@ export function createPatternStore(dir) {
     lastPass() {
       return read(notesFile, { lastPass: null }).lastPass || null;
     },
-    addPass({ at, model, usage, costUsd, notes }) {
+    addPass({ at, model, usage, costUsd, notes, dropped }) {
       const data = read(notesFile, {
         notes: [],
         lastPassAt: null,
@@ -1203,6 +1204,15 @@ export function createPatternStore(dir) {
         inputTokens: usage?.inputTokens || 0,
         outputTokens: usage?.outputTokens || 0,
         costUsd: Math.round((costUsd || 0) * 10000) / 10000,
+        // Why candidate notes were rejected, kept on the record: a
+        // zero-note pass must be able to explain itself (Dec 16, 2026:
+        // the 8 PM pass stored 0 notes and the drop reasons were
+        // computed, then thrown away — the failure was undiagnosable).
+        dropped: (Array.isArray(dropped) ? dropped : [])
+          .slice(0, PATTERN_DROPPED_REASONS_MAX)
+          .map((d) => ({
+            reason: trunc(String(d?.reason ?? ''), 200) || 'unspecified',
+          })),
       };
       write(notesFile, data);
       const metering = read(meteringFile, { days: {} });
@@ -1338,11 +1348,15 @@ export async function runPatternPass({
       usage,
       costUsd,
       notes,
+      dropped,
     });
     console.info(
       `[PatternReasoning] pass ${new Date(now).toISOString()}: ` +
         `${stored.length} note(s), ${usage.inputTokens} in / ${usage.outputTokens} out tokens, ` +
-        `est $${costUsd.toFixed(4)} (summary ~${fitted.tokens} tokens${fitted.truncated.length ? `, trimmed: ${fitted.truncated.join('; ')}` : ''})`,
+        `est $${costUsd.toFixed(4)} (summary ~${fitted.tokens} tokens${fitted.truncated.length ? `, trimmed: ${fitted.truncated.join('; ')}` : ''})` +
+        (dropped.length
+          ? `; dropped ${dropped.length} note(s): ${dropped.map((d) => d.reason).join('; ')}`
+          : ''),
     );
     return { ran: true, notes: stored, dropped, usage, costUsd };
   } catch (error) {
