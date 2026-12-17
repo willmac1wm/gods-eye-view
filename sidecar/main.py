@@ -99,6 +99,7 @@ from app import (  # noqa: E402
     news_ingest,
     news_writer,
     property_report,
+    quake_watch,
 )
 
 log = logging.getLogger("sidecar")
@@ -259,6 +260,16 @@ def api_property_at(lat: str = "", lon: str = "", radius_m: str = "") -> dict:
 @app.get("/api/property/status")
 def api_property_status() -> dict:
     return property_report.status()
+
+
+@app.get("/api/quakes/status")
+def api_quakes_status() -> dict:
+    """USGS earthquake watcher: store presence + tracked-event count.
+
+    The watcher folds qualifying earthquakes into news_alerts on a
+    5-minute loop (app/quake_watch.py), so they surface through
+    /api/alerts like any other incident."""
+    return quake_watch.status()
 
 
 @app.get("/api/alerts/{incident_key}")
@@ -599,6 +610,7 @@ async def _startup() -> None:
     asyncio.create_task(ipaws_watch._background_refresher())
     asyncio.create_task(lightning_watch._background_refresher())
     asyncio.create_task(firewire_group._background_sync())
+    asyncio.create_task(quake_watch._background_refresher())
     asyncio.create_task(audio_archive._background_scanner())
     asyncio.create_task(_writer_loop())
     asyncio.create_task(_brief_loop())
