@@ -61,10 +61,6 @@
     line-height: 12px;
   }
 
-  #title-bar:has(.frame-rate-readout:not([hidden])) .subtitle {
-    visibility: hidden;
-  }
-
   #location-bar {
     left: 16px;
     right: 16px;
@@ -250,8 +246,7 @@
     inset-inline-start: 16px;
   }
 
-  #title-bar h1 > span:last-child,
-  #title-bar .subtitle {
+  #title-bar h1 > span:last-child {
     display: none;
   }
 }

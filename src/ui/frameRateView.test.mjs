@@ -25,7 +25,9 @@ test('the FPS readout sits in the title bar, hidden until the backquote key', as
   t.after(() => monitor.destroy());
   await nextTick();
   const element = readout();
-  assert.ok(element.previousElementSibling.classList.contains('subtitle'));
+  assert.ok(
+    element.previousElementSibling.classList.contains('brand-home-link'),
+  );
   assert.ok(element.classList.contains('scene-text-holdout'));
   assert.equal(element.hidden, true);
   assert.equal(element.textContent, 'FPS —');

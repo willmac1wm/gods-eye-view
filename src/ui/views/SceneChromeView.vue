@@ -72,8 +72,9 @@ const vToastText = {
   <!-- Title -->
   <div id="title-bar">
     <div class="title-glow"></div>
-    <h1><span class="title-logo brand-logo" aria-hidden="true"><img src="/logo.svg" alt="" /></span> <span translate="no">CAPE MAY <span class="title-accent">DISPATCH</span></span></h1>
-    <p class="subtitle scene-text-holdout">{{ t('NO PLACE LEFT BEHIND') }}</p>
+    <a class="brand-home-link" href="/home">
+      <h1><span class="title-logo brand-logo" aria-hidden="true"><img src="/logo.svg" alt="" /></span> <span translate="no">CAPE MAY <span class="title-accent">DISPATCH</span></span></h1>
+    </a>
     <div v-if="fps" class="frame-rate-readout scene-text-holdout" :hidden="!fps.visible" :title="t('Rendered globe frames per second · toggle with `')">{{ fps.text }}</div>
   </div>
 

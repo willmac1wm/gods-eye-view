@@ -854,7 +854,6 @@
   text-shadow: 2px 2px 0 rgba(196, 84, 84, 0.3);
 }
 
-:root[data-ui-theme='cyber'] #title-bar .subtitle,
 :root[data-ui-theme='cyber'] #style-indicator .label,
 :root[data-ui-theme='cyber'] #style-indicator .indicator-label {
   color: var(--cyber-red-bright);
@@ -2294,7 +2293,7 @@
   clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%, 0 12px);
 }
 
-/* The universal loading/status feed normally sits at 74px with the map shell.
+/* The universal loading/status feed normally sits at 244px with the map shell.
    That puts it underneath this cockpit's target-scan rail (z145). Give it the
    narrow protected slot below the vision selector and promote only this live
    status surface above the visor. */

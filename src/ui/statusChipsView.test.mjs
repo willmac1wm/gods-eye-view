@@ -212,6 +212,15 @@ test('before anything publishes, the chips hold their resting labels', (t) => {
   assert.equal($('#cctv-sync-progress').textContent, '0/0');
 });
 
+test('the title brand links home and shows no tagline', (t) => {
+  mountChrome(t);
+  const brand = $('#title-bar a[href="/home"]');
+  assert.ok(brand, 'the brand is a link to /home');
+  assert.match(brand.textContent.replace(/\s+/g, ' '), /CAPE MAY DISPATCH/);
+  assert.equal($('#title-bar .subtitle'), null);
+  assert.doesNotMatch($('#title-bar').textContent, /NO PLACE LEFT BEHIND/);
+});
+
 test('the chips render what the status store publishes', async (t) => {
   const { store } = mountChrome(t);
   store.publishLoading({
