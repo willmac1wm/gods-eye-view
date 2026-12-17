@@ -37,6 +37,7 @@ import { airQuality, PARAMETER_LABEL } from './openaq.js';
 import { sensorCommunity } from './sensorCommunity.js';
 import { safecast } from './safecast.js';
 import { ebird } from './ebird.js';
+import { telraam } from './telraam.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -162,6 +163,7 @@ export const LOCAL_SOURCES = {
   'air-quality-sensors': sensorCommunity,
   safecast,
   ebird,
+  telraam,
 };
 
 /**
@@ -257,6 +259,7 @@ export async function localConditions() {
     airSensors,
     scast,
     birds,
+    telr,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -278,6 +281,7 @@ export async function localConditions() {
     get('air-quality-sensors'),
     get('safecast'),
     get('ebird'),
+    get('telraam'),
   ]);
   let eventsSnap = null;
   try {
@@ -500,6 +504,14 @@ export async function localConditions() {
       recentSample: birds.summary?.recentSample ?? [],
       notable: birds.summary?.notable ?? [],
       notableCount: birds.summary?.notableCount ?? 0,
+    },
+    telraam: {
+      ...meta(telr),
+      configured: telr.summary?.configured ?? false,
+      segmentsInArea: telr.summary?.segmentsInArea ?? 0,
+      segmentsTotal: telr.summary?.segmentsTotal ?? 0,
+      totals: telr.summary?.totals ?? null,
+      newestSnapshot: telr.summary?.newestSnapshot ?? null,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -1073,6 +1085,18 @@ function conditionsText(c) {
         eb.configured
           ? `${eb.recentSpecies} species reported within 50 km in the last 14 days (${eb.recentObservations} observations); ${eb.notableCount} notable sighting(s)${eb.notable.length ? `: ${eb.notable.map((n) => `${n.comName} at ${n.locName || 'unknown location'} (${n.obsDt || 'time n/a'})`).join('; ')}` : ''}`
           : 'not configured — a free EBIRD_API_KEY on the server enables county bird sightings'
+      }`,
+    );
+  }
+  if (c.telraam) {
+    const tr = c.telraam;
+    lines.push(
+      `TRAFFIC COUNTS (Telraam) ${stamp(tr)}: ${
+        !tr.configured
+          ? 'not configured — a free TELRAAM_API_KEY on the server enables citizen traffic counts; local segment coverage is unverifiable without one (API returns 403 keyless, network is Europe-first)'
+          : tr.segmentsInArea
+            ? `${tr.segmentsInArea} segment(s) in the county area; latest snapshot totals — cars ${tr.totals?.car ?? 0}, bikes ${tr.totals?.bike ?? 0}, pedestrians ${tr.totals?.pedestrian ?? 0}, lorries ${tr.totals?.lorry ?? 0}`
+            : 'configured, but zero Telraam segments exist inside the county box — no local coverage'
       }`,
     );
   }
