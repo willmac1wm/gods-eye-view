@@ -20,6 +20,7 @@ import {
   composeIfNewPass,
   createBroadcastStore,
   patternStoreDir,
+  recordAttemptIfNew,
 } from './dailyBroadcast.js';
 import { LIGHTHOUSE_CSS, lighthouseMarkSvg } from './lighthouseMark.js';
 
@@ -110,9 +111,18 @@ function archiveHtml(editions, currentId) {
 function failureHtml(failure, hasEditionBelow) {
   const kindLabel = failure.kind === 'morning' ? 'Morning' : 'Evening';
   const when = timeLine(new Date(failure.passAt).toISOString());
+  // Two honest shapes: the eval ran and produced nothing usable
+  // (a noteless pass), or the eval never ran at all (refused, timed
+  // out, or missed while the server was down) — the recorded reason
+  // says which, and the sentence must not claim a run that did not
+  // happen.
+  const lead =
+    failure.ran === false
+      ? `The ${esc(when)} pattern eval produced no edition — ${esc(failure.reason)}.`
+      : `The ${esc(when)} pattern eval ran, but ${esc(failure.reason)}.`;
   return (
     `<section class="card notice" role="status"><h2>${kindLabel} edition did not publish</h2>` +
-    `<p>The ${esc(when)} pattern eval ran, but ${esc(failure.reason)}.</p>` +
+    `<p>${lead}</p>` +
     (hasEditionBelow
       ? `<p>The edition below is the most recent one that did publish.</p></section>`
       : `<p>No edition has published yet.</p></section>`)
@@ -271,6 +281,11 @@ export function installBroadcastRoutes(server, deps = {}) {
       } catch {
         // A broken store read must never take the server down; the
         // page keeps serving the last good editions and says so.
+      }
+      try {
+        recordAttemptIfNew({ patternDir, store });
+      } catch {
+        // Same rule for the attempt record.
       }
     };
     tick();

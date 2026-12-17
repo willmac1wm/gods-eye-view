@@ -23,6 +23,8 @@ import {
   fetchMetarHistory,
   fetchTafReports,
   fitSummary,
+  lastScheduledSlotAt,
+  missedSlotAction,
   nextPassAt,
   nyWallToUtcMs,
   parseMesonetSeries,
@@ -357,6 +359,60 @@ test('nextPassAt: 08:00 and 20:00 New York, DST-safe', () => {
   assert.equal(
     nyWallToUtcMs({ year: 2026, month: 12, day: 14, hour: 8 }),
     Date.parse('2026-12-14T13:00:00Z'),
+  );
+});
+
+test('lastScheduledSlotAt: most recent slot at or before now', () => {
+  // 08:30 EST → today's 08:00 slot.
+  assert.equal(
+    lastScheduledSlotAt(Date.parse('2026-12-17T13:30:00Z')),
+    Date.parse('2026-12-17T13:00:00Z'),
+  );
+  // Exactly on a slot → that slot (at-or-before, unlike nextPassAt).
+  assert.equal(
+    lastScheduledSlotAt(Date.parse('2026-12-17T13:00:00Z')),
+    Date.parse('2026-12-17T13:00:00Z'),
+  );
+  // 07:30 EST → yesterday's 20:00 slot.
+  assert.equal(
+    lastScheduledSlotAt(Date.parse('2026-12-17T12:30:00Z')),
+    Date.parse('2026-12-17T01:00:00Z'),
+  );
+  // Summer (EDT): 07:30 EDT → yesterday's 20:00 EDT = 00:00Z.
+  assert.equal(
+    lastScheduledSlotAt(Date.parse('2026-07-01T11:30:00Z')),
+    Date.parse('2026-07-01T00:00:00Z'),
+  );
+});
+
+test('missedSlotAction: catch up a recent miss, record an old one', () => {
+  const slot = Date.parse('2026-12-17T13:00:00Z'); // 08:00 EST
+  const prevPass = Date.parse('2026-12-17T01:00:00Z'); // Dec 16 20:00 EST
+  // 30 min after the slot, nothing covers it → catch up.
+  assert.deepEqual(
+    missedSlotAction({ now: slot + 30 * 60e3, lastPassAt: prevPass }),
+    { action: 'catch-up', slot },
+  );
+  // The slot's own pass covers it.
+  assert.deepEqual(
+    missedSlotAction({ now: slot + 30 * 60e3, lastPassAt: slot }),
+    { action: 'none', slot },
+  );
+  // A recorded attempt for the slot covers it (no repeat catch-ups
+  // on every restart).
+  assert.deepEqual(
+    missedSlotAction({
+      now: slot + 30 * 60e3,
+      lastPassAt: prevPass,
+      lastAttemptAt: slot,
+    }),
+    { action: 'none', slot },
+  );
+  // Five hours later the same uncovered slot is history: record it,
+  // do not reconstruct it.
+  assert.deepEqual(
+    missedSlotAction({ now: slot + 5 * 3600e3, lastPassAt: prevPass }),
+    { action: 'record', slot },
   );
 });
 
@@ -924,6 +980,39 @@ test('store: addPass persists the note drop reasons, capped', () => {
   assert.deepEqual(store2.lastPass().dropped, []);
 });
 
+test('store: recordAttempt persists the attempt and preserves the pass', () => {
+  const store = tmpStore();
+  assert.equal(store.lastAttempt(), null);
+  store.addPass({
+    at: NOW,
+    model: 'gemini-4-carbon',
+    usage: { inputTokens: 100, outputTokens: 50 },
+    costUsd: 0.01,
+    notes: [],
+  });
+  store.recordAttempt({
+    at: NOW + 12 * 3600e3,
+    ran: false,
+    reason: 'gemini-http-429',
+  });
+  const attempt = store.lastAttempt();
+  assert.equal(attempt.at, NOW + 12 * 3600e3);
+  assert.equal(attempt.ran, false);
+  assert.equal(attempt.reason, 'gemini-http-429');
+  // The completed pass record is untouched by the attempt write.
+  assert.equal(store.lastPassAt(), NOW);
+  assert.equal(store.lastPass().notes, 0);
+  // A later successful attempt replaces it, reason cleared.
+  store.recordAttempt({ at: NOW + 24 * 3600e3, ran: true, notes: 2 });
+  assert.deepEqual(store.lastAttempt(), {
+    at: NOW + 24 * 3600e3,
+    ran: true,
+    reason: null,
+    error: null,
+    notes: 2,
+  });
+});
+
 // -------------------------------------------------------------- the pass ----
 const READY_ENV = {
   GEV_PATTERN_REASONING_ENABLED: '1',
@@ -1110,4 +1199,176 @@ test('source envelope: disabled and ready states, notes as features', async () =
   // passesToday is read against the real clock while this fixture pass is
   // backdated to 2026-12-14, so assert the durable counter instead.
   assert.equal(env2.summary.notesStored, 1);
+});
+
+// ------------------------------------------------------------- scheduler ----
+// The Dec 17, 2026 miss: the 08:00 pass left no record at all. These
+// tests pin the scheduler's side of the fix — every scheduled outcome
+// lands in the store's attempt record, and a slot missed while the
+// process was down is caught up or recorded, never silently armed
+// past.
+
+function nyHhMm(ms) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(ms));
+  const get = (t) => parts.find((p) => p.type === t).value;
+  return `${get('hour')}:${get('minute')}`;
+}
+
+async function waitForAttempt(store, timeoutMs = 8000) {
+  const start = Date.now();
+  for (;;) {
+    const a = store.lastAttempt();
+    if (a) return a;
+    if (Date.now() - start > timeoutMs)
+      throw new Error('no attempt recorded in time');
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+function schedulerService({ dir, slot, env = {} }) {
+  // install() is once-per-process by design (SCHED_STARTED); each
+  // test stands in for a fresh process.
+  delete globalThis[Symbol.for('gev.patternReasoningScheduler')];
+  return createPatternReasoning({
+    env: { ...READY_ENV, GEV_PATTERN_TIMES: slot, ...env },
+    storeDir: dir,
+  });
+}
+
+function seedOldPass(dir, at = Date.now() - 26 * 3600e3) {
+  createPatternStore(dir).addPass({
+    at,
+    model: 'gemini-4-carbon',
+    usage: { inputTokens: 1, outputTokens: 1 },
+    costUsd: 0.001,
+    notes: [],
+  });
+}
+
+const OFFLINE_DEPS = {
+  getConditions: async () => ({
+    alerts: { active: [] },
+    generatedAt: new Date().toISOString(),
+  }),
+  getAlerts: async () => [],
+  getNews: async () => [],
+  fetchJsonImpl: async () => {
+    throw new Error('offline in test');
+  },
+  fetchTextImpl: async () => {
+    throw new Error('offline in test');
+  },
+};
+
+const EMPTY_REPLY = {
+  ok: true,
+  status: 200,
+  json: async () => ({
+    candidates: [{ content: { parts: [{ text: '{"notes":[]}' }] } }],
+    usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 0 },
+  }),
+};
+
+test('scheduler: a slot missed while down gets a catch-up pass at install', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-sched-'));
+  seedOldPass(dir);
+  let geminiCalls = 0;
+  const service = schedulerService({
+    dir,
+    slot: nyHhMm(Date.now() - 30 * 60e3),
+  });
+  const installed = service.install({
+    ...OFFLINE_DEPS,
+    geminiFetch: async () => {
+      geminiCalls += 1;
+      return EMPTY_REPLY;
+    },
+  });
+  assert.equal(installed, true);
+  const attempt = await waitForAttempt(service.store);
+  assert.equal(attempt.ran, true);
+  assert.equal(geminiCalls, 1);
+  // The catch-up pass is a real pass: lastPassAt advanced to now.
+  assert.ok(service.store.lastPassAt() > Date.now() - 60e3);
+});
+
+test('scheduler: a refused catch-up is recorded with its reason', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-sched-'));
+  seedOldPass(dir);
+  const seededPassAt = createPatternStore(dir).lastPassAt();
+  const service = schedulerService({
+    dir,
+    slot: nyHhMm(Date.now() - 30 * 60e3),
+  });
+  service.install({
+    ...OFFLINE_DEPS,
+    geminiFetch: async () => ({ ok: false, status: 429, json: async () => ({}) }),
+  });
+  const attempt = await waitForAttempt(service.store);
+  assert.equal(attempt.ran, false);
+  assert.equal(attempt.reason, 'gemini-http-429');
+  // A refusal writes no pass: lastPassAt is still the seeded one.
+  assert.equal(service.store.lastPassAt(), seededPassAt);
+});
+
+test('scheduler: an old missed slot is recorded, not reconstructed', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-sched-'));
+  seedOldPass(dir);
+  let geminiCalls = 0;
+  const service = schedulerService({
+    dir,
+    slot: nyHhMm(Date.now() - 3 * 3600e3),
+  });
+  service.install({
+    ...OFFLINE_DEPS,
+    geminiFetch: async () => {
+      geminiCalls += 1;
+      return EMPTY_REPLY;
+    },
+  });
+  // The record is written synchronously during install.
+  const attempt = service.store.lastAttempt();
+  assert.equal(attempt.ran, false);
+  assert.equal(attempt.reason, 'missed-while-down');
+  assert.equal(geminiCalls, 0);
+});
+
+test('scheduler: a pass that never settles is cut off and recorded', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-sched-'));
+  seedOldPass(dir);
+  const service = schedulerService({
+    dir,
+    slot: nyHhMm(Date.now() - 30 * 60e3),
+    env: { GEV_PATTERN_PASS_DEADLINE_MS: '1000' },
+  });
+  service.install({
+    ...OFFLINE_DEPS,
+    getConditions: () => new Promise(() => {}),
+    geminiFetch: async () => EMPTY_REPLY,
+  });
+  const attempt = await waitForAttempt(service.store);
+  assert.equal(attempt.ran, false);
+  assert.equal(attempt.reason, 'pass-timeout');
+});
+
+test('scheduler: a covered slot installs quietly', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-sched-'));
+  seedOldPass(dir, Date.now());
+  const service = schedulerService({
+    dir,
+    slot: nyHhMm(Date.now() - 30 * 60e3),
+  });
+  service.install({
+    ...OFFLINE_DEPS,
+    geminiFetch: async () => {
+      throw new Error('must not be called');
+    },
+  });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(service.store.lastAttempt(), null);
 });

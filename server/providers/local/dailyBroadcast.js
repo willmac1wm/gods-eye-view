@@ -15,11 +15,15 @@
  *
  * Storage contracts (both plain JSON under .gev-data, repo-style):
  *  - Reads the pattern store: <patternDir>/notes.json written by the
- *    reasoning service — { notes: [...], lastPassAt, lastPass }.
+ *    reasoning service — { notes: [...], lastPassAt, lastPass,
+ *    lastAttempt }. lastAttempt is the scheduler's record of its most
+ *    recent attempt, ran or not; a pass that never ran (refused,
+ *    timed out, missed while the server was down) exists only there.
  *    patternDir = $GEV_PATTERN_DIR or <cwd>/.gev-data/pattern-reasoning
  *    (the same resolution the reasoning service uses).
  *  - Owns the editions store: <broadcastDir>/editions.json —
- *    { editions: [...], lastComposedPassAt, failures: [...] }.
+ *    { editions: [...], lastComposedPassAt, failures: [...],
+ *    lastRecordedAttemptAt }.
  *    broadcastDir = $GEV_BROADCAST_DIR or <cwd>/.gev-data/daily-broadcast.
  *    A pass that produces no edition is still marked composed (no
  *    retry loop) but is never swallowed silently: it lands in
@@ -73,6 +77,12 @@ export function readPatternPass(dir) {
     lastPassAt: typeof data.lastPassAt === 'number' ? data.lastPassAt : null,
     lastPass:
       data.lastPass && typeof data.lastPass === 'object' ? data.lastPass : null,
+    lastAttempt:
+      data.lastAttempt &&
+      typeof data.lastAttempt === 'object' &&
+      typeof data.lastAttempt.at === 'number'
+        ? data.lastAttempt
+        : null,
   };
 }
 
@@ -150,7 +160,12 @@ export function composeEdition({ notes, lastPass, now = Date.now() }) {
 export function createBroadcastStore(dir) {
   const file = path.join(dir, 'editions.json');
   const read = () =>
-    readJson(file, { editions: [], lastComposedPassAt: null, failures: [] });
+    readJson(file, {
+      editions: [],
+      lastComposedPassAt: null,
+      failures: [],
+      lastRecordedAttemptAt: null,
+    });
   return {
     dir,
     listEditions(limit = 20) {
@@ -200,6 +215,34 @@ export function createBroadcastStore(dir) {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(file, JSON.stringify(data, null, 2));
       return failure;
+    },
+    lastRecordedAttemptAt() {
+      const v = read().lastRecordedAttemptAt;
+      return typeof v === 'number' ? v : null;
+    },
+    /**
+     * Record that a scheduled pass attempt produced no edition
+     * because the pass itself did not run (refused, timed out, or
+     * missed while the server was down), and advance the attempt
+     * marker in the same write. Unlike recordFailure this does NOT
+     * touch lastComposedPassAt — no pass exists to mark composed.
+     */
+    recordAttemptFailure(failure, attemptAt) {
+      const data = read();
+      const rest = (data.failures || []).filter((f) => f.passAt !== attemptAt);
+      data.failures = [failure, ...rest].slice(0, BROADCAST_FAILURES_MAX);
+      data.lastRecordedAttemptAt = attemptAt;
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
+      return failure;
+    },
+    /** Advance the attempt marker without recording a failure (the
+     * attempt was already superseded by a later composed pass). */
+    markAttemptRecorded(attemptAt) {
+      const data = read();
+      data.lastRecordedAttemptAt = attemptAt;
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
     },
   };
 }
@@ -254,6 +297,74 @@ export function composeIfNewPass({ patternDir, store, now = Date.now() }) {
     return null;
   }
   return store.recordEdition(edition, pass.lastPassAt);
+}
+
+/**
+ * Why a scheduled pass never ran, in plain terms for the page. The
+ * pattern store's lastAttempt carries the scheduler's reason code —
+ * patternReasoning.js records one for every scheduled attempt since
+ * Dec 17, 2026 (before that, a refused or lost pass left no trace).
+ */
+export function attemptFailureReason(attempt) {
+  const reason = String(attempt?.reason || 'unknown');
+  if (reason.startsWith('gemini-http-'))
+    return `the AI service answered with an error (HTTP ${reason.slice('gemini-http-'.length)}), so the pass wrote nothing`;
+  switch (reason) {
+    case 'pass-timeout':
+      return 'the pass began but was cut off at its time limit before it could write anything';
+    case 'missed-while-down':
+      return 'the server was off or restarting at the scheduled time, so the pass never started';
+    case 'feature-daily-cap':
+      return 'the daily AI cost cap was already reached, so the pass was skipped';
+    case 'not-configured':
+      return 'the AI eval is switched on but no API key is configured on the server, so the pass was skipped';
+    case 'disabled':
+      return 'the AI eval is switched off on the server, so the pass was skipped';
+    case 'deps-missing':
+      return 'the pass was skipped: the server wiring for it is incomplete (deps-missing)';
+    case 'error':
+      return `the pass failed before it could write anything${attempt?.error ? `: ${trunc(attempt.error, 200)}` : ''}`;
+    default:
+      if (
+        reason.startsWith('DAILY_') ||
+        reason === 'LLM_DISABLED' ||
+        reason === 'llm-budget'
+      )
+        return `the shared AI budget refused the pass (${reason}), so it was skipped`;
+      return `the pass did not run (${reason})`;
+  }
+}
+
+/**
+ * One composer tick for pass attempts: if the pattern store's latest
+ * scheduled attempt did not run, record it as a broadcast failure so
+ * /dispatch says the edition did not publish and why — the same
+ * treatment composeIfNewPass gives a noteless pass, extended to
+ * passes that never produced a pass record at all. Dec 17, 2026:
+ * the 8 AM pass left no trace (no note, no metering, no log line)
+ * and the page silently kept presenting the previous Morning
+ * edition as current; the check that caught it was a human.
+ * An attempt a later composed pass already superseded only advances
+ * the marker — its story is history, not news.
+ */
+export function recordAttemptIfNew({ patternDir, store, now = Date.now() }) {
+  const pass = readPatternPass(patternDir);
+  const attempt = pass?.lastAttempt;
+  if (!attempt || attempt.ran || typeof attempt.at !== 'number') return null;
+  if (attempt.at <= (store.lastRecordedAttemptAt() ?? 0)) return null;
+  if (attempt.at <= (store.lastComposedPassAt() ?? 0)) {
+    store.markAttemptRecorded(attempt.at);
+    return null;
+  }
+  const failure = {
+    passAt: attempt.at,
+    kind: editionKind(attempt.at),
+    reason: attemptFailureReason(attempt),
+    recordedAt: now,
+    ran: false,
+  };
+  store.recordAttemptFailure(failure, attempt.at);
+  return failure;
 }
 
 /**

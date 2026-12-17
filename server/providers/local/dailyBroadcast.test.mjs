@@ -5,11 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import {
+  attemptFailureReason,
   broadcastStatus,
   composeEdition,
   composeIfNewPass,
   createBroadcastStore,
   editionKind,
+  recordAttemptIfNew,
 } from './dailyBroadcast.js';
 import {
   createBroadcastPageHandler,
@@ -339,4 +341,111 @@ test('renderBroadcastHtml escapes note text', () => {
   });
   assert.doesNotMatch(html, /<script>alert/);
   assert.match(html, /&lt;script&gt;/);
+});
+
+// ------------------------------------------- pass attempts (Dec 17) ----
+// A scheduled pass that never ran used to leave no trace anywhere.
+// The pattern store now records every attempt; the composer turns a
+// failed attempt into the same page-visible failure a noteless pass
+// gets, exactly once.
+
+function writeAttempt(patternDir, attempt, { notes = [], lastPass = null } = {}) {
+  fs.mkdirSync(patternDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(patternDir, 'notes.json'),
+    JSON.stringify({
+      notes,
+      lastPassAt: lastPass ? lastPass.at : null,
+      lastPass,
+      lastAttempt: attempt,
+    }),
+  );
+}
+
+test('attemptFailureReason: scheduler codes become plain language', () => {
+  assert.match(attemptFailureReason({ reason: 'gemini-http-503' }), /HTTP 503/);
+  assert.match(
+    attemptFailureReason({ reason: 'missed-while-down' }),
+    /never started/,
+  );
+  assert.match(attemptFailureReason({ reason: 'pass-timeout' }), /cut off/);
+  assert.match(
+    attemptFailureReason({ reason: 'feature-daily-cap' }),
+    /cost cap/,
+  );
+  assert.match(attemptFailureReason({ reason: 'DAILY_USD_CAP' }), /budget/);
+  assert.match(attemptFailureReason({ reason: 'error', error: 'boom' }), /boom/);
+  assert.match(attemptFailureReason({ reason: 'something-new' }), /something-new/);
+});
+
+test('recordAttemptIfNew: a refused attempt becomes a page failure, once', async () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir);
+  composeIfNewPass({ patternDir, store, now: PASS_AT });
+  writeAttempt(
+    patternDir,
+    { at: EVENING_AT, ran: false, reason: 'gemini-http-429', error: null, notes: null },
+    { notes: NOTES, lastPass: LAST_PASS },
+  );
+  const failure = recordAttemptIfNew({ patternDir, store, now: EVENING_AT });
+  assert.equal(failure.kind, 'evening');
+  assert.equal(failure.ran, false);
+  assert.match(failure.reason, /HTTP 429/);
+  // Recorded once: the next tick does not duplicate it.
+  assert.equal(recordAttemptIfNew({ patternDir, store, now: EVENING_AT }), null);
+  assert.equal(store.listFailures().length, 1);
+  // No pass existed, so the composed marker stays on the real pass.
+  assert.equal(store.lastComposedPassAt(), PASS_AT);
+  const status = broadcastStatus({ patternDir, store });
+  assert.equal(status.failure?.reason, failure.reason);
+  const handler = createBroadcastPageHandler({ patternDir, store });
+  const r = res();
+  assert.equal(await handler(req('/dispatch'), r), true);
+  assert.match(r.body, /Evening edition did not publish/);
+  assert.match(r.body, /produced no edition/);
+  assert.match(r.body, /HTTP 429/);
+  assert.match(r.body, /most recent one that did publish/);
+});
+
+test('recordAttemptIfNew: a completed attempt records nothing', () => {
+  const { patternDir, store } = tmpDirs();
+  writeAttempt(patternDir, {
+    at: PASS_AT,
+    ran: true,
+    reason: null,
+    error: null,
+    notes: 0,
+  });
+  assert.equal(recordAttemptIfNew({ patternDir, store, now: PASS_AT }), null);
+  assert.equal(store.latestFailure(), null);
+  assert.equal(store.lastRecordedAttemptAt(), null);
+});
+
+test('recordAttemptIfNew: an attempt superseded by a composed pass only advances the marker', () => {
+  const { patternDir, store } = tmpDirs();
+  const eveningNote = {
+    ...NOTES[0],
+    id: `pn-${EVENING_AT}-0`,
+    generatedAt: new Date(EVENING_AT).toISOString(),
+  };
+  const eveningPass = {
+    at: EVENING_AT,
+    model: 'gemini-4-carbon',
+    notes: 1,
+    inputTokens: 10,
+    outputTokens: 10,
+    costUsd: 0.001,
+  };
+  // The morning attempt was refused; the evening pass composed fine.
+  // By the time a tick sees both, the refusal is history, not news.
+  writeAttempt(
+    patternDir,
+    { at: PASS_AT, ran: false, reason: 'gemini-http-500', error: null, notes: null },
+    { notes: [eveningNote], lastPass: eveningPass },
+  );
+  composeIfNewPass({ patternDir, store, now: EVENING_AT });
+  assert.equal(store.lastComposedPassAt(), EVENING_AT);
+  assert.equal(recordAttemptIfNew({ patternDir, store, now: EVENING_AT }), null);
+  assert.equal(store.latestFailure(), null);
+  assert.equal(store.lastRecordedAttemptAt(), PASS_AT);
 });
