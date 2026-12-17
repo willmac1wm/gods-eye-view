@@ -642,7 +642,7 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
   }),
   Object.freeze({
     id: 'air-quality-monitors',
-    token: '1t',
+    token: '1u',
     disposition: 'enabled-only',
   }),
   Object.freeze({
