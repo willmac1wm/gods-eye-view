@@ -1108,16 +1108,16 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Pistes extend the generated layer enums and alias hint; voice geometry
   // adds the analyst area scopes and the osm-places layer.
   // Storm Reports extends the generated layer enums and alias hint.
-  // Air Quality Monitors extends the generated layer enums and alias hint.
-  assert.equal(block.length, 33527, 'serialized tool schema length drifted');
+  // Air Quality Monitors and LandWatch extend the generated layer enums and alias hint.
+  assert.equal(block.length, 33638, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
     // Cape May Dispatch: locationId enums are the town quick-jumps (CITY_POIS).
     // Tides extends the manifest.
     // APRS / CWOP weather extends the manifest.
     // Storm Reports extends the manifest.
-    // Air Quality Monitors extends the manifest.
-    '5ceab9d440da612994b3d5455fa58f621f3aaca9a08308d60ce6c0d092f2d2c1',
+    // Air Quality Monitors and LandWatch extend the manifest.
+    'c732b4277e6133dcf612579c6289407f37e10425ce49d205afc28e48040b7421',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

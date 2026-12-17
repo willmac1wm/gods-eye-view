@@ -838,6 +838,16 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     token: '10',
     disposition: 'enabled-only',
   }),
+  Object.freeze({
+    id: 'land-change',
+    token: '1v',
+    disposition: 'enabled-only',
+  }),
+  Object.freeze({
+    id: 'land-character',
+    token: '1w',
+    disposition: 'enabled-only',
+  }),
   Object.freeze({ id: 'local-dams', token: 'q', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'local-datacenters',

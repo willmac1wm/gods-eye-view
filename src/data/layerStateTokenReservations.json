@@ -49,6 +49,8 @@
   ["hifld-installations", "11"],
   ["history-replay", "15"],
   ["internet-outages", "10"],
+  ["land-change", "1v"],
+  ["land-character", "1w"],
   ["local-dams", "q"],
   ["local-datacenters", "d"],
   ["local-firms", "w"],

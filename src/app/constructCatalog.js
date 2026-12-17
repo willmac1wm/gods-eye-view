@@ -29,6 +29,10 @@ import { createApplicationAwareness } from './layers/militaryAwareness.js';
 import { createApplicationFirms } from './layers/firms.js';
 import { createApplicationEarthquakes } from './layers/earthquakes.js';
 import { createApplicationSarFlood } from './layers/sarFlood.js';
+import {
+  createApplicationLandChange,
+  createApplicationLandCharacter,
+} from './layers/landWatch.js';
 import { createApplicationLocalLayers } from './layers/localFeatures.js';
 import { createApplicationFaaStatus } from './layers/faaStatus.js';
 import { createApplicationTides } from './layers/tides.js';
@@ -290,6 +294,10 @@ export function createApplicationCatalog({
         earthquakes,
         ...createApplicationLocalLayers(),
         createApplicationSarFlood({ source: sources['sar-flood'] }),
+        createApplicationLandCharacter({
+          source: sources['land-character'],
+        }),
+        createApplicationLandChange({ source: sources['land-change'] }),
         createApplicationFaaStatus({ source: sources['faa-status'] }),
         tides,
         outages,

@@ -15,6 +15,8 @@ test('reference factories retain compatibility without starting acquisition or s
   assert.deepEqual(Object.keys(first), [
     'earthquakes',
     'sar-flood',
+    'land-character',
+    'land-change',
     'air-quality',
     'faa-status',
     'fire-perimeters',
