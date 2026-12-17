@@ -34,6 +34,7 @@ import { mesonet } from './mesonet.js';
 import { createPatternReasoning } from './patternReasoning.js';
 import { resolveSidecarUrl } from '../sidecar.js';
 import { airQuality, PARAMETER_LABEL } from './openaq.js';
+import { sensorCommunity } from './sensorCommunity.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -156,6 +157,7 @@ export const LOCAL_SOURCES = {
   mesonet,
   'pattern-reasoning': patternReasoningService.source,
   'air-quality-monitors': airQuality,
+  'air-quality-sensors': sensorCommunity,
 };
 
 /**
@@ -248,6 +250,7 @@ export async function localConditions() {
     mping,
     patterns,
     aq,
+    airSensors,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -266,6 +269,7 @@ export async function localConditions() {
     get('mping-reports'),
     get('pattern-reasoning'),
     get('air-quality-monitors'),
+    get('air-quality-sensors'),
   ]);
   let eventsSnap = null;
   try {
@@ -468,6 +472,11 @@ export async function localConditions() {
       nearest: aq.summary?.nearest ?? null,
       localSensor: aq.summary?.localSensor ?? null,
       worst: aq.summary?.worst ?? null,
+    },
+    airQualitySensors: {
+      ...meta(airSensors),
+      stationsInArea: airSensors.summary?.stationsInArea ?? 0,
+      nearest: airSensors.summary?.nearest ?? null,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -1005,6 +1014,21 @@ function conditionsText(c) {
           : c.airQuality.status === 'unavailable'
             ? 'UNAVAILABLE'
             : 'no regional monitors reporting'
+      }`,
+    );
+  }
+  if (c.airQualitySensors) {
+    const aq = c.airQualitySensors;
+    const n = aq.nearest;
+    lines.push(
+      `AIR QUALITY — CITIZEN SENSORS (Sensor.Community) ${stamp(aq)}: ${
+        aq.stationsInArea
+          ? `${aq.stationsInArea} sensor station(s) reporting in the county area`
+          : 'no citizen air-quality sensors reporting in Cape May County'
+      }${
+        n
+          ? `; nearest reporting station is ${n.distanceKm} km away (${n.lat}, ${n.lon}) — NOT a local reading: PM2.5 ${n.pm25 ?? 'n/a'} µg/m³, PM10 ${n.pm10 ?? 'n/a'} µg/m³ at ${n.observedAt || 'n/a'}`
+          : ''
       }`,
     );
   }

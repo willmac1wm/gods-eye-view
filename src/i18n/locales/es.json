@@ -9,6 +9,7 @@
   "LOAD CANCELLED": "CARGA CANCELADA",
   "Storm Reports": "Informes de tormentas",
   "Air Quality Monitors": "Monitores de calidad del aire",
+  "Air Quality Sensors": "Sensores de calidad del aire",
   "syncing road network": "sincronizando la red vial",
   "retrying in {seconds}s": "reintento en {seconds} s",
   "retry pending": "reintento pendiente",

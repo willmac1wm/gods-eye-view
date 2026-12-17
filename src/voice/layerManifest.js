@@ -226,6 +226,25 @@ const layers = [
     },
   },
   {
+    id: 'air-quality-sensors',
+    aliases: [
+      'air quality sensors',
+      'sensor community',
+      'citizen air sensors',
+      'pm2.5 sensors',
+      'particulate sensors',
+    ],
+    context: false,
+    query: {
+      fields: {
+        title: ['t'],
+        status: ['t'],
+        source: ['t'],
+        observedAt: ['t'],
+      },
+    },
+  },
+  {
     id: 'power-outages',
     aliases: ['power outages', 'outages', 'blackouts'],
     context: false,
