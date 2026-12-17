@@ -35,6 +35,7 @@ import { createPatternReasoning } from './patternReasoning.js';
 import { resolveSidecarUrl } from '../sidecar.js';
 import { airQuality, PARAMETER_LABEL } from './openaq.js';
 import { sensorCommunity } from './sensorCommunity.js';
+import { safecast } from './safecast.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
@@ -158,6 +159,7 @@ export const LOCAL_SOURCES = {
   'pattern-reasoning': patternReasoningService.source,
   'air-quality-monitors': airQuality,
   'air-quality-sensors': sensorCommunity,
+  safecast,
 };
 
 /**
@@ -251,6 +253,7 @@ export async function localConditions() {
     patterns,
     aq,
     airSensors,
+    scast,
   ] = await Promise.all([
     get('nws-alerts'),
     get('tide-gauges'),
@@ -270,6 +273,7 @@ export async function localConditions() {
     get('pattern-reasoning'),
     get('air-quality-monitors'),
     get('air-quality-sensors'),
+    get('safecast'),
   ]);
   let eventsSnap = null;
   try {
@@ -477,6 +481,12 @@ export async function localConditions() {
       ...meta(airSensors),
       stationsInArea: airSensors.summary?.stationsInArea ?? 0,
       nearest: airSensors.summary?.nearest ?? null,
+    },
+    safecast: {
+      ...meta(scast),
+      nearest: scast.summary?.nearest ?? null,
+      newest: scast.summary?.newest ?? null,
+      measurementsInPull: scast.summary?.measurementsInPull ?? 0,
     },
     trafficIncidents: {
       ...meta(incidents),
@@ -1029,6 +1039,17 @@ function conditionsText(c) {
         n
           ? `; nearest reporting station is ${n.distanceKm} km away (${n.lat}, ${n.lon}) — NOT a local reading: PM2.5 ${n.pm25 ?? 'n/a'} µg/m³, PM10 ${n.pm10 ?? 'n/a'} µg/m³ at ${n.observedAt || 'n/a'}`
           : ''
+      }`,
+    );
+  }
+  if (c.safecast) {
+    const sc = c.safecast;
+    const n = sc.nearest;
+    lines.push(
+      `RADIATION BASELINE (Safecast) ${stamp(sc)}: ${
+        n
+          ? `nearest measurement ${n.value} ${n.unit} at (${n.lat}, ${n.lon}), ${Math.round(n.distanceKm)} km away, captured ${n.capturedAt} — HISTORICAL (${n.ageDays} days old, 2017 mobile survey), NOT a current local reading; no Safecast sensor operates within 200 km of the county`
+          : 'no Safecast measurements within 200 km of the county'
       }`,
     );
   }
