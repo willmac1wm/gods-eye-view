@@ -39,6 +39,7 @@ import { installMediaSubmissionRoutes } from './mediaSubmission.js';
 import { installPropertyRoutes } from './propertyPage.js';
 import { installBroadcastRoutes } from './broadcastPage.js';
 import { installHomeRoutes } from './homePage.js';
+import { installFeedbackRoutes } from './feedback.js';
 import { installAuthRoutes } from './auth.js';
 import { installWatchRoutes } from './watchList.js';
 import { eventsRoute, installEventLog } from './eventLog.js';
@@ -800,6 +801,8 @@ export function localAwarenessProxy() {
     // Home (/home): the explainer front door — AM/PM report cards,
     // sign-in, and the link onward to the live map.
     installHomeRoutes(server);
+    // Public feedback & votes board (/feedback) — reviewed-before-public.
+    installFeedbackRoutes(server);
     installAuthRoutes(server);
     // Members' watched places, and push alerts for incidents near them.
     installWatchRoutes(server, { loadEnvelopes: watchEnvelopes });
