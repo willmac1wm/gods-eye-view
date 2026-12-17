@@ -86,6 +86,66 @@ export const LOCAL_LAYER_DEFINITIONS = [
     }),
   },
   {
+    id: 'air-quality-monitors',
+    name: 'Air Quality Monitors',
+    icon: '🌫️',
+    sourceLabel: 'OpenAQ · AirNow (NJ DEP, DNREC)',
+    endpoint: 'air-quality-monitors',
+    updateInterval: 900000,
+    labelLimit: 12,
+    toRecord: (f, env) => {
+      const paramLabel = {
+        pm25: 'PM2.5',
+        pm1: 'PM1',
+        pm10: 'PM10',
+        o3: 'Ozone (O3)',
+        no2: 'Nitrogen dioxide (NO2)',
+        so2: 'Sulfur dioxide (SO2)',
+        co: 'Carbon monoxide (CO)',
+      };
+      const reading = (param) => {
+        const r = f.readings?.[param];
+        if (!r) return null;
+        return `${r.value} ${r.units}${r.aqi != null ? ` · AQI ${r.aqi}` : ''}`;
+      };
+      return {
+        kindLabel: f.lowCost
+          ? 'AIR QUALITY SENSOR (LOW-COST, IN-COUNTY)'
+          : 'AIR QUALITY MONITOR (REGIONAL)',
+        title: f.title,
+        subtitle: f.locality,
+        status: f.status,
+        timeLabel: 'Latest reading',
+        observedAt: f.observedAt,
+        ...src(env),
+        link: f.link,
+        fields: [
+          [
+            'US AQI (overall)',
+            f.aqi != null ? `${f.aqi} — ${f.aqiCategory}` : null,
+          ],
+          ['AQI driven by', f.aqiParameter ? paramLabel[f.aqiParameter] : null],
+          ['PM2.5', reading('pm25')],
+          ['PM1', reading('pm1')],
+          ['PM10', reading('pm10')],
+          ['Ozone (O3)', reading('o3')],
+          ['Nitrogen dioxide (NO2)', reading('no2')],
+          ['Sulfur dioxide (SO2)', reading('so2')],
+          ['Carbon monoxide (CO)', reading('co')],
+          [
+            'Distance from Cape May County centre',
+            f.distanceKm != null ? `${f.distanceKm} km` : null,
+          ],
+          ['Network', f.provider],
+          ['Operator', f.operator],
+        ],
+        note: f.lowCost
+          ? 'Low-cost sensor inside Cape May County, via OpenAQ. It is NOT a regulatory monitor: treat its PM2.5/PM1 as a local indication, not an official reading. AQI is the US EPA index computed from the latest reported reading.'
+          : 'Regional government monitor, via OpenAQ (AirNow). No regulatory air-quality monitor sits inside Cape May County — the nearest are tens of kilometres away, so a reading describes the region around that monitor, not conditions at any Cape May address. AQI is the US EPA index computed from the latest reported reading.',
+      };
+    },
+  },
+  {
     id: 'tide-gauges',
     name: 'Tide & Flood Gauges',
     icon: '🌊',

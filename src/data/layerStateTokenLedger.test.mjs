@@ -221,6 +221,7 @@ test('reservation ledger is complete, pinned, and rejects duplicate or malformed
       'ai-situation': '1r',
       'storm-reports': '1s',
       'fleet-tracker': '1t',
+      'air-quality-monitors': '1u',
     },
   );
   assert.throws(

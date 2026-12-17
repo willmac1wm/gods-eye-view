@@ -8,6 +8,7 @@
   "LOAD FAILED": "فشل التحميل",
   "LOAD CANCELLED": "أُلغي التحميل",
   "Storm Reports": "تقارير العواصف",
+  "Air Quality Monitors": "أجهزة مراقبة جودة الهواء",
   "syncing road network": "جارٍ مزامنة شبكة الطرق",
   "retrying in {seconds}s": "إعادة المحاولة خلال {seconds} ث",
   "retry pending": "إعادة المحاولة معلّقة",
