@@ -360,8 +360,11 @@ test('deixis prompt lint: one short rule, and every sentinel it names exists in 
   // prompt to 57,405 with Overpass. The ceiling moves to 57,500 for them.
   // Air Quality Monitors (OpenAQ regional government monitors) extends the
   // manifest: measured 57,639 with Overpass; the ceiling moves to 57,750.
+  // The Dec 17 merge train (LandWatch, Sensor.Community, eBird, Reported
+  // Vessels) extends the manifest further: measured 57,955; the ceiling
+  // moves to 58,250, matching integrationContract's.
   const size = instructions.length + JSON.stringify(GEV_REALTIME_TOOLS).length;
-  assert.ok(size <= 57_750, `prompt size ${size}`);
+  assert.ok(size <= 58_250, `prompt size ${size}`);
 });
 
 test('after-tool speech allows returned items to answer requested lists and rankings', () => {
