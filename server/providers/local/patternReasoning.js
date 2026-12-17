@@ -68,6 +68,14 @@ export const PATTERN_MAX_OUTPUT_TOKENS = 3072;
 export const PATTERN_DAILY_USD_CAP_DEFAULT = 1;
 export const PATTERN_LOOKBACK_HOURS_DEFAULT = 14;
 export const PATTERN_PASS_TIMES_DEFAULT = ['08:00', '20:00'];
+/** A scheduled pass that has not settled by this deadline is cut off
+ * and recorded as timed out (the evidence fetches carry their own
+ * ~20 s timeouts and the model call 120 s; this is the outer bound
+ * that keeps one stuck pass from silently eating the slot). */
+export const PATTERN_PASS_DEADLINE_MS_DEFAULT = 5 * 60 * 1000;
+/** At install, a missed slot this recent is reconstructed with a
+ * catch-up pass; an older miss is recorded, not rebuilt. */
+export const PATTERN_CATCHUP_WINDOW_MS_DEFAULT = 2 * 3600 * 1000;
 export const PATTERN_TIME_ZONE = 'America/New_York';
 export const PATTERN_NOTES_RETENTION_DAYS = 14;
 export const PATTERN_NOTES_MAX = 90;
@@ -116,6 +124,13 @@ export function patternConfig(env = process.env) {
     dailyUsdCap: envNumber(
       env.GEV_PATTERN_DAILY_USD_CAP,
       PATTERN_DAILY_USD_CAP_DEFAULT,
+    ),
+    passDeadlineMs: Math.max(
+      1000,
+      envNumber(
+        env.GEV_PATTERN_PASS_DEADLINE_MS,
+        PATTERN_PASS_DEADLINE_MS_DEFAULT,
+      ),
     ),
     lookbackHours: Math.min(
       48,
@@ -205,6 +220,60 @@ export function nextPassAt(nowMs, times = PATTERN_PASS_TIMES_DEFAULT) {
     }),
   );
   return Math.min(...candidates.filter((c) => c > nowMs));
+}
+
+/** The most recent pass slot at or before `nowMs`, in New York wall time. */
+export function lastScheduledSlotAt(nowMs, times = PATTERN_PASS_TIMES_DEFAULT) {
+  const slots = [...times].sort();
+  const p = nyParts(nowMs);
+  const candidates = [];
+  for (const dayShift of [0, -1]) {
+    const d = new Date(Date.UTC(p.year, p.month - 1, p.day + dayShift));
+    for (const t of slots) {
+      const [hour, minute] = t.split(':').map(Number);
+      candidates.push(
+        nyWallToUtcMs({
+          year: d.getUTCFullYear(),
+          month: d.getUTCMonth() + 1,
+          day: d.getUTCDate(),
+          hour,
+          minute,
+        }),
+      );
+    }
+  }
+  const past = candidates.filter((c) => c <= nowMs);
+  return past.length ? Math.max(...past) : null;
+}
+
+/**
+ * What install should do about the most recent slot that has already
+ * passed: 'catch-up' (run the pass now) when the slot is recent and
+ * neither a completed pass nor a recorded attempt covers it;
+ * 'record' (write the miss down, run nothing) when it is too old to
+ * reconstruct; 'none' when the slot is already covered. Pure — the
+ * scheduler acts on the verdict. Before this existed, a slot missed
+ * while the service was down left no trace anywhere: the restarted
+ * process simply armed for the next slot (Dec 17, 2026: the 08:00
+ * slot fell four minutes after a deploy restart and the miss was
+ * only caught by a human checking the page).
+ */
+export function missedSlotAction({
+  now,
+  times = PATTERN_PASS_TIMES_DEFAULT,
+  lastPassAt = null,
+  lastAttemptAt = null,
+  catchupWindowMs = PATTERN_CATCHUP_WINDOW_MS_DEFAULT,
+} = {}) {
+  const slot = lastScheduledSlotAt(now, times);
+  if (slot === null) return { action: 'none', slot: null };
+  if (typeof lastPassAt === 'number' && lastPassAt >= slot)
+    return { action: 'none', slot };
+  if (typeof lastAttemptAt === 'number' && lastAttemptAt >= slot)
+    return { action: 'none', slot };
+  return now - slot <= catchupWindowMs
+    ? { action: 'catch-up', slot }
+    : { action: 'record', slot };
 }
 
 // ------------------------------------------------------- station series ----
@@ -1180,6 +1249,36 @@ export function createPatternStore(dir) {
     lastPass() {
       return read(notesFile, { lastPass: null }).lastPass || null;
     },
+    lastAttempt() {
+      const a = read(notesFile, { lastAttempt: null }).lastAttempt;
+      return a && typeof a === 'object' && typeof a.at === 'number' ? a : null;
+    },
+    /**
+     * Record a scheduled pass attempt — ran or not — on the store.
+     * addPass only ever writes for a pass that completed, so before
+     * Dec 17, 2026 a scheduled pass that refused (a Gemini HTTP
+     * error returns { ran: false } and the scheduler discarded it)
+     * or never settled left no trace in any record: no note, no
+     * metering, no log line. The attempt record is what the
+     * broadcast composer reads to say an edition did not publish
+     * and why.
+     */
+    recordAttempt({ at, ran, reason = null, error = null, notes = null }) {
+      const data = read(notesFile, {
+        notes: [],
+        lastPassAt: null,
+        lastPass: null,
+      });
+      data.lastAttempt = {
+        at,
+        ran: Boolean(ran),
+        reason: ran ? null : String(reason || 'unknown'),
+        error: error ? trunc(String(error), 200) : null,
+        notes: typeof notes === 'number' ? notes : null,
+      };
+      write(notesFile, data);
+      return data.lastAttempt;
+    },
     addPass({ at, model, usage, costUsd, notes, dropped }) {
       const data = read(notesFile, {
         notes: [],
@@ -1434,6 +1533,7 @@ export function createPatternReasoning({
           lastPassAt: store.lastPassAt()
             ? new Date(store.lastPassAt()).toISOString()
             : null,
+          lastAttempt: store.lastAttempt(),
           nextPassAt: new Date(
             nextPassAt(Date.now(), config.times),
           ).toISOString(),
@@ -1479,6 +1579,66 @@ export function createPatternReasoning({
     });
   }
 
+  /**
+   * One scheduled pass, with the two guards the Dec 17, 2026 miss
+   * proved necessary:
+   *  - a deadline: a pass that never settles (an evidence read that
+   *    hangs) is cut off and reported as 'pass-timeout' instead of
+   *    pending silently until the process dies;
+   *  - an attempt record for EVERY outcome: runPatternPass reports
+   *    refusals as { ran: false, reason } without writing anything,
+   *    and the old tick discarded that result — a refused pass (the
+   *    Dec 17 08:00 slot, most likely a Gemini HTTP error on a
+   *    429-heavy morning) left no trace in any record or log.
+   * Never rejects: the timer chain re-arms off its return.
+   */
+  async function runScheduledPass(now = Date.now(), { forSlot = null } = {}) {
+    const deadlineMs = patternConfig(env).passDeadlineMs;
+    let timer = null;
+    try {
+      const result = await Promise.race([
+        runPass(now),
+        new Promise((resolve) => {
+          timer = setTimeout(
+            () => resolve({ ran: false, reason: 'pass-timeout' }),
+            deadlineMs,
+          );
+          timer.unref?.();
+        }),
+      ]);
+      const attempt = store.recordAttempt({
+        at: forSlot ?? now,
+        ran: Boolean(result?.ran),
+        reason: result?.ran ? null : result?.reason || 'unknown',
+        error: result?.error || null,
+        notes: Array.isArray(result?.notes) ? result.notes.length : null,
+      });
+      if (!result?.ran)
+        console.warn(
+          `[PatternReasoning] scheduled pass did not run: ${attempt.reason}` +
+            (attempt.error ? ` (${attempt.error})` : ''),
+        );
+      return result;
+    } catch (error) {
+      // runPatternPass never throws by contract; this is the belt to
+      // its braces — a scheduler-level failure is recorded too.
+      try {
+        store.recordAttempt({
+          at: forSlot ?? now,
+          ran: false,
+          reason: 'error',
+          error: error?.message || String(error),
+        });
+      } catch {
+        // The store itself is unwritable; the log line is the record.
+      }
+      console.warn('[PatternReasoning] scheduled pass failed:', error?.message);
+      return { ran: false, reason: 'error', error: error?.message };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   /** Arm the twice-daily timer (eventLog idiom: once per process,
    * unref'd timers, re-armed from the NY wall clock after each pass). */
   function install(installDeps = {}) {
@@ -1493,16 +1653,42 @@ export function createPatternReasoning({
     };
     const tick = async () => {
       try {
-        await runPass(Date.now());
-      } catch (error) {
-        console.warn(
-          '[PatternReasoning] scheduled pass failed:',
-          error?.message,
-        );
+        await runScheduledPass(Date.now());
+      } catch {
+        // runScheduledPass records its own failures and never
+        // rejects by contract; the chain re-arms regardless.
       }
       arm();
     };
     arm();
+    // A slot that passed while this process was down (a deploy
+    // restart spanning the slot, a crash, a stopped service) used
+    // to vanish: the new process simply armed for the next slot and
+    // nothing anywhere said a pass was owed. Run a recent miss now
+    // as a catch-up; record an older one so the record — and the
+    // Dispatch page — can say it was missed.
+    const now = Date.now();
+    const missed = missedSlotAction({
+      now,
+      times: patternConfig(env).times,
+      lastPassAt: store.lastPassAt(),
+      lastAttemptAt: store.lastAttempt()?.at ?? null,
+    });
+    if (missed.action === 'record') {
+      store.recordAttempt({
+        at: missed.slot,
+        ran: false,
+        reason: 'missed-while-down',
+      });
+      console.warn(
+        `[PatternReasoning] pass slot ${new Date(missed.slot).toISOString()} was missed while the service was down; recorded, not reconstructed.`,
+      );
+    } else if (missed.action === 'catch-up') {
+      console.warn(
+        `[PatternReasoning] pass slot ${new Date(missed.slot).toISOString()} was missed while the service was down; running a catch-up pass.`,
+      );
+      void runScheduledPass(now, { forSlot: missed.slot });
+    }
     return true;
   }
 
