@@ -90,7 +90,8 @@ export function createLifecycle({
         source.prefetch?.();
       parts.animation.syncRenderDemand();
       layerState._lastAnimTime = 0;
-      layerState._pointCollection.show = layerState._showDots;
+      layerState._pointCollection.show =
+        layerState._showDots && (layerState._detailOpacity ?? 1) > 0.02;
 
       layerState._preRenderRemover = viewer.scene.preRender.addEventListener(
         parts.animation.animate,

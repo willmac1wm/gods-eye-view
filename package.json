@@ -380,6 +380,15 @@
     "./view": "./src/view/index.js",
     "./agent/world-packet": "./src/agent/worldPacket.js",
     "./layers/wildlife-sightings": "./src/layers/wildlifeSightings/index.js",
-    "./layers/wildlife-sightings/source": "./src/layers/wildlifeSightings/source.js"
+    "./layers/wildlife-sightings/source": "./src/layers/wildlifeSightings/source.js",
+    "./data/view-bands": "./src/data/viewBands.js",
+    "./data/traffic-flow-style": "./src/data/trafficFlowStyle.js",
+    "./data/traffic-preset-style": "./src/data/trafficPresetStyle.js",
+    "./layers/traffic/policy": "./src/layers/traffic/policy.js",
+    "./layers/traffic/road-modes": "./src/layers/traffic/roadModes.js",
+    "./sources/capability": "./src/sources/capability.js",
+    "./sources/request-deadline": "./src/sources/requestDeadline.js",
+    "./smart-layers/policy": "./src/smartLayers/policy.js",
+    "./smart-layers/coverage": "./src/smartLayers/coverage.js"
   }
 }

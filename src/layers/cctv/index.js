@@ -20,7 +20,7 @@ import { createIngestion } from './ingestion.js';
 import { createState } from './state.js';
 
 /** Construct one layer with its own scene state and supplied application services. */
-export function createCctvLayer({ services, source }) {
+export function createCctvLayer({ services, source, presentation = null }) {
   if (
     !['getCatalog', 'getHealth', 'getFrameUrl', 'getMediaUrl'].every(
       (key) => typeof source?.[key] === 'function',
@@ -29,7 +29,7 @@ export function createCctvLayer({ services, source }) {
     throw new TypeError('A camera source is required');
   const state = createState({ services });
   const parts = {};
-  const context = { state, services, parts, source };
+  const context = { state, services, parts, source, presentation };
   parts.calibration = createCalibration(context);
   parts.testing = createTesting(context);
   parts.projection = createProjection(context);
