@@ -449,3 +449,55 @@ test('recordAttemptIfNew: an attempt superseded by a composed pass only advances
   assert.equal(store.latestFailure(), null);
   assert.equal(store.lastRecordedAttemptAt(), PASS_AT);
 });
+
+test('composeEdition: rejects a note asserting a wrong weekday for the edition date', () => {
+  const DEC17_AT = Date.parse('2026-12-17T13:00:00.000Z'); // Thu Dec 17, 2026 08:00 EST
+  const badRoundup = {
+    id: `pn-${DEC17_AT}-0`,
+    generatedAt: new Date(DEC17_AT).toISOString(),
+    model: 'gemini-4-carbon',
+    title: 'Overnight and into Wednesday, December 17',
+    description: 'Crews battled a fire in Stone Harbor overnight.',
+    confidence: 0.9,
+    confidenceLabel: 'high',
+    job: 'county-roundup',
+    watch: '',
+    evidence: ['alert:fw-1'],
+    status: 'hypothesis',
+  };
+  const goodNote = {
+    id: `pn-${DEC17_AT}-1`,
+    generatedAt: new Date(DEC17_AT).toISOString(),
+    model: 'gemini-4-carbon',
+    title: 'Overnight into Thursday, December 17',
+    description:
+      'A Route 9 crash in Middle Township drew EMS at 1:45 a.m. Thursday, December 17.',
+    confidence: 0.75,
+    confidenceLabel: 'high',
+    job: 'county-roundup',
+    watch: '',
+    evidence: ['alert:fw-2'],
+    status: 'hypothesis',
+  };
+  const pass = { ...LAST_PASS, at: DEC17_AT, notes: 2 };
+
+  // When a bad-weekday note is the only note, no edition is composed.
+  assert.equal(
+    composeEdition({
+      notes: [badRoundup],
+      lastPass: { ...pass, notes: 1 },
+      now: DEC17_AT,
+    }),
+    null,
+  );
+  // When both exist, only the calendar-accurate note composes into the edition.
+  const edition = composeEdition({
+    notes: [badRoundup, goodNote],
+    lastPass: pass,
+    now: DEC17_AT,
+  });
+  assert.ok(edition);
+  assert.equal(edition.headline, 'Overnight into Thursday, December 17');
+  assert.equal(edition.recap.length, 1);
+  assert.doesNotMatch(JSON.stringify(edition), /Wednesday, December 17/);
+});
