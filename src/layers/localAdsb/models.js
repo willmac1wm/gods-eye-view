@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium';
 import { horizonOccluder } from '../../data/iconOrientation.js';
 import { selectModelEligible } from '../../data/modelEligibility.js';
-import { civilAircraftModelSpec } from '../flights/modelSpec.js';
+import { civilAircraftModelSpec, modelSpecKey } from '../flights/modelSpec.js';
 import {
   FLEET_DR_INTERVAL_MS,
   MODEL_ALL_ADD_M,
@@ -15,8 +15,6 @@ import {
   MODEL_PROX_KEEP_M,
 } from '../flights/policy.js';
 import { AIRCRAFT_ENVIRONMENT_MAP_OPTIONS } from '../../data/aircraftModelLighting.js';
-
-const specKey = (spec) => `${spec.url}@${spec.scale}`;
 
 /**
  * 3D models for Local ADS-B aircraft under the DISPLAY rail's 3D toggle.
@@ -76,7 +74,7 @@ export function createLocalAdsbModels({
 
   async function ensure(id, marker, cap) {
     const spec = civilAircraftModelSpec(marker.klass);
-    const key = specKey(spec);
+    const key = modelSpecKey(spec);
     const current = models.get(id);
     if (current && current._gevSpecKey === key) return;
     if (current) release(id);
@@ -106,7 +104,7 @@ export function createLocalAdsbModels({
       generation !== loadGeneration ||
       !eligible.has(id) ||
       models.has(id) ||
-      specKey(civilAircraftModelSpec(marker.klass)) !== key;
+      modelSpecKey(civilAircraftModelSpec(marker.klass)) !== key;
     if (pending.get(id) === loadGeneration) pending.delete(id);
     if (stale) {
       model.destroy?.();
