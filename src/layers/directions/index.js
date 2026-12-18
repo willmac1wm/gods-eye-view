@@ -1100,8 +1100,14 @@ export function createDirectionsLayer({ services, source }) {
       polyline: {
         positions,
         width: 9,
+        // The dashes flow on update frames only, at the hold's rate, while
+        // the map draws every frame (renderGovernor.js updateFrameNow).
         material: new services.annotations.FlowMaterialProperty(
           DIRECTIONS_ROUTE_COLOR,
+          () => 1,
+          services.render.updateFrameNow
+            ? () => services.render.updateFrameNow('directions')
+            : null,
         ),
         clampToGround: true,
         // BOTH: drape on 3D tiles when they are up and on terrain when they are

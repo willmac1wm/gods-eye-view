@@ -699,6 +699,7 @@ export function createRendering({
    *  in, can never stall or freeze the centering (the old model-graphic-on-entity failure mode). */
 
   function _updateTrackedModel() {
+    if (services.render?.isUpdateFrame?.('flights') === false) return;
     const active =
       flightState._trackedIcao &&
       parts.tracking._trackedModelRegimeActive() &&
@@ -867,6 +868,7 @@ export function createRendering({
   }
 
   function _fleetTick() {
+    if (services.render?.isUpdateFrame?.('flights') === false) return;
     if (
       !flightState._viewer ||
       !flightState._billboardCollection ||

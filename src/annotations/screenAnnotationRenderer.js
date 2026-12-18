@@ -8,6 +8,7 @@ import { t } from '../i18n/index.js';
 import { nextTick } from 'vue';
 import { useScreenAnnotationsStore } from '../ui/stores/screenAnnotations.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
+import { isUpdateFrame } from '../renderGovernor.js';
 
 /** A label whose detailed outline could not be resolved. */
 function outlineUnavailableLabel(label) {
@@ -118,9 +119,13 @@ export function createScreenAnnotationRenderer(
     }
   }
 
-  // Re-project every annotation each rendered frame so marks stay glued to the
-  // world. postRender runs after the camera/tiles update, so positions are exact.
-  const onPostRender = () => projectAll();
+  // Re-project every annotation each update frame (every frame while the
+  // camera moves or annotations hold without a rate: renderGovernor.js) so
+  // marks stay glued to the world. postRender runs after the camera/tiles
+  // update, so positions are exact.
+  const onPostRender = () => {
+    if (isUpdateFrame('annotations')) projectAll();
+  };
   scene.postRender.addEventListener(onPostRender);
 
   function color(anno) {
