@@ -10,6 +10,55 @@ import {
 import { TRAFFIC_TIMING_ENABLED } from './policy.js';
 import { t, translateKnown } from '../../i18n/index.js';
 
+/** Street-level ambient frame/bracket alpha (close zoom <= 600 m AGL). */
+const BRACKET_ALPHA_NEAR = Object.freeze({
+  veh_jam: 1.0,
+  veh_slow: 0.96,
+  veh_free: 0.92,
+  veh_nodata: 0.78,
+  vehicle: 0.88,
+});
+/** Mid-street/city ambient floor (>= 2400 m AGL) so boxes appear immediately on zoom-in. */
+const BRACKET_ALPHA_FAR = Object.freeze({
+  veh_jam: 0.88,
+  veh_slow: 0.72,
+  veh_free: 0.58,
+  veh_nodata: 0.48,
+  vehicle: 0.56,
+});
+const BRACKET_TAPER_NEAR_M = 600;
+const BRACKET_TAPER_FAR_M = 2400;
+const VEHICLE_BRACKET_MIN_HALF_H_PX = 5;
+const VEHICLE_BRACKET_MIN_HALF_W_PX = 7;
+const VEHICLE_BRACKET_MAX_HALF_PX = 44;
+/** Consistent landscape rectangle proportion matching vehicle icons without heading wobble. */
+const VEHICLE_FRAME_ASPECT = 1.32;
+const VEHICLE_BRACKET_MAX_HALF_H_PX = Math.floor(
+  VEHICLE_BRACKET_MAX_HALF_PX / VEHICLE_FRAME_ASPECT,
+);
+
+/**
+ * Smoothly taper vehicle reticle opacity with camera altitude (AGL) while
+ * retaining a crisp visible floor across the full traffic activation band
+ * (0–8 km) so street bounding boxes appear immediately on zoom-in.
+ * @param {string|undefined} tier
+ * @param {number|undefined} camHeight Camera altitude above ground (m).
+ * @returns {number}
+ */
+export function trafficBracketAlphaForAltitude(tier, camHeight) {
+  const key = tier || 'vehicle';
+  const nearAlpha = BRACKET_ALPHA_NEAR[key] ?? BRACKET_ALPHA_NEAR.vehicle;
+  if (!Number.isFinite(camHeight) || camHeight <= BRACKET_TAPER_NEAR_M) {
+    return nearAlpha;
+  }
+  const farAlpha = BRACKET_ALPHA_FAR[key] ?? BRACKET_ALPHA_FAR.vehicle;
+  if (camHeight >= BRACKET_TAPER_FAR_M) return farAlpha;
+  const u =
+    (camHeight - BRACKET_TAPER_NEAR_M) /
+    (BRACKET_TAPER_FAR_M - BRACKET_TAPER_NEAR_M);
+  return nearAlpha + (farAlpha - nearAlpha) * u;
+}
+
 export function createControls({ state: layerState, services, parts, source }) {
   /** One status line: feed, drawn road source, then degraded-coverage notes. */
   function roadStatusLabel(feed) {
@@ -291,24 +340,59 @@ export function createControls({ state: layerState, services, parts, source }) {
       const stride = Math.max(1, Math.ceil(layerState._dots.length / maxCount));
       const start = seed % stride;
 
+      const rawCamHeight =
+        layerState._viewer?.camera?.positionCartographic?.height;
+      const viewGroundH = Number.isFinite(layerState._viewHeightEstimate)
+        ? layerState._viewHeightEstimate
+        : 0;
+      const camAgl = Number.isFinite(rawCamHeight)
+        ? Math.max(0, rawCamHeight - viewGroundH)
+        : undefined;
+
       const result = [];
       for (let i = start; i < layerState._dots.length; i += stride) {
-        const pos = layerState._dots[i].point.position;
+        const dot = layerState._dots[i];
+        if (dot.point?.show === false) continue;
+        const pos = dot.point?.position;
         if (!pos) continue;
+        const tier = layerState._liveMode
+          ? trafficBucketTier(dot.bucket || 'sim')
+          : undefined;
+        const rawSize =
+          Number.isFinite(dot.point.pixelSize) && dot.point.pixelSize > 0
+            ? dot.point.pixelSize
+            : dot.nominalSize || 5;
+        const halfH = Math.max(
+          VEHICLE_BRACKET_MIN_HALF_H_PX,
+          Math.min(
+            VEHICLE_BRACKET_MAX_HALF_H_PX,
+            Math.round(rawSize * 0.6) + 3,
+          ),
+        );
+        const halfW = Math.max(
+          VEHICLE_BRACKET_MIN_HALF_W_PX,
+          Math.min(
+            VEHICLE_BRACKET_MAX_HALF_PX,
+            Math.round(halfH * VEHICLE_FRAME_ASPECT),
+          ),
+        );
         const entry = {
           position: pos,
-          id: `VEH-${String(layerState._dots[i].id).padStart(4, '0')}`,
+          sourceId: dot.id,
+          id: `VEH-${String(dot.id).padStart(4, '0')}`,
           type: 'VEH',
+          bracketShape: 'frame',
+          bracketHalfWidth: halfW,
+          bracketHalfHeight: halfH,
+          bracketAlpha: trafficBracketAlphaForAltitude(tier, camAgl),
+          bracketCasing: false,
         };
         // Live mode: the detection bracket carries the congestion signal —
         // its canvas sits ABOVE the post-FX chain, so tier colors survive
         // every preset (owner round 2: "bounding boxes do the heavy
         // lifting"). Keyless mode sets no tier: contacts keep the stock
         // 'vehicle' bracket and the keyless experience stays untouched.
-        if (layerState._liveMode) {
-          const tier = trafficBucketTier(layerState._dots[i].bucket || 'sim');
-          if (tier) entry.tier = tier;
-        }
+        if (tier) entry.tier = tier;
         result.push(entry);
         if (result.length >= maxCount) break;
       }
