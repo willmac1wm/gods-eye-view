@@ -765,3 +765,51 @@ test("a Local-panel rebuild keeps another row's info line in place", async () =>
     restore();
   }
 });
+
+test('LandWatch non-hosting map guidance renders nominal row copy instead of a DEGRADED chip', async () => {
+  const { LayerPanel, presentLayerToggle } = await import('./layerPanel.js');
+  const { NO_IMAGERY_HOST } = await import('../maps/imageryHost.js');
+  const panel = LayerPanel.prototype;
+  const baseLayer = {
+    id: 'land-character',
+    name: 'Land Character 2025',
+    source: 'Google AlphaEarth',
+    enabled: true,
+  };
+  const guided = {
+    ...baseLayer,
+    stats: {
+      count: 1,
+      lastUpdate: Date.now(),
+      error: null,
+      status: 'idle',
+      statusMessage: NO_IMAGERY_HOST,
+    },
+  };
+  const guidedToggle = presentLayerToggle(guided);
+  assert.equal(guidedToggle.feedState, 'nominal');
+  assert.equal(guidedToggle.text, 'ON');
+  assert.equal(guidedToggle.classes['feed-degraded'], false);
+  assert.equal(guidedToggle.classes['feed-nominal'], true);
+  assert.equal(
+    panel._buildMetaText(guided),
+    `Google AlphaEarth · ${NO_IMAGERY_HOST}`,
+  );
+
+  const failed = {
+    ...baseLayer,
+    stats: {
+      count: 1,
+      lastUpdate: Date.now(),
+      error: 'Overlay fetch failed',
+    },
+  };
+  const failedToggle = presentLayerToggle(failed);
+  assert.equal(failedToggle.feedState, 'degraded');
+  assert.equal(failedToggle.text, 'DEGRADED');
+  assert.equal(failedToggle.classes['feed-degraded'], true);
+  assert.equal(
+    panel._buildMetaText(failed),
+    'DEGRADED · Google AlphaEarth · Overlay fetch failed',
+  );
+});
