@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import {
   AIRCRAFT_BRACKET_ALPHA_FLOOR,
   AIRCRAFT_BRACKET_FLOOR_ANCHOR,
+  VIEW_SCALE_BOX_BUDGETS,
   aircraftBracketAlphaFloor,
+  boxBudgetFor,
   canonicalizeDensity,
   defaultDensityForProfile,
   detectionBracketAlpha,
@@ -15,6 +17,7 @@ import {
   normalizeAllocationStrategy,
   normalizeProfile,
   profileForDensity,
+  viewportAreaFactor,
   viewScaleForAltitude,
 } from './detectionPolicy.js';
 import { KEYHOLE_OUTSIDE_OPACITY_DEFAULT } from '../celestialRing.js';
@@ -216,4 +219,53 @@ test('legacy state migration removes contradictory mode/density pairs', () => {
   assert.deepEqual(migrateDetectionState('OFF', 25, 50), {
     enabled: false, profile: 'SPARSE', densityPct: 25,
   });
+});
+
+test('box budgets follow monotonic log-altitude tables across regimes and viewport scaling', () => {
+  const regimes = [
+    'district',
+    'city',
+    'metro',
+    'regional',
+    'country',
+    'continental',
+    'globe',
+  ];
+  const stops = [0, 25, 50, 75, 100];
+  for (const stop of stops) {
+    for (let i = 1; i < regimes.length; i++) {
+      assert.ok(
+        VIEW_SCALE_BOX_BUDGETS[regimes[i]][stop] <=
+          VIEW_SCALE_BOX_BUDGETS[regimes[i - 1]][stop],
+        `stop ${stop}: ${regimes[i]} must not exceed ${regimes[i - 1]}`,
+      );
+    }
+  }
+  for (const regime of regimes) {
+    for (let i = 1; i < stops.length; i++) {
+      assert.ok(
+        VIEW_SCALE_BOX_BUDGETS[regime][stops[i]] >=
+          VIEW_SCALE_BOX_BUDGETS[regime][stops[i - 1]],
+        `${regime}: stop ${stops[i]} must not drop below stop ${stops[i - 1]}`,
+      );
+    }
+  }
+  // Exact anchor values at district (500 m), country (1,400 km), and globe (12,000 km)
+  assert.equal(boxBudgetFor(500, 100), 760);
+  assert.equal(boxBudgetFor(1_400_000, 100), 400);
+  assert.equal(boxBudgetFor(12_000_000, 100), 300);
+  // Stop 0 and Stop 25 calibrations preserved
+  assert.equal(boxBudgetFor(500, 0), 9);
+  assert.equal(boxBudgetFor(12_000_000, 0), 4);
+  assert.equal(boxBudgetFor(500, 25), 70);
+  assert.equal(boxBudgetFor(12_000_000, 25), 22);
+  // Continuous log-altitude interpolation at 3,448 km sits cleanly between country & continental
+  const boxAt3448 = boxBudgetFor(3_448_000, 100);
+  assert.ok(boxAt3448 >= 300 && boxAt3448 <= 400, `got ${boxAt3448}`);
+
+  // Phone portrait 390x844 clamps to areaFactor 0.4; 4K clamps to 1.5.
+  assert.equal(viewportAreaFactor(390, 844), 0.4);
+  assert.equal(viewportAreaFactor(1600, 900), 1);
+  assert.equal(viewportAreaFactor(3840, 2160), 1.5);
+  assert.equal(boxBudgetFor(12_000_000, 100, 0.4), Math.round(300 * 0.4));
 });

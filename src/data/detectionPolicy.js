@@ -128,6 +128,80 @@ const VIEW_SCALE_BUDGETS = Object.freeze({
   global: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 42, 100: 56 }),
 });
 
+const BOX_BUDGET_REGIMES = Object.freeze([
+  'district',
+  'city',
+  'metro',
+  'regional',
+  'country',
+  'continental',
+  'globe',
+]);
+
+const BOX_BUDGET_LOG_ANCHORS = Object.freeze([
+  Math.log10(3_000),
+  Math.log10(20_000),
+  Math.log10(75_000),
+  Math.log10(350_000),
+  Math.log10(1_400_000),
+  Math.log10(4_500_000),
+  Math.log10(12_000_000),
+]);
+
+/** Monotonically non-increasing bounding-box budgets from district → globe. */
+export const VIEW_SCALE_BOX_BUDGETS = Object.freeze({
+  district: Object.freeze({ 0: 9, 25: 70, 50: 320, 75: 520, 100: 760 }),
+  city: Object.freeze({ 0: 8, 25: 66, 50: 290, 75: 470, 100: 620 }),
+  metro: Object.freeze({ 0: 7, 25: 62, 50: 260, 75: 420, 100: 500 }),
+  regional: Object.freeze({ 0: 7, 25: 60, 50: 240, 75: 380, 100: 440 }),
+  country: Object.freeze({ 0: 6, 25: 56, 50: 220, 75: 350, 100: 400 }),
+  continental: Object.freeze({ 0: 5, 25: 40, 50: 185, 75: 295, 100: 340 }),
+  globe: Object.freeze({ 0: 4, 25: 22, 50: 145, 75: 235, 100: 300 }),
+});
+
+const REFERENCE_VIEWPORT_AREA = 1_440_000;
+
+/**
+ * Viewport area multiplier normalized against a 1600x900 reference viewport,
+ * clamped to `[0.4, 1.5]`. Invalid dimensions fall back to 1.
+ */
+export function viewportAreaFactor(width, height) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!(w > 0) || !(h > 0) || !Number.isFinite(w) || !Number.isFinite(h))
+    return 1;
+  return Math.max(0.4, Math.min(1.5, (w * h) / REFERENCE_VIEWPORT_AREA));
+}
+
+function clampAreaFactor(areaFactor) {
+  if (areaFactor === undefined || areaFactor === null) return 1;
+  const raw = Number(areaFactor);
+  return Number.isFinite(raw) ? Math.max(0.4, Math.min(1.5, raw)) : 1;
+}
+
+/** Continuous log10-altitude interpolation across the seven regime anchor heights. */
+function interpolateBoxBudget(table, altitudeM, stop) {
+  const raw = Number(altitudeM);
+  const alt = Number.isFinite(raw) ? Math.max(1, raw) : 5_000_000;
+  const logH = Math.log10(alt);
+  const last = BOX_BUDGET_LOG_ANCHORS.length - 1;
+  if (logH <= BOX_BUDGET_LOG_ANCHORS[0])
+    return table[BOX_BUDGET_REGIMES[0]][stop];
+  if (logH >= BOX_BUDGET_LOG_ANCHORS[last])
+    return table[BOX_BUDGET_REGIMES[last]][stop];
+  for (let i = 0; i < last; i++) {
+    const a = BOX_BUDGET_LOG_ANCHORS[i];
+    const b = BOX_BUDGET_LOG_ANCHORS[i + 1];
+    if (logH <= b) {
+      const t = (logH - a) / (b - a);
+      const va = table[BOX_BUDGET_REGIMES[i]][stop];
+      const vb = table[BOX_BUDGET_REGIMES[i + 1]][stop];
+      return va + (vb - va) * t;
+    }
+  }
+  return table[BOX_BUDGET_REGIMES[last]][stop];
+}
+
 /** Clamp and canonicalize arbitrary input onto the five approved density stops. */
 export function canonicalizeDensity(inputPct, fallback = 50) {
   const raw = Number(inputPct);
@@ -201,6 +275,14 @@ export function labelBudgetFor(altitudeM, densityPct) {
   const scale = viewScaleForAltitude(altitudeM);
   const stop = canonicalizeDensity(densityPct);
   return VIEW_SCALE_BUDGETS[scale][stop];
+}
+
+/** Resolve the collective bounding-box cap for an altitude, stop, and viewport area factor. */
+export function boxBudgetFor(altitudeM, densityPct, areaFactor = 1) {
+  const stop = canonicalizeDensity(densityPct);
+  const factor = clampAreaFactor(areaFactor);
+  const base = interpolateBoxBudget(VIEW_SCALE_BOX_BUDGETS, altitudeM, stop);
+  return Math.max(1, Math.round(base * factor));
 }
 
 /**

@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { FETCH_DEBOUNCE } from '../layers/traffic/policy.js';
 import { getTrafficTimingDiagnostics } from './traffic.js';
 
 const SOURCE = readLayerSource(new URL('./traffic.js', import.meta.url), 'utf8').replace(/parts\.(?:model|timing)\./g, '');
@@ -144,8 +145,14 @@ test('traffic timing pairs real ordering to the scheduling change and guards re-
   let viewer;
 
   const pendingDebounce = () => {
-    const matches = [...timeouts].filter(([, timer]) => timer.delay === 320);
-    assert.equal(matches.length, 1, 'exactly one traffic debounce must be pending');
+    const matches = [...timeouts].filter(
+      ([, timer]) => timer.delay === FETCH_DEBOUNCE,
+    );
+    assert.equal(
+      matches.length,
+      1,
+      'exactly one traffic debounce must be pending',
+    );
     return matches[0];
   };
 
@@ -253,7 +260,7 @@ test('traffic timing pairs real ordering to the scheduling change and guards re-
     assert.equal(performance.getEntriesByName('traffic:stale:mark').length, 0);
     assert.equal(performance.getEntriesByName('traffic:stale:measure').length, 0);
 
-    // Real Cesium ordering: changed arms the 320 ms debounce, its load fires,
+    // Real Cesium ordering: changed arms the 160 ms debounce, its load fires,
     // and moveEnd arrives only after cameraEventWaitTime (~500 ms).
     setLongitude(-97.72);
     changed.raise();
