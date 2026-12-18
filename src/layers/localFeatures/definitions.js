@@ -598,6 +598,7 @@ export const LOCAL_LAYER_DEFINITIONS = [
     icon: '🦅',
     sourceLabel: 'eBird',
     endpoint: 'ebird',
+    requiresKeyId: 'ebird',
     updateInterval: 1800000,
     labelLimit: 24,
     toRecord: (f, env) => ({

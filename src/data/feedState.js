@@ -14,7 +14,12 @@ export function layerFeedState(stats = {}) {
   const hasPriorData = Number(state.count) > 0 || Boolean(state.lastUpdate);
   const presentedError =
     state.error || state.lastError || state.managerRefreshError;
-  if (['unavailable', 'offline', 'down', 'error'].includes(status))
+  if (
+    state.notConfigured === true ||
+    ['unavailable', 'offline', 'down', 'error', 'not-configured'].includes(
+      status,
+    )
+  )
     return 'unavailable';
   if (
     (presentedError ||

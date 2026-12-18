@@ -9,6 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createSource } from './core.js';
 import {
   ebirdApiKey,
   notConfiguredResult,
@@ -75,4 +76,74 @@ test('without a key the source reports not-configured and fakes nothing', () => 
   assert.equal(result.features.length, 0);
   assert.equal(result.summary.configured, false);
   assert.equal(result.summary.recentSpecies, 0);
+});
+
+test('createSource never claims a last successful update for a not-configured source', async (t) => {
+  let now = Date.parse('2026-12-18T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  let loads = 0;
+  const source = createSource({
+    name: 'ebird-not-configured-test',
+    diskName: null,
+    source: { name: 'eBird (Cornell Lab of Ornithology)' },
+    ttlMs: 30 * 60e3,
+    staleAfterMs: 2 * 60 * 60e3,
+    load: async () => {
+      loads += 1;
+      return notConfiguredResult();
+    },
+  });
+
+  const first = await source.get();
+  assert.equal(loads, 1);
+  assert.equal(first.status, 'unavailable');
+  assert.equal(first.fetchedAt, null);
+  assert.equal(first.summary.configured, false);
+  assert.match(first.note, /not configured/i);
+  assert.doesNotMatch(first.note, /last successful update/i);
+
+  // Advance 493 minutes (past both ttlMs and staleAfterMs): still never fetched.
+  now += 493 * 60e3;
+  const later = await source.get();
+  assert.equal(later.status, 'unavailable');
+  assert.equal(later.fetchedAt, null);
+  assert.equal(later.summary.configured, false);
+  assert.match(later.note, /not configured/i);
+  assert.doesNotMatch(later.note, /last successful update/i);
+});
+
+test('createSource keeps delayed last-successful-update wording for a configured source that fetched before', async (t) => {
+  let now = Date.parse('2026-12-18T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  let shouldFail = false;
+  const source = createSource({
+    name: 'ebird-configured-test',
+    diskName: null,
+    source: { name: 'eBird (Cornell Lab of Ornithology)' },
+    ttlMs: 30 * 60e3,
+    staleAfterMs: 2 * 60 * 60e3,
+    load: async () => {
+      if (shouldFail) throw new Error('HTTP 503 from api.ebird.org');
+      const { features, summary } = parseEbirdObservations(
+        FIXTURE.recent,
+        FIXTURE.notable,
+      );
+      return { features, summary, note: 'eBird observations loaded.' };
+    },
+  });
+
+  const live = await source.get();
+  assert.equal(live.status, 'live');
+  assert.equal(live.fetchedAt, now);
+  assert.equal(live.summary.configured, true);
+  assert.equal(live.features.length, 2);
+
+  // Advance 180 minutes with refresh failing: keeps the last good data as delayed.
+  shouldFail = true;
+  now += 180 * 60e3;
+  const delayed = await source.get();
+  assert.equal(delayed.status, 'delayed');
+  assert.equal(delayed.fetchedAt, Date.parse('2026-12-18T12:00:00Z'));
+  assert.equal(delayed.features.length, 2);
+  assert.match(delayed.note, /Last successful update 180 min ago/);
 });
