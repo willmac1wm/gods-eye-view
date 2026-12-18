@@ -81,7 +81,13 @@ export function createRendering({
     holdContinuousRender,
     releaseContinuousRender,
     governorRequestRender,
+    isUpdateFrame: isUpdateFrameOf = null,
   } = services.render;
+  // The vessels' own update frames: every frame, as they hold with no rate
+  // (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('ais-vessels')
+    : () => true;
 
   function renderRowLimit() {
     const configured = Number(options.maxRows);
@@ -212,9 +218,12 @@ export function createRendering({
   // own label publication requests a frame, and scheduling on that would loop.
   function installRuntime(viewer) {
     if (state.preRenderRemover || !viewer) return;
-    state.preRenderRemover = viewer.scene.preRender.addEventListener(() =>
-      updateVisibility(),
-    );
+    state.preRenderRemover = viewer.scene.preRender.addEventListener(() => {
+      // The map draws every frame; the vessels update on update frames only
+      // (renderGovernor.js isUpdateFrame).
+      if (!isUpdateFrame()) return;
+      updateVisibility();
+    });
   }
 
   function scheduleTrailingVisibilityPass(now) {

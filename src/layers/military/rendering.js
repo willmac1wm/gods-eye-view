@@ -641,6 +641,7 @@ export function createRendering({
    *  tracked entity stays a pure billboard, so the follow-camera never stalls/freezes on 3D-toggle. */
 
   function _updateTrackedModel() {
+    if (services.render?.isUpdateFrame?.('military') === false) return;
     const active =
       flightState._trackedIcao &&
       parts.tracking._trackedModelRegimeActive() &&
@@ -814,6 +815,7 @@ export function createRendering({
    */
 
   function _fleetTick() {
+    if (services.render?.isUpdateFrame?.('military') === false) return;
     if (
       !flightState._viewer ||
       !flightState._billboardCollection ||

@@ -527,6 +527,7 @@ export function createTracking({
     // unlike the trail primitive which fully rebuilds on setPositions). Keeps the head glued
     // to the 12 Hz icon instead of lagging ~1 s behind it.
     if (!flightState._trailHeadEntity && flightState._viewer) {
+      let lastTrailHead = [];
       flightState._trailHeadEntity = flightState._viewer.entities.add({
         // 'gev-trail' namespace (round 6): claimed by trailRenderer's pick
         // owner so a click on the head segment never reads as empty space.
@@ -534,6 +535,9 @@ export function createTracking({
         show: !flightState._cockpitContactMode,
         polyline: {
           positions: new Cesium.CallbackProperty(() => {
+            // On update frames only, as the fleet moves (renderGovernor.js).
+            if (services.render?.isUpdateFrame?.('military') === false)
+              return lastTrailHead;
             // Need ≥2 accumulated points: the body draws all-but-newest, so the head must
             // start at the last DISPLAYED body point (index n−2). With a single fix that
             // point would be the sole raw fix — ~now, AHEAD of the delayed icon — so the
@@ -544,11 +548,11 @@ export function createTracking({
               flightState._trailPositions.length < 2 ||
               parts.motion._isTrackWarmingUp()
             )
-              return [];
+              return (lastTrailHead = []);
             const head =
               parts.motion._trackedTrailCached() ||
               parts.motion._trackedDisplayPosition(flightState._trackedIcao);
-            if (!head) return [];
+            if (!head) return (lastTrailHead = []);
             // body[n−2] (last displayed body point) → delayed head: runs FORWARD, never a
             // backward/reversing segment.
             const start =
@@ -573,8 +577,8 @@ export function createTracking({
               parts.motion._trackedModelEnvelopeM(),
               flightState._scratchTrailHead,
             );
-            if (!from) return [];
-            return [from, end];
+            if (!from) return (lastTrailHead = []);
+            return (lastTrailHead = [from, end]);
           }, false),
           width: 2.5,
           material: Cesium.Color.fromCssColorString(TRAIL_COLOR).withAlpha(0.9),

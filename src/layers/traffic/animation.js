@@ -235,6 +235,9 @@ export function createAnimation({
    */
 
   function animate() {
+    // The map draws every frame; the dots move on update frames only
+    // (renderGovernor.js isUpdateFrame).
+    if (services.render?.isUpdateFrame?.('traffic') === false) return;
     parts.rendering.retireHeatLines?.();
     syncRenderDemand();
     if (!layerState._renderHeld) return;
