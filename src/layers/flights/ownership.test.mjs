@@ -4,6 +4,7 @@ import { createCivilFlightLayer } from './index.js';
 import { createFlightState } from './state.js';
 import { createEnrichment } from './enrichment.js';
 import { createTracking } from './tracking.js';
+import { setFlightLevelRule } from '../../data/flightLevelRule.js';
 
 function services() {
   const names = [
@@ -144,5 +145,35 @@ test('voice context reads a track that rounds to north as 0°, not 360°', () =>
   assert.equal(
     tracking._contextSubjectMetadata('abc123').properties.heading,
     '0°',
+  );
+});
+
+test('a followed flight shows a flight level only for a pressure altitude', (t) => {
+  const tracking = createTracking({
+    flightState: {
+      feed: { _lastSource: 'Fixture aircraft', _backoff: 0 },
+      records: {
+        data: new Map([['abc123', { altitude: 11_064.24, velocity: 120 }]]),
+        missingPolls: new Map(),
+      },
+    },
+    services: {
+      ...services(),
+      aircraftPresentation: { isTr3b: () => false },
+    },
+    parts: {
+      queries: {
+        _describeFlight: () => ({ altitudeM: 11_064.24, onGround: false }),
+        _contactLabel: () => 'AAL1',
+      },
+    },
+    layer: {},
+  });
+  t.after(() => setFlightLevelRule(null));
+  assert.equal(tracking._trackedLabelText('abc123'), 'AAL1 · FL363 · 233 kts');
+  setFlightLevelRule(() => false);
+  assert.equal(
+    tracking._trackedLabelText('abc123'),
+    'AAL1 · 36300 ft · 233 kts',
   );
 });
