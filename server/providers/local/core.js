@@ -17,7 +17,8 @@
  * `status` describes the feed. Each feature may carry its own `status`
  * ('observed', 'forecast', 'estimated', 'not-reporting', 'unverified', ...).
  * A refresh that fails keeps the last good envelope and marks it delayed —
- * stale data is never relabelled as live.
+ * stale data is never relabelled as live. An envelope with no features and no
+ * failed refresh is never marked delayed for age alone: it keeps its own note.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -209,6 +210,13 @@ export function createSource({
       };
     }
     const age = Date.now() - envelope.fetchedAt;
+    // A source with ZERO features and no failed refresh has no data to go
+    // stale: envelopes here are request-driven (and disk-cached across
+    // restarts), so their age only says when a client last asked. Serve the
+    // envelope's own note ("No sensors reporting near the county — nearest
+    // 179 km away") as the standing state instead of an age-only DELAYED.
+    // A refresh that actually failed still reads delayed, empty or not.
+    if (!lastError && !envelope.features?.length) return envelope;
     if (age > staleAfterMs || (lastError && age > ttlMs)) {
       return {
         ...envelope,
