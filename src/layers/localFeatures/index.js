@@ -80,6 +80,7 @@ export function createLocalFeatureLayer({
   labelLimit = 40,
   fillAlpha = 0.12,
   include = () => true,
+  requiresKeyId = null,
   fetchImpl = fetchLocal,
 }) {
   let viewer = null;
@@ -90,6 +91,7 @@ export function createLocalFeatureLayer({
   let shown = 0;
   let lastUpdate = null;
   let lastError = null;
+  let notConfigured = false;
   let unsubscribeTown = null;
   const prefix = `${DETAILS_ID_PREFIX}${id}:`;
 
@@ -273,6 +275,7 @@ export function createLocalFeatureLayer({
     name,
     icon,
     source: sourceLabel,
+    ...(requiresKeyId ? { requiresKeyId } : {}),
     updateInterval,
 
     init(v) {
@@ -317,14 +320,23 @@ export function createLocalFeatureLayer({
           envelope.status === env.status &&
           dataSource?.entities?.values?.length > 0;
         envelope = env;
-        lastUpdate = Date.now();
-        lastError =
+        notConfigured = env.summary?.configured === false;
+        if (notConfigured) {
+          lastUpdate = null;
+          lastError =
+            (env.note && !/last successful update/i.test(env.note)
+              ? env.note
+              : null) || msg('NOT CONFIGURED');
+        } else if (env.status === 'unavailable') {
+          lastError = env.note || msg('Source unavailable');
+        } else if (env.status === 'delayed') {
+          lastUpdate = Date.now();
           // i18n-ignore: the Local panel is English-only county content.
-          env.status === 'unavailable' && env.fetchedAt == null
-            ? env.note || msg('Source unavailable')
-            : env.status === 'delayed'
-              ? `Delayed — ${env.note || 'last good data kept'}`
-              : null;
+          lastError = `Delayed — ${env.note || 'last good data kept'}`;
+        } else {
+          lastUpdate = Date.now();
+          lastError = null;
+        }
         if (!unchanged) draw();
         return true;
       } catch (error) {
@@ -346,6 +358,11 @@ export function createLocalFeatureLayer({
       if (dataSource) v?.dataSources?.remove(dataSource, true);
       dataSource = null;
       viewer = null;
+      envelope = null;
+      shown = 0;
+      lastUpdate = null;
+      lastError = null;
+      notConfigured = false;
     },
 
     /** Current envelope, for lists (County page, chat). */
@@ -365,6 +382,16 @@ export function createLocalFeatureLayer({
     },
 
     getStats() {
+      if (notConfigured) {
+        return {
+          count: 0,
+          lastUpdate: null,
+          error: lastError,
+          status: 'not-configured',
+          notConfigured: true,
+          keyRequired: Boolean(requiresKeyId),
+        };
+      }
       const quiet =
         !lastError && envelope && shown === 0 && envelope.note
           ? { status: 'empty', statusMessage: envelope.note }

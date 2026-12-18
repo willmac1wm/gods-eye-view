@@ -3668,5 +3668,7 @@
   "Change is measured from Google AlphaEarth satellite embeddings. Caution: the 2024→2025 step is inflated about 6× by a Google model change (v2.1), so the full 2017→2025 map reads as real change plus a model-bump offset; the 2017–2024 pairs are clean.": "變化由 Google AlphaEarth 衛星嵌入測得。注意：2024→2025 這一步因 Google 模型變更（v2.1）被放大了約 6 倍，因此完整的 2017→2025 地圖應理解為真實變化加上模型變更帶來的偏移；2017–2024 各年對是乾淨的。",
   "Per-pixel change in AlphaEarth satellite embeddings, 2017→2025. Stronger colour means more change.": "AlphaEarth 衛星嵌入的逐像素變化，2017→2025。顏色越強表示變化越大。",
   "Land Character 2025": "土地特徵 2025",
-  "Land Change 2017–2025": "土地變化 2017–2025"
+  "Land Change 2017–2025": "土地變化 2017–2025",
+  "County bird sightings and notable birds layer": "郡內賞鳥紀錄與值得關注的鳥類圖層",
+  "NOT CONFIGURED": "未設定"
 }

@@ -43,7 +43,10 @@ export function normalizeLayerLoading(layer = {}) {
     !stoppingInstallations &&
     (stats.unavailable === true ||
       stats.available === false ||
-      ['unavailable', 'offline', 'down', 'error'].includes(status));
+      stats.notConfigured === true ||
+      ['unavailable', 'offline', 'down', 'error', 'not-configured'].includes(
+        status,
+      ));
   const keyRequired = stats.keyRequired === true || stats.missingKey === true;
   const degraded = stats.degraded === true || Boolean(error);
   const accepted = Boolean(stats.lastUpdate) || count > 0;
