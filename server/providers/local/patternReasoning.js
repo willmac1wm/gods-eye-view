@@ -48,6 +48,22 @@
  * No key or switch off → a clean disabled/not-configured envelope and
  * every test still passes. NO live Gemini call happens unless a pass is
  * due, enabled, keyed and under every cap.
+ *
+ * Self-repair (Dec 18, 2026): a scheduled pass that is REFUSED by
+ * Gemini (HTTP 429/503 — the Dec 17, 2026 evening slot died on a
+ * single 429 when the configured model's per-day free-tier bucket
+ * was empty, and a one-shot manual retry 2.5 h later hit the same
+ * wall) no longer ends the slot. The scheduler retries the primary
+ * model with backoff inside a bounded window after the slot, then
+ * makes ONE attempt on a fallback model (GEMINI_PATTERN_FALLBACK_
+ * MODEL — quotas are per model, so one model's empty bucket is
+ * usually not the other's), and only when every attempt is refused
+ * posts one flag to the Dispatch Slack channel (inert unless a bot
+ * token is configured) and lets the /dispatch failure notice stand.
+ * Every attempt is recorded in the pattern store with the model it
+ * used. The daily dollar cap binds across all attempts combined —
+ * each attempt re-checks the same metering the first one did, and a
+ * budget refusal stops the ladder like any non-refusal outcome.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,6 +76,32 @@ const truthy = (v) => /^(1|true|yes|on)$/i.test(String(v ?? '').trim());
 function envNumber(raw, fallback) {
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/** Comma-separated millisecond delays from env; anything unusable
+ * falls back to the default ladder. Capped at 6 rungs so a typo
+ * cannot build an all-day retry loop. */
+function parseRetryDelaysMs(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '')
+    return [...PATTERN_RETRY_DELAYS_MS_DEFAULT];
+  const parts = String(raw)
+    .split(',')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isFinite(n) && n >= 0);
+  return parts.length
+    ? parts.slice(0, 6)
+    : [...PATTERN_RETRY_DELAYS_MS_DEFAULT];
+}
+
+/**
+ * Is this pass result a Gemini refusal the self-repair ladder may
+ * retry? Only the two transient/quota statuses: 429 (rate limit /
+ * quota bucket) and 503 (service unavailable). Everything else —
+ * a completed pass, the daily cap, the shared LLM budget, a config
+ * refusal, a timeout — ends the ladder where it stands.
+ */
+export function isRetryableRefusal(result) {
+  return /^gemini-http-(429|503)$/.test(String(result?.reason || ''));
 }
 
 export const PATTERN_MODEL_DEFAULT = 'gemini-4-carbon';
@@ -76,6 +118,29 @@ export const PATTERN_PASS_DEADLINE_MS_DEFAULT = 5 * 60 * 1000;
 /** At install, a missed slot this recent is reconstructed with a
  * catch-up pass; an older miss is recorded, not rebuilt. */
 export const PATTERN_CATCHUP_WINDOW_MS_DEFAULT = 2 * 3600 * 1000;
+/** The model a refused slot falls back to for one last attempt.
+ * Quotas are per model (the Dec 17, 2026 429 named a per-day,
+ * per-model free-tier bucket), so the fallback is the OTHER lite:
+ * when the primary's bucket is the empty one, the fallback's
+ * usually is not — and it refills daily either way. Env-driven
+ * (GEMINI_PATTERN_FALLBACK_MODEL) because the primary itself is
+ * chosen by env and has been switched by hand once already. */
+export const PATTERN_FALLBACK_MODEL_DEFAULT = 'gemini-3.5-flash-lite';
+/** Backoff ladder for a refused scheduled pass: retry the primary
+ * model at +5, +15 and +30 minutes (attempts land at +0, +5, +20,
+ * +50 minutes — the whole window is under an hour, far inside the
+ * 12 h gap between slots), then one fallback-model attempt. Worst
+ * case added cost on a refusal day: 3 extra calls in the usual
+ * ~$0.05 class, and only on days a refusal happens at all. */
+export const PATTERN_RETRY_DELAYS_MS_DEFAULT = [
+  5 * 60 * 1000,
+  15 * 60 * 1000,
+  30 * 60 * 1000,
+];
+/** Where the all-attempts-refused flag goes (Slack channel id for
+ * #cape-may-dispatch). The post itself is inert unless
+ * GEV_PATTERN_SLACK_BOT_TOKEN is configured. */
+export const PATTERN_SLACK_CHANNEL_DEFAULT = 'C0CSCCV3SNN';
 export const PATTERN_TIME_ZONE = 'America/New_York';
 export const PATTERN_NOTES_RETENTION_DAYS = 14;
 export const PATTERN_NOTES_MAX = 90;
@@ -121,6 +186,10 @@ export function patternConfig(env = process.env) {
     apiKey,
     model:
       String(env.GEMINI_PATTERN_MODEL || '').trim() || PATTERN_MODEL_DEFAULT,
+    fallbackModel:
+      String(env.GEMINI_PATTERN_FALLBACK_MODEL ?? '').trim() ||
+      PATTERN_FALLBACK_MODEL_DEFAULT,
+    retryDelaysMs: parseRetryDelaysMs(env.GEV_PATTERN_RETRY_DELAYS_MS),
     dailyUsdCap: envNumber(
       env.GEV_PATTERN_DAILY_USD_CAP,
       PATTERN_DAILY_USD_CAP_DEFAULT,
@@ -1263,7 +1332,14 @@ export function createPatternStore(dir) {
      * broadcast composer reads to say an edition did not publish
      * and why.
      */
-    recordAttempt({ at, ran, reason = null, error = null, notes = null }) {
+    recordAttempt({
+      at,
+      ran,
+      reason = null,
+      error = null,
+      notes = null,
+      model = null,
+    }) {
       const data = read(notesFile, {
         notes: [],
         lastPassAt: null,
@@ -1275,6 +1351,10 @@ export function createPatternStore(dir) {
         reason: ran ? null : String(reason || 'unknown'),
         error: error ? trunc(String(error), 200) : null,
         notes: typeof notes === 'number' ? notes : null,
+        // Which model the attempt used — with the self-repair
+        // ladder, a slot's LAST attempt may be the fallback
+        // model's, and the record must say so.
+        model: model ? String(model) : null,
       };
       write(notesFile, data);
       return data.lastAttempt;
@@ -1468,6 +1548,70 @@ export async function runPatternPass({
   }
 }
 
+// ------------------------------------------------------- Slack flag ----
+const slackSlotFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: PATTERN_TIME_ZONE,
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
+
+/**
+ * The self-repair ladder's last resort: one post to the Dispatch
+ * Slack channel when a scheduled slot's every attempt was refused,
+ * so a dead edition is heard about that evening instead of being
+ * discovered the next morning. The server had NO Slack posting path
+ * before this (the news wire is an external cron, not server code),
+ * so this is deliberately the smallest version: a single
+ * chat.postMessage call behind env config — inert (no token, no
+ * call, no error) unless GEV_PATTERN_SLACK_BOT_TOKEN is set, with
+ * the channel overridable via GEV_PATTERN_SLACK_CHANNEL. Never
+ * throws; the return says whether the flag actually landed.
+ */
+export async function postSlackPassFailure({
+  env = process.env,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  slotMs,
+  reason = 'unknown',
+  attempts = 0,
+  fallbackModel = null,
+} = {}) {
+  const token = String(env.GEV_PATTERN_SLACK_BOT_TOKEN || '').trim();
+  if (!token) return { posted: false, reason: 'not-configured' };
+  const channel =
+    String(env.GEV_PATTERN_SLACK_CHANNEL || '').trim() ||
+    PATTERN_SLACK_CHANNEL_DEFAULT;
+  const text =
+    `Cape May Dispatch: the ${slackSlotFormat.format(new Date(slotMs))} ET pattern pass ` +
+    `was refused by the AI service (${reason}) after ${attempts} attempt${attempts === 1 ? '' : 's'}` +
+    (fallbackModel
+      ? `, including one on the fallback model ${fallbackModel}`
+      : '') +
+    '. No edition published for this slot — /dispatch shows the failure notice.';
+  try {
+    const response = await fetchImpl('https://slack.com/api/chat.postMessage', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify({ channel, text }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const data = await response.json().catch(() => null);
+    if (response.ok && data?.ok) return { posted: true, channel };
+    return {
+      posted: false,
+      reason: data?.error || `slack-http-${response.status}`,
+    };
+  } catch (error) {
+    return { posted: false, reason: error?.message || String(error) };
+  }
+}
+
 // ------------------------------------------------- source + scheduling ----
 function noteToFeature(note) {
   return {
@@ -1565,9 +1709,12 @@ export function createPatternReasoning({
     },
   });
 
-  async function runPass(now = Date.now()) {
+  async function runPass(now = Date.now(), { model } = {}) {
     return runPatternPass({
-      env,
+      // The fallback attempt runs the identical pass on the other
+      // model: the model is env-chosen, so the override is an env
+      // with GEMINI_PATTERN_MODEL swapped — nothing else differs.
+      env: model ? { ...env, GEMINI_PATTERN_MODEL: model } : env,
       now,
       store,
       getConditions: state.deps.getConditions,
@@ -1592,12 +1739,15 @@ export function createPatternReasoning({
    *    429-heavy morning) left no trace in any record or log.
    * Never rejects: the timer chain re-arms off its return.
    */
-  async function runScheduledPass(now = Date.now(), { forSlot = null } = {}) {
+  async function runScheduledPass(
+    now = Date.now(),
+    { forSlot = null, model } = {},
+  ) {
     const deadlineMs = patternConfig(env).passDeadlineMs;
     let timer = null;
     try {
       const result = await Promise.race([
-        runPass(now),
+        runPass(now, { model }),
         new Promise((resolve) => {
           timer = setTimeout(
             () => resolve({ ran: false, reason: 'pass-timeout' }),
@@ -1612,6 +1762,7 @@ export function createPatternReasoning({
         reason: result?.ran ? null : result?.reason || 'unknown',
         error: result?.error || null,
         notes: Array.isArray(result?.notes) ? result.notes.length : null,
+        model: model || patternConfig(env).model,
       });
       if (!result?.ran)
         console.warn(
@@ -1628,6 +1779,7 @@ export function createPatternReasoning({
           ran: false,
           reason: 'error',
           error: error?.message || String(error),
+          model: model || patternConfig(env).model,
         });
       } catch {
         // The store itself is unwritable; the log line is the record.
@@ -1637,6 +1789,80 @@ export function createPatternReasoning({
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  const retrySleep = (ms) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(resolve, Math.max(0, ms));
+      timer.unref?.();
+    });
+
+  /**
+   * One scheduled slot, self-repairing (Dec 18, 2026). The first
+   * attempt runs on the primary model; while the outcome is a
+   * retryable refusal (Gemini 429/503) the ladder retries the
+   * primary on the configured backoff, then makes ONE attempt on
+   * the fallback model, and only when the ladder is exhausted
+   * posts the Slack flag and returns the refusal — the /dispatch
+   * failure notice the composer derives from the attempt record
+   * stands. Any other outcome (a completed pass, the daily cap,
+   * the shared budget, a timeout, a config refusal) ends the
+   * ladder immediately: those are not refusals a retry can cure,
+   * and the budget ones must stop the slot, not spend around it.
+   *
+   * Every attempt goes through runScheduledPass, so every attempt
+   * is recorded against the SLOT (forSlot) with the model it used,
+   * while a pass that lands writes its own record at its actual
+   * time — a retry that succeeds at +20 minutes composes an
+   * edition labelled with that real pass time. No attempt starts
+   * at or after the next slot: when the next slot arrives it runs
+   * as itself, and a ladder cut off by that boundary does not
+   * flag — the new slot's own outcome supersedes the old one.
+   * Never rejects.
+   */
+  async function runSlotWithRetries(slotMs, { firstNow = Date.now() } = {}) {
+    const config = patternConfig(env);
+    const nextSlot = nextPassAt(slotMs, config.times);
+    let attempts = 0;
+    let result = await runScheduledPass(firstNow, { forSlot: slotMs });
+    attempts += 1;
+    if (result?.ran || !isRetryableRefusal(result)) return result;
+    for (const delay of config.retryDelaysMs) {
+      if (Date.now() + delay >= nextSlot) return result;
+      await retrySleep(delay);
+      if (Date.now() >= nextSlot) return result;
+      result = await runScheduledPass(Date.now(), { forSlot: slotMs });
+      attempts += 1;
+      if (result?.ran || !isRetryableRefusal(result)) return result;
+    }
+    let fallbackTried = false;
+    if (config.fallbackModel && config.fallbackModel !== config.model) {
+      if (Date.now() >= nextSlot) return result;
+      fallbackTried = true;
+      result = await runScheduledPass(Date.now(), {
+        forSlot: slotMs,
+        model: config.fallbackModel,
+      });
+      attempts += 1;
+      if (result?.ran || !isRetryableRefusal(result)) return result;
+    }
+    const flag = await postSlackPassFailure({
+      env,
+      fetchImpl: state.deps.slackFetch,
+      slotMs,
+      reason: result?.reason || 'unknown',
+      attempts,
+      fallbackModel: fallbackTried ? config.fallbackModel : null,
+    });
+    if (flag.posted)
+      console.warn(
+        `[PatternReasoning] slot ${new Date(slotMs).toISOString()} refused on all ${attempts} attempt(s); flagged in Slack (${flag.channel}).`,
+      );
+    else
+      console.warn(
+        `[PatternReasoning] slot ${new Date(slotMs).toISOString()} refused on all ${attempts} attempt(s); Slack flag not posted (${flag.reason}).`,
+      );
+    return result;
   }
 
   /** Arm the twice-daily timer (eventLog idiom: once per process,
@@ -1653,9 +1879,14 @@ export function createPatternReasoning({
     };
     const tick = async () => {
       try {
-        await runScheduledPass(Date.now());
+        const now = Date.now();
+        // The slot this tick serves: the ladder keys every attempt
+        // to it, so the record (and the Dispatch failure notice)
+        // names the slot, not whichever retry happened to run last.
+        const slot = lastScheduledSlotAt(now, patternConfig(env).times);
+        await runSlotWithRetries(slot ?? now, { firstNow: now });
       } catch {
-        // runScheduledPass records its own failures and never
+        // runSlotWithRetries records its own failures and never
         // rejects by contract; the chain re-arms regardless.
       }
       arm();
@@ -1687,10 +1918,18 @@ export function createPatternReasoning({
       console.warn(
         `[PatternReasoning] pass slot ${new Date(missed.slot).toISOString()} was missed while the service was down; running a catch-up pass.`,
       );
-      void runScheduledPass(now, { forSlot: missed.slot });
+      // A catch-up is the slot's own pass, run late — it gets the
+      // same self-repair ladder a tick-fired slot gets.
+      void runSlotWithRetries(missed.slot, { firstNow: now });
     }
     return true;
   }
 
-  return { source, runPass, install, store };
+  return {
+    source,
+    runPass,
+    install,
+    store,
+    runScheduledSlot: runSlotWithRetries,
+  };
 }
