@@ -1488,6 +1488,7 @@
   "civil-flights": {
     "exports": ["./layers/flights"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/data/headingDegrees.js",
       "src/i18n/marker.js",
       "src/cyberSonar.js",
@@ -3064,6 +3065,7 @@
       "./standalone/catalog"
     ],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/sources/adsbFields.js",
       "src/data/headingDegrees.js",
       "src/data/distanceFormat.js",
@@ -4431,6 +4433,7 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/data/feedState.js",
       "src/loadingFeedback.js",
       "src/sources/adsbFields.js",
@@ -5418,6 +5421,11 @@
       "pbf",
       "mgrs"
     ]
+  },
+  "flight-level-rule": {
+    "exports": ["./data/flight-level-rule"],
+    "modules": ["src/data/flightLevelRule.js"],
+    "external": []
   },
   "layer-lifecycle": {
     "exports": ["./data/lifecycle"],

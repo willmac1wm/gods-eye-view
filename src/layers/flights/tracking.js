@@ -27,6 +27,7 @@ import {
   CYAN_TRANSPARENT,
 } from './policy.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
+import { heightsArePressure } from '../../data/flightLevelRule.js';
 
 export function createTracking({
   flightState,
@@ -762,7 +763,9 @@ export function createTracking({
     const quantity = (value, unit) =>
       `${formatNumber(value, { useGrouping: false })} ${unitLabel(unit)}`;
     const fl =
-      altFt >= 18000 ? `FL${Math.round(altFt / 100)}` : quantity(altFt, 'ft');
+      altFt >= 18000 && heightsArePressure()
+        ? `FL${Math.round(altFt / 100)}`
+        : quantity(altFt, 'ft');
     const spd = info.velocity
       ? quantity(Math.round(info.velocity * 1.944), 'kts')
       : '';
