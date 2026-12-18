@@ -23,6 +23,7 @@ import {
   fetchMetarHistory,
   fetchTafReports,
   fitSummary,
+  isRetryableRefusal,
   lastScheduledSlotAt,
   missedSlotAction,
   nextPassAt,
@@ -32,11 +33,18 @@ import {
   parseNdbcSeries,
   parsePatternNotes,
   PATTERN_DROPPED_REASONS_MAX,
+  PATTERN_FALLBACK_MODEL_DEFAULT,
+  PATTERN_RETRY_DELAYS_MS_DEFAULT,
   PATTERN_SYSTEM_PROMPT,
   patternConfig,
+  postSlackPassFailure,
   runPatternPass,
   summarizeStationSeries,
 } from './patternReasoning.js';
+import {
+  composeIfNewPass,
+  createBroadcastStore,
+} from './dailyBroadcast.js';
 
 const NOW = Date.parse('2026-12-14T21:30:00Z'); // 16:30 EST
 
@@ -1010,7 +1018,17 @@ test('store: recordAttempt persists the attempt and preserves the pass', () => {
     reason: null,
     error: null,
     notes: 2,
+    model: null,
   });
+  // An attempt names the model it used (the self-repair ladder's
+  // fallback attempt must not masquerade as the primary's).
+  store.recordAttempt({
+    at: NOW + 36 * 3600e3,
+    ran: false,
+    reason: 'gemini-http-429',
+    model: 'gemini-3.5-flash-lite',
+  });
+  assert.equal(store.lastAttempt().model, 'gemini-3.5-flash-lite');
 });
 
 // -------------------------------------------------------------- the pass ----
@@ -1371,4 +1389,225 @@ test('scheduler: a covered slot installs quietly', async () => {
   });
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(service.store.lastAttempt(), null);
+});
+
+// ---------------------------------------------------------- self-repair ----
+// The Dec 17, 2026 evening slot died on ONE 429: the pass tried
+// once, the refusal was the end of it, and the edition never
+// existed. These tests pin the ladder that replaced that: retry
+// the primary with backoff, one fallback-model attempt, and a
+// Slack flag only when every attempt was refused.
+
+test('config: fallback model and retry ladder are env-driven', () => {
+  const base = patternConfig(READY_ENV);
+  assert.equal(base.fallbackModel, PATTERN_FALLBACK_MODEL_DEFAULT);
+  assert.equal(base.fallbackModel, 'gemini-3.5-flash-lite');
+  assert.deepEqual(base.retryDelaysMs, PATTERN_RETRY_DELAYS_MS_DEFAULT);
+  const custom = patternConfig({
+    ...READY_ENV,
+    GEMINI_PATTERN_FALLBACK_MODEL: 'gemini-other',
+    GEV_PATTERN_RETRY_DELAYS_MS: '1000, 2000',
+  });
+  assert.equal(custom.fallbackModel, 'gemini-other');
+  assert.deepEqual(custom.retryDelaysMs, [1000, 2000]);
+  // Garbage in the delays env falls back to the default ladder,
+  // never to an empty or runaway one.
+  assert.deepEqual(
+    patternConfig({ ...READY_ENV, GEV_PATTERN_RETRY_DELAYS_MS: 'soon' })
+      .retryDelaysMs,
+    PATTERN_RETRY_DELAYS_MS_DEFAULT,
+  );
+});
+
+test('isRetryableRefusal: only Gemini 429/503 qualify', () => {
+  assert.equal(isRetryableRefusal({ ran: false, reason: 'gemini-http-429' }), true);
+  assert.equal(isRetryableRefusal({ ran: false, reason: 'gemini-http-503' }), true);
+  assert.equal(isRetryableRefusal({ ran: false, reason: 'gemini-http-500' }), false);
+  assert.equal(isRetryableRefusal({ ran: false, reason: 'feature-daily-cap' }), false);
+  assert.equal(isRetryableRefusal({ ran: false, reason: 'pass-timeout' }), false);
+  assert.equal(isRetryableRefusal({ ran: true }), false);
+  assert.equal(isRetryableRefusal(null), false);
+});
+
+test('slack flag: inert without a token, one post with one', async () => {
+  let calls = 0;
+  const countingFetch = async () => {
+    calls += 1;
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  const inert = await postSlackPassFailure({
+    env: {},
+    fetchImpl: countingFetch,
+    slotMs: NOW,
+    reason: 'gemini-http-429',
+    attempts: 4,
+  });
+  assert.deepEqual(inert, { posted: false, reason: 'not-configured' });
+  assert.equal(calls, 0);
+
+  let seen = null;
+  const posted = await postSlackPassFailure({
+    env: { GEV_PATTERN_SLACK_BOT_TOKEN: 'test-token' },
+    fetchImpl: async (url, init) => {
+      seen = { url, init };
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    slotMs: NOW,
+    reason: 'gemini-http-429',
+    attempts: 4,
+    fallbackModel: 'gemini-3.5-flash-lite',
+  });
+  assert.equal(posted.posted, true);
+  assert.equal(posted.channel, 'C0CSCCV3SNN');
+  assert.equal(seen.url, 'https://slack.com/api/chat.postMessage');
+  assert.equal(seen.init.headers.Authorization, 'Bearer test-token');
+  const body = JSON.parse(seen.init.body);
+  assert.equal(body.channel, 'C0CSCCV3SNN');
+  assert.match(body.text, /gemini-http-429/);
+  assert.match(body.text, /4 attempts/);
+  assert.match(body.text, /fallback model gemini-3\.5-flash-lite/);
+
+  // A Slack-side refusal is reported, never thrown.
+  const refused = await postSlackPassFailure({
+    env: { GEV_PATTERN_SLACK_BOT_TOKEN: 'test-token' },
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: false, error: 'channel_not_found' }),
+    }),
+    slotMs: NOW,
+    reason: 'gemini-http-503',
+    attempts: 1,
+  });
+  assert.deepEqual(refused, { posted: false, reason: 'channel_not_found' });
+});
+
+function ladderDeps(geminiFetch, extra = {}) {
+  return {
+    getConditions: async () => CONDITIONS,
+    getAlerts: async () => ALERTS,
+    getNews: async () => [],
+    fetchJsonImpl: async (url) => {
+      if (url.includes('aviationweather')) return METAR_ROWS;
+      if (url.endsWith('maplayers.json'))
+        return {
+          maplayers: {
+            geojson: Array.from({ length: 25 }, (_, i) => `p${i}`),
+          },
+        };
+      return url.endsWith('p0') ? MESO_NEW : MESO_OLD;
+    },
+    fetchTextImpl: async () => NDBC_TEXT,
+    geminiFetch,
+    ...extra,
+  };
+}
+
+async function waitFor(condition, timeoutMs = 8000) {
+  const start = Date.now();
+  for (;;) {
+    if (condition()) return;
+    if (Date.now() - start > timeoutMs)
+      throw new Error('condition not met in time');
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+test('self-repair: a 429 then success publishes the edition', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-retry-'));
+  let geminiCalls = 0;
+  const service = createPatternReasoning({
+    env: { ...READY_ENV, GEV_PATTERN_RETRY_DELAYS_MS: '10,10' },
+    storeDir: dir,
+    deps: ladderDeps(async () => {
+      geminiCalls += 1;
+      if (geminiCalls === 1)
+        return { ok: false, status: 429, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => GEMINI_REPLY };
+    }),
+  });
+  const slot = Date.now() - 60e3;
+  void service.runScheduledSlot(slot);
+  // The retry lands a real pass, recorded against the slot.
+  await waitFor(() => service.store.lastPassAt() !== null);
+  assert.equal(geminiCalls, 2);
+  const attempt = service.store.lastAttempt();
+  assert.equal(attempt.at, slot);
+  assert.equal(attempt.ran, true);
+  assert.equal(attempt.model, 'gemini-4-carbon');
+  // …and the composer publishes the slot's edition from that pass.
+  const bdir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-broadcast-retry-'));
+  const edition = composeIfNewPass({
+    patternDir: dir,
+    store: createBroadcastStore(bdir),
+    now: Date.now(),
+  });
+  assert.ok(edition);
+  assert.equal(edition.headline, 'Front crossed the county this evening');
+});
+
+test('self-repair: all refusals exhaust the ladder, fall back once, flag Slack', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-retry-'));
+  const geminiUrls = [];
+  const slackCalls = [];
+  const service = createPatternReasoning({
+    env: {
+      ...READY_ENV,
+      GEV_PATTERN_RETRY_DELAYS_MS: '10,10',
+      GEV_PATTERN_SLACK_BOT_TOKEN: 'test-token',
+    },
+    storeDir: dir,
+    deps: ladderDeps(
+      async (url) => {
+        geminiUrls.push(url);
+        return { ok: false, status: 429, json: async () => ({}) };
+      },
+      {
+        slackFetch: async (url, init) => {
+          slackCalls.push({ url, init });
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        },
+      },
+    ),
+  });
+  const slot = Date.now() - 60e3;
+  const result = await service.runScheduledSlot(slot);
+  assert.equal(result.ran, false);
+  assert.equal(result.reason, 'gemini-http-429');
+  // Primary: first attempt + 2 ladder retries; then ONE fallback
+  // attempt, on the fallback model's URL.
+  assert.equal(geminiUrls.length, 4);
+  assert.ok(geminiUrls.slice(0, 3).every((u) => u.includes('gemini-4-carbon')));
+  assert.ok(geminiUrls[3].includes('gemini-3.5-flash-lite'));
+  // No pass was written; the slot's record is the fallback attempt's
+  // refusal, naming the fallback model.
+  assert.equal(service.store.lastPassAt(), null);
+  const attempt = service.store.lastAttempt();
+  assert.equal(attempt.at, slot);
+  assert.equal(attempt.ran, false);
+  assert.equal(attempt.reason, 'gemini-http-429');
+  assert.equal(attempt.model, 'gemini-3.5-flash-lite');
+  // Exactly one Slack flag, to the Dispatch channel.
+  assert.equal(slackCalls.length, 1);
+  const body = JSON.parse(slackCalls[0].init.body);
+  assert.equal(body.channel, 'C0CSCCV3SNN');
+  assert.match(body.text, /4 attempts/);
+});
+
+test('self-repair: a non-refusal outcome ends the ladder at once', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-retry-'));
+  let geminiCalls = 0;
+  const service = createPatternReasoning({
+    env: { ...READY_ENV, GEV_PATTERN_RETRY_DELAYS_MS: '10,10' },
+    storeDir: dir,
+    deps: ladderDeps(async () => {
+      geminiCalls += 1;
+      // A 500 is a failure, not a retryable refusal: no ladder.
+      return { ok: false, status: 500, json: async () => ({}) };
+    }),
+  });
+  const result = await service.runScheduledSlot(Date.now() - 60e3);
+  assert.equal(result.ran, false);
+  assert.equal(result.reason, 'gemini-http-500');
+  assert.equal(geminiCalls, 1);
 });
