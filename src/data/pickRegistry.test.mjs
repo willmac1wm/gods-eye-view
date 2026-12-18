@@ -17,6 +17,11 @@ import {
   isOwnedByOtherLayer,
   resolvePickId,
   pickContact,
+  registerClickClaim,
+  unregisterClickClaim,
+  clickCard,
+  setClickCardHitTest,
+  isUnderOtherCard,
 } from './pickRegistry.js';
 
 // ---------------------------------------------------------------------------
@@ -215,5 +220,60 @@ test('touch picking tolerates unavailable or failing drill support and preserves
       pickContact({ pick: () => undefined, drillPick }, { x: 1, y: 1 }),
       undefined,
     );
+  }
+});
+
+test('fallback click claims run only after normal foreground claims', () => {
+  const event = (x) => ({ screenPosition: { x, y: 5 } });
+  const order = [];
+  registerClickClaim(
+    'traffic',
+    () => {
+      order.push('traffic');
+      return { sourceId: 'traffic', entryId: 'seg-1' };
+    },
+    { priority: 'fallback' },
+  );
+  registerClickClaim('cctv', (click) => {
+    order.push('cctv');
+    return click.screenPosition.x === 4
+      ? { sourceId: 'cctv', entryId: 'cam-1' }
+      : null;
+  });
+  try {
+    // Foreground claim wins even though fallback registered first.
+    assert.deepEqual(clickCard(event(4)), {
+      sourceId: 'cctv',
+      entryId: 'cam-1',
+    });
+    assert.deepEqual(order, ['cctv']);
+    assert.equal(isUnderOtherCard(event(4), ['flights']), true);
+    assert.equal(isUnderOtherCard(event(4), ['cctv']), false);
+
+    // When foreground returns null, fallback claims the click.
+    order.length = 0;
+    assert.deepEqual(clickCard(event(9)), {
+      sourceId: 'traffic',
+      entryId: 'seg-1',
+    });
+    assert.deepEqual(order, ['cctv', 'traffic']);
+
+    // Painted overlay cards beat both foreground and fallback claims.
+    setClickCardHitTest(() => ({ sourceId: 'flights', entryId: 'f-1' }));
+    order.length = 0;
+    assert.deepEqual(clickCard(event(4)), {
+      sourceId: 'flights',
+      entryId: 'f-1',
+    });
+    assert.deepEqual(order, []);
+    setClickCardHitTest(null);
+
+    // Unregister removes fallback claim cleanly.
+    unregisterClickClaim('traffic');
+    assert.equal(clickCard(event(9)), null);
+  } finally {
+    setClickCardHitTest(null);
+    unregisterClickClaim('traffic');
+    unregisterClickClaim('cctv');
   }
 });

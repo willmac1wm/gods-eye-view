@@ -1,4 +1,12 @@
 import { SceneDirector } from '../scenes/director.js';
+import { getSelectedEntityContext } from '../data/contextStore.js';
+import { LAYER_RESTORE_ORIGINS } from '../data/layerState.js';
+import { worldClock } from '../time/worldClock.js';
+import { createSmartLayersController } from '../smartLayers/controller.js';
+import {
+  isCoreSmartLayersPaused,
+  observeCoreSmartLayersPause,
+} from './smartLayersPause.js';
 import { shouldShowFirstRun } from '../firstRunExperience.js';
 import { initLocalShell } from '../local/shell.js';
 import { initAnnotations } from '../annotations/index.js';
@@ -26,6 +34,54 @@ import {
   releaseContinuousRender,
 } from '../renderGovernor.js';
 
+const RAD_TO_DEG = 180 / Math.PI;
+
+function adaptCesiumCameraForSmartLayers(viewer) {
+  const camera = viewer?.camera;
+  return {
+    get flying() {
+      return Boolean(camera?._currentFlight);
+    },
+    pose() {
+      const carto = camera?.positionCartographic;
+      if (!carto) return null;
+      return {
+        lat: carto.latitude * RAD_TO_DEG,
+        lon: carto.longitude * RAD_TO_DEG,
+        height: carto.height,
+      };
+    },
+    viewRectangle() {
+      const rect = camera?.computeViewRectangle?.();
+      if (!rect) return null;
+      return {
+        west: rect.west * RAD_TO_DEG,
+        south: rect.south * RAD_TO_DEG,
+        east: rect.east * RAD_TO_DEG,
+        north: rect.north * RAD_TO_DEG,
+      };
+    },
+    on(event, listener) {
+      const signal =
+        event === 'moveStart'
+          ? camera?.moveStart
+          : event === 'moveEnd'
+            ? camera?.moveEnd
+            : event === 'changed'
+              ? camera?.changed
+              : null;
+      if (!signal || typeof signal.addEventListener !== 'function') {
+        return () => {};
+      }
+      const remove = signal.addEventListener(listener);
+      return () => {
+        if (typeof remove === 'function') remove();
+        else signal.removeEventListener?.(listener);
+      };
+    },
+  };
+}
+
 /** Attach scene tools, rendering listeners and the application debug handle. */
 export function createApplicationTools({
   scene,
@@ -37,6 +93,7 @@ export function createApplicationTools({
   startChrome,
   onSceneDirector,
   sceneDataPacks,
+  smartLayers = false,
   signal,
   defer,
 }) {
@@ -61,6 +118,81 @@ export function createApplicationTools({
     }),
   );
   onSceneDirector?.(sceneDirector);
+  let smartLayersController = null;
+  if (smartLayers) {
+    const smartHost = typeof smartLayers === 'object' ? smartLayers : {};
+    const hasRealShareState = () =>
+      Boolean(
+        styleManager._initialShareState &&
+        styleManager._initialShareState.layerOrigin !==
+          LAYER_RESTORE_ORIGINS.local,
+      );
+    let initialSharePending = hasRealShareState();
+    const isCorePaused = () =>
+      isCoreSmartLayersPaused({
+        doc: document,
+        styleManager,
+        sceneDirector,
+        openingPlaying: smartHost.openingPlaying,
+        isSpotlightActive: smartHost.isSpotlightActive,
+        isEmbeddedInline,
+        initialSharePending: () => initialSharePending,
+      });
+    const protectedLayerIds = () => {
+      const ids = new Set();
+      const selected = getSelectedEntityContext({ dataManager });
+      if (selected?.layerId) ids.add(selected.layerId);
+      return ids;
+    };
+    smartLayersController = createSmartLayersController({
+      manager: dataManager,
+      camera: adaptCesiumCameraForSmartLayers(viewer),
+      clock: worldClock,
+      paused: isCorePaused,
+      selectionLayerId: protectedLayerIds,
+      startLayerIds: styleManager._shareRestoration?._startLayers ?? [],
+      hasShareState: hasRealShareState,
+      host: smartHost,
+    });
+    const onInitialShareSettled = () => {
+      initialSharePending = false;
+      smartLayersController.notifyInitialShareRestoreSettled();
+    };
+    const onNavShareSettled = (event) => {
+      const detail = event?.detail;
+      const isShare =
+        typeof detail?.dormantShare === 'boolean'
+          ? detail.dormantShare
+          : detail?.layerOrigin !== LAYER_RESTORE_ORIGINS.local;
+      smartLayersController.notifyNavigationRestoreSettled({ isShare });
+    };
+    const onGlobeReset = () => {
+      smartLayersController.notifyGlobeReset();
+    };
+    void Promise.resolve(styleManager.initialRestorePromise).finally(
+      onInitialShareSettled,
+    );
+    window.addEventListener(
+      'gev:share-navigation-restore-settled',
+      onNavShareSettled,
+    );
+    window.addEventListener('gev:globe-reset', onGlobeReset);
+    const stopCorePauseObservers = observeCoreSmartLayersPause({
+      doc: document,
+      subscribeOpeningState: smartHost.subscribeOpeningState,
+      subscribeSpotlight: smartHost.subscribeSpotlight,
+      onChange: () => smartLayersController.syncPause(),
+    });
+    defer(() => {
+      stopCorePauseObservers();
+      window.removeEventListener(
+        'gev:share-navigation-restore-settled',
+        onNavShareSettled,
+      );
+      window.removeEventListener('gev:globe-reset', onGlobeReset);
+      smartLayersController.destroy();
+    });
+  }
   const annotations = initAnnotations({
     viewer,
     tileset,
@@ -230,6 +362,7 @@ export function createApplicationTools({
     tileset,
     dataManager,
     sceneDirector,
+    smartLayersController,
     mapStackController,
     annotations,
     weatherEffects,
@@ -270,5 +403,5 @@ export function createApplicationTools({
       signal,
     }),
   );
-  return { sceneDirector, annotations, voiceCommands };
+  return { sceneDirector, smartLayersController, annotations, voiceCommands };
 }

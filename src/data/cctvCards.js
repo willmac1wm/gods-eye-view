@@ -360,8 +360,11 @@ export function createCctvThumbnailOverlayEntry({
   pinned = false,
   active = false,
   gapPx = 16,
+  ambientFadeStartM = CCTV_CARD_FADE_START_M,
+  ambientFadeEndM = CCTV_CARD_FADE_END_M,
 } = {}) {
   const hostGap = Math.max(14, (Number(gapPx) || 14) + 6);
+  const ambient = !pinned && !active;
   return {
     id,
     position,
@@ -384,8 +387,8 @@ export function createCctvThumbnailOverlayEntry({
     maxDistance: FADE_DISTANCE_M,
     distanceFadeStartRatio: 0.7,
     altitudeScale: CCTV_THUMBNAIL_ALTITUDE_SCALE,
-    altitudeFadeStart: CCTV_CARD_FADE_START_M,
-    altitudeFadeEnd: CCTV_CARD_FADE_END_M,
+    altitudeFadeStart: ambient ? ambientFadeStartM : CCTV_CARD_FADE_START_M,
+    altitudeFadeEnd: ambient ? ambientFadeEndM : CCTV_CARD_FADE_END_M,
     edgeFade: 'keyhole',
     horizonCull: true,
     terrainOcclusion: false,

@@ -231,3 +231,8 @@ export function outsideNoSimulationZones(coordinates) {
   if (run.length >= 2) runs.push(run);
   return runs;
 }
+
+/** Geometry identity excludes heights, flow and snapshot/collection ordering. */
+export function roadIdentity(road) {
+  return `${road.directFlow ? 'tomtom' : 'osm'}:${road.type}:${road.oneway}:${road.coords.map(([lon, lat]) => `${lon.toFixed(7)},${lat.toFixed(7)}`).join(';')}`;
+}

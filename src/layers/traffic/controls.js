@@ -129,7 +129,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         layerState._showDots = params.dots;
         // Hidden dots are kept, so showing them again is instant.
         if (layerState._enabled && layerState._pointCollection)
-          layerState._pointCollection.show = params.dots;
+          layerState._pointCollection.show =
+            params.dots && (layerState._detailOpacity ?? 1) > 0.02;
         parts.animation.syncRenderDemand();
         layerState._viewer?.scene?.requestRender?.();
       }
@@ -280,6 +281,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       if (
         !layerState._enabled ||
         !layerState._showDots ||
+        (layerState._detailOpacity ?? 1) < 0.5 ||
         layerState._dots.length === 0
       )
         return [];

@@ -290,3 +290,33 @@ test('planFrameCachePrune: default cap is the exported cache bound', () => {
   // Oldest stamps go first.
   assert.deepEqual(drops.sort(), ['cam-000', 'cam-001', 'cam-002', 'cam-003', 'cam-004']);
 });
+
+test('createCctvThumbnailOverlayEntry honors optional ambient fade altitude overrides', () => {
+  const frameSlot = createFrameSlot();
+  const base = {
+    id: 'cam-1',
+    position: { x: 1, y: 2, z: 3 },
+    title: 'Market St',
+    frameSlot,
+  };
+  const def = createCctvThumbnailOverlayEntry(base);
+  assert.equal(def.altitudeFadeStart, CCTV_CARD_FADE_START_M);
+  assert.equal(def.altitudeFadeEnd, CCTV_CARD_FADE_END_M);
+
+  const custom = createCctvThumbnailOverlayEntry({
+    ...base,
+    ambientFadeStartM: 3_200,
+    ambientFadeEndM: 4_200,
+  });
+  assert.equal(custom.altitudeFadeStart, 3_200);
+  assert.equal(custom.altitudeFadeEnd, 4_200);
+
+  const active = createCctvThumbnailOverlayEntry({
+    ...base,
+    active: true,
+    ambientFadeStartM: 3_200,
+    ambientFadeEndM: 4_200,
+  });
+  assert.equal(active.altitudeFadeStart, CCTV_CARD_FADE_START_M);
+  assert.equal(active.altitudeFadeEnd, CCTV_CARD_FADE_END_M);
+});
