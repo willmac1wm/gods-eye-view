@@ -3,10 +3,14 @@ import { LAUNCH_PAD_ZONE_RADIUS_M } from './policy.js';
 
 export function createLaunchPad({
   state: layerState,
-  services,
+  services = {},
   parts,
   source,
 }) {
+  // Its frame work runs on update frames only (renderGovernor.js).
+  const isUpdateFrame = services.render?.isUpdateFrame
+    ? () => services.render.isUpdateFrame('rocket-launches')
+    : () => true;
   function hideLaunchPadZone() {
     if (layerState._launchPadZonePrimitive)
       layerState._launchPadZonePrimitive.show = false;
@@ -99,6 +103,7 @@ export function createLaunchPad({
     if (!layerState._viewer || layerState._launchPadZoneRemover) return;
     layerState._launchPadZoneRemover =
       layerState._viewer.scene.preRender.addEventListener(() => {
+        if (!isUpdateFrame()) return;
         if (!layerState._enabled || !layerState._dataSource?.show) {
           hideLaunchPadZone();
           return;

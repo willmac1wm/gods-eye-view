@@ -39,6 +39,7 @@ import {
   governorRequestRender,
   holdContinuousRender,
   installRenderGovernor,
+  isUpdateFrame,
   releaseContinuousRender,
   uninstallRenderGovernor,
 } from '../../renderGovernor.js';
@@ -201,6 +202,7 @@ function harness(
   globalThis.window = new EventTarget();
 
   const preRender = new Cesium.Event();
+  const preUpdate = new Cesium.Event();
   const cameraChanged = new Cesium.Event();
   const viewer = {
     camera: {
@@ -228,6 +230,7 @@ function harness(
       maximumRenderTimeChange: 0,
       requestRender() {},
       preRender,
+      preUpdate,
       primitives: {
         add(primitive) {
           primitives.push(primitive);
@@ -275,6 +278,7 @@ function harness(
         governorRequestRender,
         holdContinuousRender,
         releaseContinuousRender,
+        isUpdateFrame,
       },
       sprites: {
         registerSpriteCollection: (id, collection) =>
@@ -942,6 +946,7 @@ test('two layers built from the factory share no state', async (t) => {
         governorRequestRender,
         holdContinuousRender,
         releaseContinuousRender,
+        isUpdateFrame,
       },
       sprites: {
         registerSpriteCollection() {},
@@ -1108,6 +1113,64 @@ test('a parked fleet that keeps reporting the same position stops asking for fra
     1,
     'only the vehicle that actually moved is animating',
   );
+});
+
+test('moving, the vehicles update on every frame, whatever rate another owner holds at', async (t) => {
+  const app = harness(t);
+  const start = Date.now();
+  const latOf = (entry) =>
+    Cesium.Math.toDegrees(
+      Cesium.Cartographic.fromCartesian(entry.marker.position).latitude,
+    );
+  app.serve('mbta', () => ({
+    status: 200,
+    body: snapshot(
+      'mbta',
+      'MBTA',
+      [vehicle('bus-1', 42.36, -71.06, reported())],
+      { fetchedAt: Date.now() },
+    ),
+  }));
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.frame();
+  app.advance(TRANSIT_POLL_MS);
+  app.serve('mbta', () => ({
+    status: 200,
+    body: snapshot(
+      'mbta',
+      'MBTA',
+      [vehicle('bus-1', 42.362, -71.06, reported())],
+      { fetchedAt: Date.now() },
+    ),
+  }));
+  await app.layer.update();
+  const firstFixAt = start - AGE_MS;
+  app.run(firstFixAt + LAG_MS + TRANSIT_POLL_MS / 4 - Date.now());
+  assert.ok(app.holds().includes('transit'), 'moving: held');
+  assert.equal(app.viewer.targetFrameRate, 60, "the map: the user's rate");
+  const [bus] = app.vehicles();
+  // Held with no rate: every frame is an update frame.
+  app.viewer.scene.preUpdate.raiseEvent({ now: 0, dt: 1 / 60 });
+  app.advance(16);
+  app.frame();
+  const first = latOf(bus);
+  app.viewer.scene.preUpdate.raiseEvent({ now: 16, dt: 1 / 60 });
+  app.advance(16);
+  app.frame();
+  assert.notEqual(latOf(bus), first, 'it moves on the next frame');
+  // Flights updating 30 times a second leave it as it is: on a frame that is
+  // not theirs it still moves.
+  holdContinuousRender('flights', { updateFps: 30 });
+  app.viewer.scene.preUpdate.raiseEvent({ now: 1000, dt: 1 / 60 });
+  app.frame();
+  const updated = latOf(bus);
+  app.viewer.scene.preUpdate.raiseEvent({ now: 1016, dt: 1 / 60 });
+  assert.equal(isUpdateFrame('flights'), false);
+  app.advance(500);
+  app.frame();
+  assert.notEqual(latOf(bus), updated, "it moves on the flights' off frame");
+  releaseContinuousRender('flights');
 });
 test('the last vehicle leaving mid-segment takes the render hold with it', async (t) => {
   const app = harness(t);

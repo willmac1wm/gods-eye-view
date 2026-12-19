@@ -2,6 +2,10 @@ import { recordWorkSlice } from '../sources/phaseTiming.js';
 import { ringCentroid } from '../sources/featureGeometry.js';
 import * as Cesium from 'cesium';
 import { showOsmCredit, hideOsmCredit } from '../data/dataCredits.js';
+import { updateFrameNow } from '../renderGovernor.js';
+
+/** The annotations' flowing dashes run on their own update frames. */
+const annotationsFlowNow = () => updateFrameNow('annotations');
 
 /**
  * World-space annotation renderer (Direction A).
@@ -515,6 +519,7 @@ export function createWorldAnnotationRenderer(viewer) {
             material: new FlowMaterialProperty(
               PALETTE[anno.color] || PALETTE.primary,
               () => anno.alpha ?? 1,
+              annotationsFlowNow,
             ),
             clampToGround: true,
             classificationType: CLASSIFY,
@@ -702,10 +707,17 @@ export function ensureFlowFabricRegistered() {
  * returned a standalone Material Cesium never rendered, or treated `result` as a
  * Material — both left the real uniforms untouched, so nothing animated.)
  */
-export function FlowMaterialProperty(colorCss, alphaOf = () => 1) {
+export function FlowMaterialProperty(
+  colorCss,
+  alphaOf = () => 1,
+  flowClock = null,
+) {
   this._color = Cesium.Color.fromCssColorString(colorCss).withAlpha(0.95);
   // The mark's live alpha (fade in and out, hidden), applied every frame.
   this._alphaOf = alphaOf;
+  // Optional page-time clock (ms, e.g. renderGovernor updateFrameNow) so dashes
+  // hold still between update frames; NaN / absent falls back to performance.now().
+  this._flowClock = typeof flowClock === 'function' ? flowClock : null;
   this._live = this._color.clone();
   this._definitionChanged = new Cesium.Event();
 }
@@ -726,15 +738,20 @@ FlowMaterialProperty.prototype.getType = function getType() {
 };
 FlowMaterialProperty.prototype.getValue = function getValue(time, result) {
   // `result` IS the live uniforms object Cesium renders — write into it directly.
-  // `time` is read straight from the wall clock so the dashes flow every rendered
-  // frame (the scene renders continuously; no requestRenderMode here).
+  // `time` reads the owner's `flowClock` when finite (holding between update
+  // frames), else the page's clock, wrapped to one cell so the single-precision
+  // uniform never loses precision over a long session.
   if (!Cesium.defined(result)) result = {};
   this._live.alpha = this._color.alpha * this._alphaOf();
   result.color = this._live;
-  result.time = performance.now() / 1000; // the per-frame animated value
+  const ownMs = this._flowClock ? this._flowClock() : Number.NaN;
+  const ms = Number.isFinite(ownMs) ? ownMs : performance.now();
+  const speed = 0.55;
+  const cells = (ms / 1000) * speed;
+  result.time = (cells - Math.floor(cells)) / speed;
   result.repeat = 64.0;
   result.duty = 0.46;
-  result.speed = 0.55;
+  result.speed = speed;
   return result;
 };
 FlowMaterialProperty.prototype.equals = function equals(other) {

@@ -1165,3 +1165,41 @@ test('a click on a local aircraft under an unowned or trail pick still selects i
   harness.click();
   assert.equal(calls.selected.length, 2, 'the Flights contact is not taken');
 });
+
+test('the markers move on update frames only, while the map draws every frame', async (t) => {
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const clock = { now: 100_000 };
+  const preRender = new Cesium.Event();
+  const base = fakeViewer();
+  base.viewer.scene.preRender = preRender;
+  const updates = { now: true };
+  const { layer } = await enabledLayer(receiver, clock, null, {
+    viewer: base,
+    services: {
+      render: {
+        governorRequestRender() {},
+        isUpdateFrame: () => updates.now,
+      },
+    },
+  });
+  t.after(() => layer.destroy());
+  receiver.set({ aircraft: [record()] });
+  await layer.update();
+  const entity = base.sources[0].entities.getById('local-adsb:abc123');
+  const lat = () =>
+    Cesium.Math.toDegrees(
+      Cesium.Cartographic.fromCartesian(
+        entity.position.getValue(Cesium.JulianDate.now()),
+      ).latitude,
+    );
+  clock.now = 100_500;
+  preRender.raiseEvent();
+  const before = lat();
+  updates.now = false;
+  clock.now = 101_000;
+  preRender.raiseEvent();
+  assert.equal(lat(), before, 'held still between update frames');
+  updates.now = true;
+  preRender.raiseEvent();
+  assert.ok(lat() > before, 'moves on the next update frame');
+});

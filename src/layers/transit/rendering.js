@@ -45,7 +45,13 @@ export function createRendering({ state, services, parts }) {
     governorRequestRender,
     holdContinuousRender,
     releaseContinuousRender,
+    isUpdateFrame: isUpdateFrameOf = null,
   } = services.render;
+  // The layer's own update frames (renderGovernor.js): every frame while it
+  // holds with no rate.
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('transit')
+    : () => true;
 
   /**
    * Cartesian position for a lat/lon at a height. Called on POLL, not per
@@ -387,6 +393,9 @@ export function createRendering({ state, services, parts }) {
       document.visibilityState === 'hidden'
     )
       return;
+    // The map draws every frame; the vehicles move on update frames only, at
+    // their hold's rate (renderGovernor.js isUpdateFrame).
+    if (!isUpdateFrame()) return;
     if (!state._enabled) return;
     const now = state.now();
     if (state._vehicles.size === 0) {
