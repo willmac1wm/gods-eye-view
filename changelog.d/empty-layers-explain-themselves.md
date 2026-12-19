@@ -4,4 +4,4 @@
   area. The nearest reporting station is 179 km away…") as its standing
   state; envelope age alone no longer brands a zero-feature source delayed.
   Layers with features, and any source whose refresh actually failed, keep
-  the existing delayed behavior (willmac1wm, #133).
+  the existing delayed behavior.
