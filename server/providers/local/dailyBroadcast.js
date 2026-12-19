@@ -34,6 +34,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { findWeekdayDateMismatches } from './patternReasoning.js';
 
 export const BROADCAST_EDITIONS_MAX = 60;
 export const BROADCAST_FAILURES_MAX = 20;
@@ -114,6 +115,16 @@ export function composeEdition({ notes, lastPass, now = Date.now() }) {
   const passNotes = (notes || [])
     .filter((n) => Math.abs(Date.parse(n.generatedAt || '') - passAt) < 1000)
     .filter((n) => n && n.title && n.description)
+    // Never publish a note whose explicit weekday+date pair disagrees with
+    // the real calendar for this edition's date (Dec 17, 2026 Morning
+    // edition asserted "Wednesday, December 17" on a Thursday).
+    .filter(
+      (n) =>
+        findWeekdayDateMismatches(
+          `${n.title} ${n.description} ${n.watch || ''}`,
+          passAt,
+        ).length === 0,
+    )
     .sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
   if (!passNotes.length) return null;
   const kind = editionKind(passAt);

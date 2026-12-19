@@ -146,6 +146,11 @@ export const PATTERN_NOTES_RETENTION_DAYS = 14;
 export const PATTERN_NOTES_MAX = 90;
 export const PATTERN_NOTES_PER_PASS_MAX = 5;
 export const PATTERN_DROPPED_REASONS_MAX = 10;
+/** Maximum age (from event time to pass time) for an incident, news
+ * item, or scanner call to enter the roundup's fresh-incident set.
+ * Older events that resurface via aggregators or alert-sync refreshes
+ * must not be framed as "overnight" or edition-day news. */
+export const ROUNDUP_FRESH_MAX_AGE_MS = 24 * 3600 * 1000;
 
 /** USD per 1M tokens, from Google's pricing page (checked 2026-12-14).
  * Output includes thinking tokens (they bill at the output rate). An
@@ -256,6 +261,40 @@ function nyOffsetMs(utcMs) {
     p.second,
   );
   return asUtc - Math.floor(utcMs / 1000) * 1000;
+}
+
+const nyDateTimeFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: PATTERN_TIME_ZONE,
+  weekday: 'long',
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+  timeZoneName: 'short',
+});
+
+const nyDateOnlyFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: PATTERN_TIME_ZONE,
+  weekday: 'long',
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+});
+
+/** Deterministic "Thursday, December 17, 2026" in America/New_York. */
+export function formatNyDate(utcMs) {
+  return Number.isFinite(utcMs)
+    ? nyDateOnlyFormat.format(new Date(utcMs))
+    : null;
+}
+
+/** Deterministic "Thursday, December 17, 2026 at 8:00 AM EST" in America/New_York. */
+export function formatNyDateTime(utcMs) {
+  return Number.isFinite(utcMs)
+    ? nyDateTimeFormat.format(new Date(utcMs))
+    : null;
 }
 
 /** UTC ms for a New York wall-clock time (two-pass, DST-safe). */
@@ -669,8 +708,48 @@ const NEWS_WEEKDAYS = {
   friday: 5,
   saturday: 6,
 };
+const WEEKDAY_ALIASES = {
+  ...NEWS_WEEKDAYS,
+  sun: 0,
+  mon: 1,
+  tue: 2,
+  tues: 2,
+  wed: 3,
+  thu: 4,
+  thur: 4,
+  thurs: 4,
+  fri: 5,
+  sat: 6,
+};
+const WEEKDAY_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 const NEWS_MONTH_RE =
-  /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/i;
+  /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/gi;
+const NEWS_ISO_DATE_RE = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+const NEWS_US_DATE_RE = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g;
+const PUBLISH_DATELINE_PREFIX_RE =
+  /\b(?:updated|published|posted)\s*(?:on\s+|:\s*)?$/i;
 const NEWS_WEEKDAY_RE =
   /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i;
 const NEWS_TIME_RE = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\b/i;
@@ -686,25 +765,51 @@ function newsTimeParts(text) {
   return { hour, minute: Number(m[2] || 0) };
 }
 
+function makeEventInfo(ms, hasTime) {
+  const p = nyParts(ms);
+  return {
+    eventAt: new Date(ms).toISOString(),
+    eventMs: ms,
+    hasTime,
+    // For date-only extractions (no clock time in text, anchored at local
+    // midnight), the event could have occurred up to the end of that NY
+    // calendar day; freshness gating uses this upper bound so an evening
+    // incident from "Dec. 16" is not wrongly dropped at 8 AM Dec. 17.
+    latestPossibleMs: hasTime
+      ? ms
+      : nyWallToUtcMs({
+          year: p.year,
+          month: p.month,
+          day: p.day + 1,
+          hour: 0,
+          minute: 0,
+        }),
+  };
+}
+
 /**
- * The event time a news item's own text states, resolved in
- * America/New_York against its publication time: the most recent
- * matching date not after publication (+1 day tolerance for timezone
- * edges). Returns an ISO string, or null when the text names no date.
- * With no clock time in the text the date is anchored at local
- * midnight — only the date is meaningful then.
+ * Deterministic event-time extraction returning both the ISO timestamp
+ * and precision metadata (hasTime, latestPossibleMs) used for roundup
+ * freshness gating and local-date formatting.
  */
-export function extractNewsEventAt(title, summary, pubMs) {
+function extractNewsEventInfo(title, summary, pubMs) {
   if (!Number.isFinite(pubMs) || pubMs <= 0) return null;
   const text = `${title || ''} ${summary || ''}`;
-  const time = newsTimeParts(text) || { hour: 0, minute: 0 };
+  const timeMatch = newsTimeParts(text);
+  const time = timeMatch || { hour: 0, minute: 0 };
+  const hasTime = Boolean(timeMatch);
   const limit = pubMs + 24 * 3600e3;
-  const monthMatch = NEWS_MONTH_RE.exec(text);
-  if (monthMatch) {
+  const pubYear = nyParts(pubMs).year;
+
+  for (const monthMatch of text.matchAll(NEWS_MONTH_RE)) {
+    const before = text.slice(
+      Math.max(0, monthMatch.index - 24),
+      monthMatch.index,
+    );
+    if (PUBLISH_DATELINE_PREFIX_RE.test(before)) continue;
     const month = NEWS_MONTHS[monthMatch[1].toLowerCase()];
     const day = Number(monthMatch[2]);
     if (month && day >= 1 && day <= 31) {
-      const pubYear = nyParts(pubMs).year;
       let best = null;
       for (const year of [pubYear - 1, pubYear, pubYear + 1]) {
         const ms = nyWallToUtcMs({ year, month, day, ...time });
@@ -712,10 +817,38 @@ export function extractNewsEventAt(title, summary, pubMs) {
         if (p.month === month && p.day === day && ms <= limit)
           if (best === null || ms > best) best = ms;
       }
-      if (best !== null) return new Date(best).toISOString();
+      if (best !== null) return makeEventInfo(best, hasTime);
     }
-    return null;
   }
+
+  for (const m of text.matchAll(NEWS_ISO_DATE_RE)) {
+    const before = text.slice(Math.max(0, m.index - 24), m.index);
+    if (PUBLISH_DATELINE_PREFIX_RE.test(before)) continue;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const ms = nyWallToUtcMs({ year, month, day, ...time });
+      const p = nyParts(ms);
+      if (p.year === year && p.month === month && p.day === day && ms <= limit)
+        return makeEventInfo(ms, hasTime);
+    }
+  }
+
+  for (const m of text.matchAll(NEWS_US_DATE_RE)) {
+    const before = text.slice(Math.max(0, m.index - 24), m.index);
+    if (PUBLISH_DATELINE_PREFIX_RE.test(before)) continue;
+    const month = Number(m[1]);
+    const day = Number(m[2]);
+    const year = Number(m[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const ms = nyWallToUtcMs({ year, month, day, ...time });
+      const p = nyParts(ms);
+      if (p.year === year && p.month === month && p.day === day && ms <= limit)
+        return makeEventInfo(ms, hasTime);
+    }
+  }
+
   const weekdayMatch = NEWS_WEEKDAY_RE.exec(text);
   if (weekdayMatch) {
     const target = NEWS_WEEKDAYS[weekdayMatch[1].toLowerCase()];
@@ -732,11 +865,133 @@ export function extractNewsEventAt(title, summary, pubMs) {
         day: d.getUTCDate(),
         ...time,
       });
-      if (ms <= limit) return new Date(ms).toISOString();
+      if (ms <= limit) return makeEventInfo(ms, hasTime);
       back += 7;
     }
   }
   return null;
+}
+
+/**
+ * The event time a news item's own text states, resolved in
+ * America/New_York against its publication time: the most recent
+ * matching date not after publication (+1 day tolerance for timezone
+ * edges). Returns an ISO string, or null when the text names no date.
+ * With no clock time in the text the date is anchored at local
+ * midnight — only the date is meaningful then.
+ */
+export function extractNewsEventAt(title, summary, pubMs) {
+  return extractNewsEventInfo(title, summary, pubMs)?.eventAt || null;
+}
+
+function isStaleEvent(latestPossibleMs, now) {
+  return (
+    Number.isFinite(latestPossibleMs) &&
+    now - latestPossibleMs > ROUNDUP_FRESH_MAX_AGE_MS
+  );
+}
+
+// ------------------------------------------------- weekday validation ----
+const WEEKDAY_DATE_RE =
+  /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues?|wed|thurs?|thu|fri|sat)(\.?,?)\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/gi;
+const DATE_PAREN_WEEKDAY_RE =
+  /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\s*\(\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues?|wed|thurs?|thu|fri|sat)\.?\s*\)/gi;
+const TODAY_WEEKDAY_RE =
+  /\b(?:today(?:'s)?|tonight)\s*(?:,\s*|\(\s*|\bis\s+)(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi;
+
+function nearestCalendarYear(month, day, referenceMs) {
+  if (!Number.isFinite(referenceMs)) return null;
+  const ref = nyParts(referenceMs);
+  const refUtc = Date.UTC(ref.year, ref.month - 1, ref.day);
+  let bestYear = null;
+  let bestDiff = Infinity;
+  for (const year of [ref.year - 1, ref.year, ref.year + 1]) {
+    const candidate = new Date(Date.UTC(year, month - 1, day));
+    if (
+      candidate.getUTCFullYear() !== year ||
+      candidate.getUTCMonth() + 1 !== month ||
+      candidate.getUTCDate() !== day
+    )
+      continue;
+    const diff = Math.abs(candidate.getTime() - refUtc);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestYear = year;
+    }
+  }
+  return bestYear;
+}
+
+/**
+ * Deterministic calendar check: find any explicit weekday+date pair
+ * (e.g. "Wednesday, December 17" in 2026, when Dec 17 is Thursday) or
+ * "today, <Weekday>" claim that disagrees with the real calendar in
+ * America/New_York. Returns an array of mismatch objects (empty = clean).
+ */
+export function findWeekdayDateMismatches(text, referenceMs) {
+  const s = String(text || '');
+  const mismatches = [];
+  const checkPair = (matchText, weekdayRaw, monthRaw, dayRaw, yearRaw) => {
+    const claimed = WEEKDAY_ALIASES[weekdayRaw.toLowerCase()];
+    const month = NEWS_MONTHS[monthRaw.toLowerCase()];
+    const day = Number(dayRaw);
+    if (claimed === undefined || !month || day < 1 || day > 31) return;
+    const explicitYear = yearRaw ? Number(yearRaw) : null;
+    const year = explicitYear ?? nearestCalendarYear(month, day, referenceMs);
+    if (!Number.isFinite(year)) return;
+    const d = new Date(Date.UTC(year, month - 1, day));
+    if (
+      d.getUTCFullYear() !== year ||
+      d.getUTCMonth() + 1 !== month ||
+      d.getUTCDate() !== day
+    ) {
+      mismatches.push({
+        match: matchText,
+        claimed: WEEKDAY_NAMES[claimed],
+        actual: 'invalid date',
+        date: `${MONTH_NAMES[month - 1]} ${day}, ${year}`,
+      });
+      return;
+    }
+    const actual = d.getUTCDay();
+    if (actual !== claimed) {
+      mismatches.push({
+        match: matchText,
+        claimed: WEEKDAY_NAMES[claimed],
+        actual: WEEKDAY_NAMES[actual],
+        date: `${MONTH_NAMES[month - 1]} ${day}, ${year}`,
+      });
+    }
+  };
+
+  for (const m of s.matchAll(WEEKDAY_DATE_RE)) {
+    // Guard against English modal verb "may" after an unpunctuated 3-letter word
+    // (e.g. "sun may ..."); the month May is capitalized in prose.
+    if (m[1].length <= 4 && !m[2] && m[3] === 'may') continue;
+    checkPair(m[0], m[1], m[3], m[4], m[5]);
+  }
+  for (const m of s.matchAll(DATE_PAREN_WEEKDAY_RE)) {
+    checkPair(m[0], m[4], m[1], m[2], m[3]);
+  }
+  if (Number.isFinite(referenceMs)) {
+    const ref = nyParts(referenceMs);
+    const actualToday = new Date(
+      Date.UTC(ref.year, ref.month - 1, ref.day),
+    ).getUTCDay();
+    const todayDate = `${MONTH_NAMES[ref.month - 1]} ${ref.day}, ${ref.year}`;
+    for (const m of s.matchAll(TODAY_WEEKDAY_RE)) {
+      const claimed = NEWS_WEEKDAYS[m[1].toLowerCase()];
+      if (claimed !== undefined && claimed !== actualToday) {
+        mismatches.push({
+          match: m[0],
+          claimed: WEEKDAY_NAMES[claimed],
+          actual: WEEKDAY_NAMES[actualToday],
+          date: todayDate,
+        });
+      }
+    }
+  }
+  return mismatches;
 }
 
 /**
@@ -759,9 +1014,15 @@ export function assembleSummary({
 } = {}) {
   const sinceMs = now - lookbackHours * 3600e3;
   const evidence = new Map();
-  const reg = (id, source, at, label) => {
+  const reg = (id, source, at, label, timeSource = null) => {
     if (!evidence.has(id))
-      evidence.set(id, { id, source, at: at || null, label });
+      evidence.set(id, {
+        id,
+        source,
+        at: at || null,
+        label,
+        ...(timeSource ? { timeSource } : {}),
+      });
     return id;
   };
   const c = conditions || {};
@@ -794,8 +1055,12 @@ export function assembleSummary({
   metaOf('nws-alerts', 'alerts');
 
   // --- Sidecar alerts (Fire Wire incidents, squawk/IPAWS watchers, …),
-  // windowed by last_seen. Group labels keep the squawk watcher visible
-  // as its own stream inside the incident list.
+  // dated by event time (extracted date if earlier, else incident
+  // first_seen; last_seen is only a fallback). Alerts whose event time
+  // is older than ROUNDUP_FRESH_MAX_AGE_MS (24 h) are excluded from the
+  // fresh roundup even when last_seen was bumped by a later sync or
+  // follow-up match (Dec 17, 2026: a Dec 13 Fire Wire incident whose
+  // last_seen kept refreshing stayed inside the 14 h window).
   // Local streams first: the county's own record (Fire Wire, the scanner
   // stream, the local ADS-B watchers) outranks the global ACARS watch,
   // whose worldwide emergency/medical traffic otherwise floods the top of
@@ -813,14 +1078,51 @@ export function assembleSummary({
   };
   const incidentRows = (alerts || [])
     .filter((a) => (a.last_seen || 0) * 1000 >= sinceMs)
+    .map((a) => {
+      const firstSeenMs = a.first_seen ? a.first_seen * 1000 : null;
+      const lastSeenMs = a.last_seen ? a.last_seen * 1000 : null;
+      const extracted = extractNewsEventInfo(
+        a.title,
+        a.summary,
+        firstSeenMs || lastSeenMs || now,
+      );
+      let eventMs;
+      let latestPossibleMs;
+      let hasTime;
+      let timeSource;
+      if (
+        extracted &&
+        (!Number.isFinite(firstSeenMs) ||
+          extracted.latestPossibleMs < firstSeenMs)
+      ) {
+        eventMs = extracted.eventMs;
+        latestPossibleMs = extracted.latestPossibleMs;
+        hasTime = extracted.hasTime;
+        timeSource = 'extracted-event-time';
+      } else if (Number.isFinite(firstSeenMs) && firstSeenMs > 0) {
+        eventMs = firstSeenMs;
+        latestPossibleMs = firstSeenMs;
+        hasTime = true;
+        timeSource = 'incident-first-seen';
+      } else {
+        eventMs = lastSeenMs || 0;
+        latestPossibleMs = eventMs;
+        hasTime = true;
+        timeSource = 'last-seen-fallback';
+      }
+      return { raw: a, eventMs, latestPossibleMs, hasTime, timeSource };
+    })
+    .filter((row) => !isStaleEvent(row.latestPossibleMs, now))
     .sort(
       (x, y) =>
-        streamTier(x) - streamTier(y) ||
-        (SEVERITY_RANK[String(x.severity || '').toLowerCase()] ?? 5) -
-          (SEVERITY_RANK[String(y.severity || '').toLowerCase()] ?? 5) ||
-        (y.last_seen || 0) - (x.last_seen || 0),
+        streamTier(x.raw) - streamTier(y.raw) ||
+        (SEVERITY_RANK[String(x.raw.severity || '').toLowerCase()] ?? 5) -
+          (SEVERITY_RANK[String(y.raw.severity || '').toLowerCase()] ?? 5) ||
+        y.eventMs - x.eventMs ||
+        (y.raw.last_seen || 0) - (x.raw.last_seen || 0),
     );
-  const incidents = incidentRows.slice(0, 25).map((a) => {
+  const incidents = incidentRows.slice(0, 25).map((row) => {
+    const a = row.raw;
     const sources = (a.sources || []).map((s) =>
       typeof s === 'string' ? s : s?.name || s?.source || 'unknown',
     );
@@ -828,13 +1130,19 @@ export function assembleSummary({
       id: reg(
         `alert:${a.incident_key}`,
         sources[0] || 'sidecar alerts',
-        iso((a.last_seen || 0) * 1000),
+        iso(row.eventMs),
         trunc(a.title, 120),
+        row.timeSource,
       ),
       rule: a.rule_id || null,
       severity: a.severity || null,
       title: trunc(a.title, 140),
       summary: trunc(a.summary, 200),
+      eventAt: iso(row.eventMs),
+      eventLocalDate: row.hasTime
+        ? formatNyDateTime(row.eventMs)
+        : formatNyDate(row.eventMs),
+      timeSource: row.timeSource,
       firstSeen: iso((a.first_seen || 0) * 1000),
       lastSeen: iso((a.last_seen || 0) * 1000),
       sources,
@@ -845,23 +1153,54 @@ export function assembleSummary({
   );
 
   // --- Local news (Cape May Scanner + the other ingested local feeds,
-  // read from the sidecar's /api/news/latest). Roundup material: the
-  // county's own published record, windowed by publication time.
+  // read from the sidecar's /api/news/latest). Dated and ranked by
+  // extracted event time when the text states one; publish/ingest time
+  // is a labeled fallback. Items whose extracted event time is older
+  // than ROUNDUP_FRESH_MAX_AGE_MS (24 h) are excluded from the fresh
+  // roundup so a resurfaced story about an earlier fire cannot lead
+  // as "overnight" news.
   const newsRows = (news || [])
-    .filter((n) => (n.pub_ms || 0) >= sinceMs)
-    .sort((a, b) => (b.pub_ms || 0) - (a.pub_ms || 0));
-  const localNews = newsRows.slice(0, 12).map((n) => {
-    const eventAt = extractNewsEventAt(n.title, n.summary, n.pub_ms || 0);
+    .map((n) => {
+      const pubMs = Number(n.pub_ms) || 0;
+      const extracted = extractNewsEventInfo(n.title, n.summary, pubMs);
+      const effectiveMs = extracted ? extracted.eventMs : pubMs;
+      const latestPossibleMs = extracted ? extracted.latestPossibleMs : pubMs;
+      const timeSource = extracted ? 'event-time' : 'published-time-fallback';
+      return {
+        raw: n,
+        pubMs,
+        extracted,
+        effectiveMs,
+        latestPossibleMs,
+        timeSource,
+      };
+    })
+    .filter(
+      (row) => row.pubMs >= sinceMs && !isStaleEvent(row.latestPossibleMs, now),
+    )
+    .sort((a, b) => b.effectiveMs - a.effectiveMs || b.pubMs - a.pubMs);
+  const localNews = newsRows.slice(0, 12).map((row) => {
+    const n = row.raw;
     return {
       id: reg(
         `news:${n.id}`,
         n.source_name || n.publisher || 'local news',
-        iso(n.pub_ms),
+        iso(row.effectiveMs),
         trunc(n.title, 120),
+        row.timeSource,
       ),
       source: n.source_name || n.publisher || null,
-      publishedAt: iso(n.pub_ms),
-      ...(eventAt ? { eventAt } : {}),
+      publishedAt: iso(row.pubMs),
+      publishedLocalDate: formatNyDateTime(row.pubMs),
+      ...(row.extracted
+        ? {
+            eventAt: row.extracted.eventAt,
+            eventLocalDate: row.extracted.hasTime
+              ? formatNyDateTime(row.extracted.eventMs)
+              : formatNyDate(row.extracted.eventMs),
+          }
+        : {}),
+      timeSource: row.timeSource,
       title: trunc(n.title, 140),
       summary: trunc(n.summary, 200),
     };
@@ -877,21 +1216,42 @@ export function assembleSummary({
     updated: localNews[0]?.publishedAt || null,
   });
 
-  // --- Scanner calls + traffic (from conditions).
+  // --- Scanner calls + traffic (from conditions). publicSafetyCalls pulls
+  // up to 48 h of Fire Wire/CAD history, so filter out calls older than
+  // ROUNDUP_FRESH_MAX_AGE_MS before putting them in the roundup.
   const scannerCalls = (c.publicSafetyCalls?.items || [])
+    .map((f) => {
+      const obsMs = f.observedAt ? Date.parse(f.observedAt) : NaN;
+      return { raw: f, obsMs };
+    })
+    .filter(
+      (row) => !Number.isFinite(row.obsMs) || !isStaleEvent(row.obsMs, now),
+    )
+    .sort((a, b) => (b.obsMs || 0) - (a.obsMs || 0))
     .slice(0, 12)
-    .map((f, i) => ({
-      id: reg(
-        `call:${i}:${slug(f.type)}`,
-        c.publicSafetyCalls?.source || 'Fire Wire scanner',
-        f.observedAt,
-        `${f.type}${f.location ? ` — ${f.location}` : ''}`,
-      ),
-      type: f.type,
-      location: f.location || null,
-      at: f.observedAt || null,
-      summary: trunc(f.summary, 160),
-    }));
+    .map((row, i) => {
+      const f = row.raw;
+      const timeSource = Number.isFinite(row.obsMs)
+        ? 'incident-time'
+        : 'unknown';
+      return {
+        id: reg(
+          `call:${i}:${slug(f.type)}`,
+          c.publicSafetyCalls?.source || 'Fire Wire scanner',
+          f.observedAt,
+          `${f.type}${f.location ? ` — ${f.location}` : ''}`,
+          timeSource,
+        ),
+        type: f.type,
+        location: f.location || null,
+        at: f.observedAt || null,
+        ...(Number.isFinite(row.obsMs)
+          ? { eventLocalDate: formatNyDateTime(row.obsMs) }
+          : {}),
+        timeSource,
+        summary: trunc(f.summary, 160),
+      };
+    });
   metaOf('public-safety-calls', 'publicSafetyCalls');
   const traffic = (c.trafficIncidents?.items || []).slice(0, 8).map((f, i) => ({
     id: reg(
@@ -1068,7 +1428,15 @@ export function assembleSummary({
   });
 
   const summary = {
-    window: { from: iso(sinceMs), to: iso(now), lookbackHours },
+    window: {
+      from: iso(sinceMs),
+      to: iso(now),
+      lookbackHours,
+      timeZone: PATTERN_TIME_ZONE,
+      editionDate: formatNyDate(now),
+      editionLocal: formatNyDateTime(now),
+      fromLocal: formatNyDateTime(sinceMs),
+    },
     counts: {
       nwsAlerts: nwsAlerts.length,
       incidents: incidents.length,
@@ -1165,7 +1533,7 @@ export const PATTERN_SYSTEM_PROMPT = [
   '5. Three named jobs, always checked:',
   '   - FRONT PASSAGE (job "front-passage"): look at the stationLine in order (inland to coast). A front passage shows as a wind-direction shift plus a pressure trough (fall then rise, or a sharp trend change) plus a temperature/dewpoint change arriving at the western/northern stations (KMIV, KACY, Woodbine) BEFORE the coastal ones (Cape May Court House, West Cape May, KWWD, CMAN4). State the observed timing per station and cite at least two station ids.',
   '   - THE CAPE MAY BUBBLE (job "cape-may-bubble"): during precipitation or storm conditions, check whether the coastal stations diverge from the inland ones — inland reporting precipitation or storms while the coastal stations stay dry, warmer, or show the weather weakening toward the bay (Delaware Bay and the Atlantic moderate the Cape). A bubble note MUST cite at least one inland station id AND at least one coastal station id. (Illustrative example from 2026-12-13, NOT today\'s data: inland stations reported morning snow while Cape May Court House stayed 51 °F and dry.)',
-  '   - COUNTY ROUNDUP (job "county-roundup"): The Daily Dispatch\'s record of the window — the night that just passed, or the day so far. If the incident list contains significant LOCAL events (structure fires, motor-vehicle crashes, brush fires, rescues, road closures — the Fire Wire group, the scanner stream) or notable air activity from the ADS-B watchers (Special Air Mission, VIP, military, Coast Guard or medevac movements; emergency squawks), return ONE roundup note: title it for the window (for example "Overnight in the county"), describe the significant events in time order with their places, and cite each event\'s evidence id. Global ACARS traffic (airliner engine, medical and smoke reports from around the world) is NOT county news: mention it only when it involves this county\'s airspace or airports. If the window holds no significant local events and no notable air activity, return no roundup note. The localNews headlines are roundup material too: use them to corroborate and add context to incidents (for example, a news story about the same fire) and to note county items worth flagging (county government, Code Blue declarations, road or bridge work), citing each by its news: id. Some localNews items carry an eventAt field: the date and time the story\'s own text gives for the event itself, which can be earlier than publishedAt. When an item has eventAt, state the event\'s date and time in the note (for example "Tuesday afternoon") rather than only when the story was published. Ground any outlook or watch claim about the days ahead in the NWS alerts and the airport TAFs (the taf: ids in airportForecasts) when they are present, and cite them.',
+  '   - COUNTY ROUNDUP (job "county-roundup"): The Daily Dispatch\'s record of the window — the night that just passed, or the day so far. If the incident list contains significant LOCAL events (structure fires, motor-vehicle crashes, brush fires, rescues, road closures — the Fire Wire group, the scanner stream) or notable air activity from the ADS-B watchers (Special Air Mission, VIP, military, Coast Guard or medevac movements; emergency squawks), return ONE roundup note: title it for the window (for example "Overnight in the county"), describe the significant events in time order with their places, and cite each event\'s evidence id. Global ACARS traffic (airliner engine, medical and smoke reports from around the world) is NOT county news: mention it only when it involves this county\'s airspace or airports. If the window holds no significant local events and no notable air activity, return no roundup note. The localNews headlines are roundup material too: use them to corroborate and add context to incidents (for example, a news story about the same fire) and to note county items worth flagging (county government, Code Blue declarations, road or bridge work), citing each by its news: id. Always use the America/New_York date and weekday supplied in window (editionDate, editionLocal, fromLocal) and each item\'s eventLocalDate or publishedLocalDate — never compute or assert a weekday or date that disagrees with window.editionDate or the item\'s date fields. Respect timeSource: when an item carries eventAt / eventLocalDate (timeSource "event-time", "incident-first-seen", "extracted-event-time", or "incident-time"), state the event\'s real date and time; when an item only has timeSource "published-time-fallback" or "last-seen-fallback" (no eventAt), that timestamp is ONLY when the story was published or ingested, NOT when the event occurred — never frame a publish-only story as "overnight" or "today\'s" incident unless corroborated by a fresh incident or scanner call with an event time. Ground any outlook or watch claim about the days ahead in the NWS alerts and the airport TAFs (the taf: ids in airportForecasts) when they are present, and cite them.',
   '   Notes for other cross-feed patterns use job "general".',
   '6. Respect the sourceHealth section: do not build a note on a section whose status is unavailable or no-data-in-window, and say so in the watch field if a gap limits the conclusion.',
   'Reply as JSON only, exactly: {"notes": [{"title": "...", "description": "...", "confidence": 0.0 to 1.0, "job": "front-passage" | "cape-may-bubble" | "county-roundup" | "general", "watch": "what to watch next, or empty", "evidence": ["<id>", ...]}]}',
@@ -1187,16 +1555,31 @@ export function confidenceLabel(confidence) {
   return 'low';
 }
 
+const OVERNIGHT_CLAIM_RE = /\b(overnight|last night|early this morning)\b/i;
+
+function latestEvidenceMs(evidence) {
+  let max = null;
+  if (!evidence) return null;
+  for (const entry of evidence.values()) {
+    const ms = entry?.at ? Date.parse(entry.at) : NaN;
+    if (Number.isFinite(ms) && (max === null || ms > max)) max = ms;
+  }
+  return max;
+}
+
 /**
  * Parse + validate the model's reply. A note survives only if every
  * evidence id it cites exists in the summary's evidence map (the same
  * citation discipline ai_situation.py applies to Q&A), its fields are
- * sane, and — for the bubble job — its evidence spans BOTH the inland
- * and the coastal side of the station line. Drops are reported, never
- * silent.
+ * sane, any explicit weekday+date pair matches the real calendar, a
+ * roundup does not frame publish-only items as overnight news without
+ * event-timed evidence, and — for the bubble job — its evidence spans
+ * BOTH the inland and the coastal side of the station line. Drops are
+ * reported, never silent.
  */
-export function parsePatternNotes(text, evidence) {
+export function parsePatternNotes(text, evidence, { now = null } = {}) {
   const dropped = [];
+  const referenceMs = Number.isFinite(now) ? now : latestEvidenceMs(evidence);
   let parsed;
   try {
     parsed = JSON.parse(
@@ -1263,13 +1646,46 @@ export function parsePatternNotes(text, evidence) {
       });
       continue;
     }
+    const watch = trunc(raw.watch, 240).trim();
+    const weekdayMismatches = findWeekdayDateMismatches(
+      `${title} ${description} ${watch}`,
+      referenceMs,
+    );
+    if (weekdayMismatches.length) {
+      const m = weekdayMismatches[0];
+      dropped.push({
+        reason: `note "${title}" asserted "${m.match}" (${m.date} is ${m.actual}, not ${m.claimed})`,
+      });
+      continue;
+    }
+    if (
+      job === 'county-roundup' &&
+      OVERNIGHT_CLAIM_RE.test(`${title} ${description}`)
+    ) {
+      const nonForecast = ids
+        .map((id) => evidence.get(id))
+        .filter((e) => e && !e.id.startsWith('taf:'));
+      if (
+        nonForecast.length > 0 &&
+        nonForecast.every(
+          (e) =>
+            e.timeSource === 'published-time-fallback' ||
+            e.timeSource === 'last-seen-fallback',
+        )
+      ) {
+        dropped.push({
+          reason: `roundup note "${title}" framed publish/ingest-only items as overnight without event-timed evidence`,
+        });
+        continue;
+      }
+    }
     notes.push({
       title,
       description,
       confidence: Math.round(confidence * 100) / 100,
       confidenceLabel: confidenceLabel(confidence),
       job,
-      watch: trunc(raw.watch, 240).trim(),
+      watch,
       evidence: ids.map((id) => evidence.get(id)),
     });
     if (notes.length >= PATTERN_NOTES_PER_PASS_MAX) break;
@@ -1520,7 +1936,7 @@ export async function runPatternPass({
     };
     const costUsd = estimateCostUsd(usage, config.model);
     noteLlmUsage(usage.inputTokens + usage.outputTokens, env);
-    const { notes, dropped } = parsePatternNotes(text, evidence);
+    const { notes, dropped } = parsePatternNotes(text, evidence, { now });
     const stored = store.addPass({
       at: now,
       model: config.model,
