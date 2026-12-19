@@ -766,6 +766,50 @@ test("a Local-panel rebuild keeps another row's info line in place", async () =>
   }
 });
 
+test('a not-configured key-gated row badges NOT CONFIGURED and shows key guidance in the meta line', async () => {
+  const { LayerPanel, layerFeedState, presentLayerToggle } =
+    await import('./layerPanel.js');
+  const { setLocale } = await import('../i18n/index.js');
+  const layer = {
+    id: 'ebird-notable',
+    name: 'Notable Birds',
+    source: 'eBird',
+    requiresKeyId: 'ebird',
+    enabled: true,
+    stats: {
+      count: 0,
+      lastUpdate: null,
+      status: 'not-configured',
+      notConfigured: true,
+      keyRequired: true,
+      error: 'eBird is not configured',
+    },
+  };
+  assert.equal(layerFeedState(layer.stats), 'unavailable');
+  const toggle = presentLayerToggle(layer);
+  assert.equal(toggle.text, 'NOT CONFIGURED');
+  assert.equal(toggle.feedState, 'unavailable');
+  assert.equal(toggle.classes['feed-unavailable'], true);
+  assert.match(toggle.title, /EBIRD_API_KEY/);
+  assert.match(toggle.ariaLabel, /Notable Birds: NOT CONFIGURED\./);
+  const meta = LayerPanel.prototype._buildMetaText(layer);
+  assert.equal(
+    meta,
+    'NOT CONFIGURED · eBird · Needs EBIRD_API_KEY — add it in Provider Settings',
+  );
+
+  setLocale('es');
+  try {
+    assert.equal(presentLayerToggle(layer).text, 'NO CONFIGURADO');
+    assert.match(
+      LayerPanel.prototype._buildMetaText(layer),
+      /^NO CONFIGURADO · eBird · .*EBIRD_API_KEY/,
+    );
+  } finally {
+    setLocale('en');
+  }
+});
+
 test('LandWatch non-hosting map guidance renders nominal row copy instead of a DEGRADED chip', async () => {
   const { LayerPanel, presentLayerToggle } = await import('./layerPanel.js');
   const { NO_IMAGERY_HOST } = await import('../maps/imageryHost.js');

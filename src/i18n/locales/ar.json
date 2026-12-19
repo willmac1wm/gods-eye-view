@@ -4048,5 +4048,7 @@
   "Change is measured from Google AlphaEarth satellite embeddings. Caution: the 2024→2025 step is inflated about 6× by a Google model change (v2.1), so the full 2017→2025 map reads as real change plus a model-bump offset; the 2017–2024 pairs are clean.": "يُقاس التغيير من تضمينات أقمار Google AlphaEarth الصناعية. تنبيه: خطوة 2024→2025 مضخمة بنحو 6 أضعاف بسبب تغيير نموذج Google (v2.1)، لذا تُقرأ الخريطة الكاملة 2017→2025 على أنها تغيير حقيقي مضافًا إليه إزاحة ناتجة عن تغيير النموذج؛ أما أزواج 2017–2024 فهي نظيفة.",
   "Per-pixel change in AlphaEarth satellite embeddings, 2017→2025. Stronger colour means more change.": "التغيير لكل بكسل في تضمينات أقمار AlphaEarth الصناعية، 2017→2025. اللون الأقوى يعني تغييرًا أكبر.",
   "Land Character 2025": "طابع الأرض 2025",
-  "Land Change 2017–2025": "تغيير الأرض 2017–2025"
+  "Land Change 2017–2025": "تغيير الأرض 2017–2025",
+  "County bird sightings and notable birds layer": "مشاهدات الطيور في المقاطعة وطبقة الطيور البارزة",
+  "NOT CONFIGURED": "غير مُهيّأ"
 }

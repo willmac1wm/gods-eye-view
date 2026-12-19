@@ -269,6 +269,9 @@ export function presentLayerCount(stats = {}) {
  */
 export function presentLayerToggle(layer) {
   const unavailable = layer.stats?.sourceUnavailable === true;
+  const notConfigured =
+    layer.stats?.notConfigured === true ||
+    String(layer.stats?.status || '').toLowerCase() === 'not-configured';
   const feedState = unavailable
     ? 'unavailable'
     : layer.enabled
@@ -294,7 +297,9 @@ export function presentLayerToggle(layer) {
     : uncertain
       ? t('UNCERTAIN')
       : showsFeedState
-        ? t(FEED_STATE_LABEL_KEYS[feedState])
+        ? notConfigured && feedState === 'unavailable'
+          ? t('NOT CONFIGURED')
+          : t(FEED_STATE_LABEL_KEYS[feedState])
         : t('OFF');
   // Name the missing key on the control itself: a row reading KEY REQUIRED
   // without saying WHICH key leaves a dead control and no next step. Empty
@@ -320,9 +325,11 @@ export function presentLayerToggle(layer) {
     // The chip may abbreviate where a language's word is wider than the
     // status column; the meta line and the accessible name keep the full word.
     text:
-      showsFeedState && feedState === 'unavailable'
-        ? t('UNAVAILABLE', { context: 'status chip' })
-        : stateText,
+      showsFeedState && notConfigured && feedState === 'unavailable'
+        ? t('NOT CONFIGURED')
+        : showsFeedState && feedState === 'unavailable'
+          ? t('UNAVAILABLE', { context: 'status chip' })
+          : stateText,
     title: keyGuidance,
     ariaLabel: keyGuidance ? `${ariaLabel}. ${keyGuidance}` : ariaLabel,
   };
@@ -771,7 +778,13 @@ export class LayerPanel {
   _buildMetaText(layer) {
     const stats = layer.stats || {};
     const feedState = layerFeedState(stats);
-    const stateLabel = t(FEED_STATE_LABEL_KEYS[feedState]);
+    const notConfigured =
+      stats.notConfigured === true ||
+      String(stats.status || '').toLowerCase() === 'not-configured';
+    const stateLabel =
+      notConfigured && feedState === 'unavailable'
+        ? t('NOT CONFIGURED')
+        : t(FEED_STATE_LABEL_KEYS[feedState]);
     // A layer marks source text that is data rather than a catalog name.
     const source =
       stats.sourceVerbatim === true && stats.source
@@ -790,6 +803,18 @@ export class LayerPanel {
         'UNCERTAIN · {source} · lifecycle state requires reconciliation',
         { source },
       );
+    }
+    if (notConfigured) {
+      const detail =
+        layerKeyRequirementTooltip(layer) ||
+        translateFeedError(stats.error || stats.lastError);
+      return detail
+        ? t('{state} · {source} · {detail}', {
+            state: stateLabel,
+            source,
+            detail,
+          })
+        : t('{state} · {source}', { state: stateLabel, source });
     }
     const presentedError = translateFeedError(
       stats.error || stats.lastError || stats.managerRefreshError,

@@ -140,6 +140,14 @@ export const KEY_SETUP_KEYS = Object.freeze([
     envVars: Object.freeze(['LL2_API_TOKEN']),
     tier: 'paid',
   }),
+  Object.freeze({
+    id: 'ebird',
+    title: 'EBIRD', // i18n-ignore: provider product name
+    unlocks: msg('County bird sightings and notable birds layer'),
+    getUrl: 'https://ebird.org/api/keygen',
+    envVars: Object.freeze(['EBIRD_API_KEY']),
+    tier: 'free',
+  }),
 ]);
 
 /** Hostnames a Provider Settings request may arrive under or originate from. */

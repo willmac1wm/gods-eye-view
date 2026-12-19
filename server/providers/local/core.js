@@ -147,30 +147,42 @@ export function createSource({
   diskName = name,
 }) {
   let envelope = null;
+  let checkedAt = 0;
   let lastError = null;
   let inflight = null;
   let failures = 0;
   let retryAfterAt = 0;
   if (diskName) {
     const disk = readDiskCache(diskName);
-    if (disk?.features) envelope = disk;
+    if (
+      disk?.features &&
+      disk.status !== 'unavailable' &&
+      Number.isFinite(disk.fetchedAt)
+    ) {
+      envelope = disk;
+      checkedAt = disk.fetchedAt;
+    }
   }
 
   async function refresh() {
     try {
       const result = await load();
+      const status = result.status || 'live';
+      const unavailable = status === 'unavailable';
+      const now = Date.now();
       envelope = {
         source: result.source || source,
-        fetchedAt: Date.now(),
-        status: result.status || 'live',
+        fetchedAt: unavailable ? null : now,
+        status,
         note: result.note || null,
         features: result.features || [],
         summary: result.summary || null,
       };
+      checkedAt = now;
       lastError = null;
       failures = 0;
       retryAfterAt = 0;
-      if (diskName) writeDiskCache(diskName, envelope);
+      if (diskName && !unavailable) writeDiskCache(diskName, envelope);
     } catch (error) {
       lastError = error?.message || String(error);
       failures += 1;
@@ -187,7 +199,11 @@ export function createSource({
 
   async function get() {
     const now = Date.now();
-    const fresh = envelope && now - envelope.fetchedAt < ttlMs;
+    const fresh =
+      envelope &&
+      (Number.isFinite(envelope.fetchedAt)
+        ? now - envelope.fetchedAt < ttlMs
+        : now - checkedAt < ttlMs);
     const coolingDown = now < retryAfterAt;
     if (!fresh && !coolingDown) {
       inflight ??= refresh().finally(() => {
@@ -208,11 +224,17 @@ export function createSource({
         summary: null,
       };
     }
+    if (
+      envelope.status === 'unavailable' ||
+      !Number.isFinite(envelope.fetchedAt)
+    ) {
+      return envelope;
+    }
     const age = Date.now() - envelope.fetchedAt;
     if (age > staleAfterMs || (lastError && age > ttlMs)) {
       return {
         ...envelope,
-        status: envelope.status === 'unavailable' ? 'unavailable' : 'delayed',
+        status: 'delayed',
         note:
           `Last successful update ${Math.round(age / 60000)} min ago` +
           (lastError ? ` — latest refresh failed (${lastError})` : ''),
