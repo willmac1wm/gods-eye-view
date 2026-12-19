@@ -21,9 +21,11 @@ export function createAnimation({
   source,
 }) {
   function syncRenderDemand() {
-    // Hidden dots (`dots` off) need no frames. Lines need them only while
-    // their asynchronous geometry builds (or old lines wait to be retired),
-    // and the heat-line prototype's jam batch while it pulses.
+    // Hidden dots (`dots` off or detail cross-faded invisible) need no frames.
+    // Lines need them only while their asynchronous geometry builds (or old
+    // lines wait to be retired), and the heat-line prototype's jam batch while
+    // it pulses.
+    const detailVisible = !(layerState._detailOpacity <= 0.02);
     const lines = [
       layerState._heatJamPrim,
       layerState._heatSlowPrim,
@@ -31,6 +33,7 @@ export function createAnimation({
     ].filter(Boolean);
     const needed = Boolean(
       layerState._enabled &&
+      detailVisible &&
       ((layerState._showDots !== false && layerState._dots.length) ||
         (layerState._heatJamPrim && !layerState._showLines) ||
         layerState._heatRetired?.length ||
@@ -235,6 +238,9 @@ export function createAnimation({
    */
 
   function animate() {
+    // The map draws every frame; the dots move on update frames only
+    // (renderGovernor.js isUpdateFrame).
+    if (services.render?.isUpdateFrame?.('traffic') === false) return;
     parts.rendering.retireHeatLines?.();
     syncRenderDemand();
     if (!layerState._renderHeld) return;
@@ -332,8 +338,11 @@ export function createAnimation({
     // the whole jam batch, no geometry rebuild. Null outside live heatline
     // mode; the steady flow lines (`lines` toggle) never pulse.
     if (layerState._heatJamPrim?.appearance && !layerState._showLines) {
-      layerState._heatJamPrim.appearance.material.uniforms.color.alpha =
+      const pulse =
         HEAT_JAM_BASE_ALPHA + HEAT_JAM_PULSE_ALPHA * Math.sin(now / 260);
+      layerState._detailHeatPulseFactor = pulse;
+      layerState._heatJamPrim.appearance.material.uniforms.color.alpha =
+        pulse * (layerState._detailOpacity ?? 1);
     }
 
     layerState._animFrame++;
@@ -373,6 +382,7 @@ export function createAnimation({
     layerState._bucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
     layerState._closedRoads = 0;
     syncRenderDemand();
+    layerState._detailHooks?.onDetailChange?.();
   }
   return {
     spawnDotsForRoad,

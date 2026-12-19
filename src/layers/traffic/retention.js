@@ -1,13 +1,10 @@
 import * as Cesium from 'cesium';
-import { MAX_DOTS, roadDotBudget } from './policy.js';
+import { MAX_DOTS, roadDotBudget, roadIdentity } from './policy.js';
+
+export { roadIdentity };
 
 export const DOT_CHANGE_BUDGET = 768;
 export const DOT_FADE_MS = 180;
-
-/** Geometry identity excludes heights, flow and snapshot/collection ordering. */
-export function roadIdentity(road) {
-  return `${road.directFlow ? 'tomtom' : 'osm'}:${road.type}:${road.oneway}:${road.coords.map(([lon, lat]) => `${lon.toFixed(7)},${lat.toFixed(7)}`).join(';')}`;
-}
 
 /** Retain one road and its dot population across tile and surface publications. */
 export function createRetention({ state, parts }) {

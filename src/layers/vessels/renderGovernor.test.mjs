@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVesselLayer } from './index.js';
+import { createRendering } from './rendering.js';
 import { VISIBILITY_UPDATE_MS } from './policy.js';
 
 // Vessels move only when a poll lands, so the layer must let the scene idle:
@@ -135,4 +136,77 @@ test('destroy cancels a pending trailing frame', (t) => {
   assert.equal(timers.size, 0);
   advance(VISIBILITY_UPDATE_MS);
   assert.deepEqual(requests, []);
+});
+
+test('the preRender visibility pass runs on update frames only', () => {
+  let updateFrame = false;
+  let visibilityRuns = 0;
+  const listeners = [];
+  const viewer = {
+    camera: {
+      positionWC: { x: 0, y: 0, z: 7_000_000 },
+      heading: 0,
+      pitch: -1.2,
+      roll: 0,
+    },
+    scene: {
+      preRender: {
+        addEventListener(fn) {
+          listeners.push(fn);
+          return () => {};
+        },
+      },
+    },
+  };
+  const vesselState = {
+    state: {
+      viewer,
+      feed: { enabled: true },
+      records: { all: [] },
+      lastVisibilityUpdate: -Infinity,
+      lastFocusUpdate: 0,
+      activeFocusCount: 0,
+      preRenderRemover: null,
+      trailingVisibilityTimer: null,
+    },
+    _lastCamPoseSig: '',
+    _aisRuntime: { now: () => 10_000, setTimeout: noop, clearTimeout: noop },
+    _vesselOverlayHost: {
+      setEntries: () => {
+        visibilityRuns += 1;
+      },
+      setVisible: noop,
+    },
+  };
+  const rendering = createRendering({
+    vesselState,
+    services: {
+      sprites: { registerSpriteCollection: noop },
+      focus: {
+        forgetSpriteFocus: noop,
+        focusNowMs: () => 10_000,
+        getFocusTarget: () => null,
+        focusPassIsNeeded: () => false,
+        advanceSpriteFocus: noop,
+        focusAlphaNeedsWrite: () => false,
+        spriteFocusAtRest: () => true,
+      },
+      render: {
+        holdContinuousRender: noop,
+        releaseContinuousRender: noop,
+        governorRequestRender: noop,
+        isUpdateFrame: () => updateFrame,
+      },
+    },
+    parts: { queries: {}, tracking: {}, cards: {}, selection: {} },
+    layer: {},
+    options: {},
+  });
+  rendering.installRuntime(viewer);
+  assert.equal(listeners.length, 1);
+  listeners[0]();
+  assert.equal(visibilityRuns, 0, 'skipped between update frames');
+  updateFrame = true;
+  listeners[0]();
+  assert.equal(visibilityRuns, 1, 'runs on an update frame');
 });

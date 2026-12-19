@@ -79,6 +79,7 @@ export function createLifecycle({
 
       // Pre-render listener for real-time position updates
       // (fleet propagation + tracked per-frame dot + orbit ring GMST rotation)
+      parts.rendering._listenToClock?.();
       layerState._preRenderListener = viewer.scene.preRender.addEventListener(
         parts.rendering._preRenderTick,
       );
@@ -113,6 +114,7 @@ export function createLifecycle({
         const norad = Number(pickedId);
         return Number.isFinite(norad) && layerState._points.has(norad);
       });
+      parts.rendering._listenToClock?.();
       if (!layerState._preRenderListener && viewer) {
         layerState._preRenderListener = viewer.scene.preRender.addEventListener(
           parts.rendering._preRenderTick,
@@ -143,6 +145,7 @@ export function createLifecycle({
       }
       document.removeEventListener('keydown', parts.interaction._onKeyDown);
       unregisterPickOwner('satellites');
+      parts.rendering._stopListeningToClock?.();
       if (layerState._preRenderListener) {
         layerState._preRenderListener();
         layerState._preRenderListener = null;
@@ -166,6 +169,7 @@ export function createLifecycle({
       }
       document.removeEventListener('keydown', parts.interaction._onKeyDown);
       unregisterPickOwner('satellites');
+      parts.rendering._stopListeningToClock?.();
       if (layerState._preRenderListener) {
         layerState._preRenderListener();
         layerState._preRenderListener = null;

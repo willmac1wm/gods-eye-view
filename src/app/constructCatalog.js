@@ -112,6 +112,9 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
 /** Construct the current catalog without choosing any source provider.
  * Scene engines remain page-owned; layers and classification have this app's lifetime.
  * The manager owns layer destruction, while abort releases classification even if startup fails.
+ *
+ * `layerFactories`: optional host overrides keyed by layer id (currently
+ * `traffic`), called with the arguments this catalog's own constructor takes.
  */
 export function createApplicationCatalog({
   surface,
@@ -122,7 +125,12 @@ export function createApplicationCatalog({
   resolveAsset,
   nepalBoundaryResolver,
   streetLevelProviders,
+  layerFactories = null,
 }) {
+  const hostOr = (name, factory, args) => {
+    const custom = layerFactories?.[name];
+    return typeof custom === 'function' ? custom(args) : factory(args);
+  };
   if (!signal?.addEventListener)
     throw new TypeError('An application lifetime signal is required');
   signal.throwIfAborted();
@@ -371,7 +379,10 @@ export function createApplicationCatalog({
         }),
         satellites,
         createApplicationLaunches({ source: sources.launches, satellites }),
-        createApplicationTraffic({ source: sources.traffic, surface }),
+        hostOr('traffic', createApplicationTraffic, {
+          source: sources.traffic,
+          surface,
+        }),
         createApplicationCctv({ surface, source: sources.cctv }),
         createApplicationRadio({ surface, source: sources.radio }),
         createApplicationTransit({ surface, source: sources.transit }),

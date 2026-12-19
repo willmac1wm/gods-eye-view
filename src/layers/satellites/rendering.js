@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import { gstime } from 'satellite.js';
+import { worldClock } from '../../time/worldClock.js';
 import {
   ISS_NORAD,
   ORBIT_REBAKE_MS,
@@ -196,8 +197,52 @@ export function createRendering({
    * - orbit ring GMST re-alignment every ~1s (WS-D1).
    */
 
+  /**
+   * Whether the world time was moved by hand since the satellites last
+   * updated: a clock jump (including live/historical switch) or any change
+   * while the clock is paused (a seek). Heard from the world clock as it
+   * changes, so frames between update frames read one flag and allocate
+   * nothing.
+   */
+  let handMoved = false;
+  let prevLive = true;
+  let prevClockMs = Number.NaN;
+  let offClock = null;
+  const onClock = (clockState) => {
+    if (clockState.live !== prevLive) {
+      handMoved = true;
+    } else if (!clockState.live && !clockState.playing) {
+      handMoved = true;
+    } else if (
+      Number.isFinite(prevClockMs) &&
+      Math.abs(clockState.timeMs - prevClockMs) > 5000
+    ) {
+      handMoved = true;
+    }
+    prevLive = clockState.live;
+    prevClockMs = clockState.timeMs;
+  };
+  function _listenToClock() {
+    if (offClock) return;
+    const s = worldClock.getState();
+    prevLive = s.live;
+    prevClockMs = s.timeMs;
+    offClock = worldClock.subscribe(onClock);
+  }
+  function _stopListeningToClock() {
+    offClock?.();
+    offClock = null;
+  }
+
   function _preRenderTick() {
     if (!layerState._enabled) return;
+    // The map draws every frame; the satellites update on their update frames
+    // only (renderGovernor.js isUpdateFrame), and at once when the time is
+    // moved by hand.
+    if (services.render?.isUpdateFrame?.('satellites') === false && !handMoved)
+      return;
+    const forcedByClock = handMoved;
+    handMoved = false;
     const now = focusNowMs(Date.now());
 
     const interval = layerState._trackedNorad ? 200 : POSITION_UPDATE_MS;
@@ -207,7 +252,7 @@ export function createRendering({
     // whole-globe pulse even though the camera remained stationary.
     if (
       layerState._params.showPoints &&
-      now - layerState._lastPropagation >= interval
+      (forcedByClock || now - layerState._lastPropagation >= interval)
     ) {
       _propagateAll();
       layerState._lastPropagation = now;
@@ -235,7 +280,7 @@ export function createRendering({
     // Space Missions draws the selected mission orbit itself.
     if (
       layerState._params.showOrbits &&
-      now - layerState._lastRingRotation >= RING_ROTATION_MS
+      (forcedByClock || now - layerState._lastRingRotation >= RING_ROTATION_MS)
     ) {
       _updateOrbitPathRotations(new Date(layerState.now()));
       layerState._lastRingRotation = now;
@@ -340,6 +385,8 @@ export function createRendering({
     _hideOrbitPath,
     _propagateAll,
     _preRenderTick,
+    _listenToClock,
+    _stopListeningToClock,
     _updatePointFocus,
     applySatellitePointFocusDeemphasis,
   };

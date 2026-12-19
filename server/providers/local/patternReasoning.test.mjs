@@ -22,7 +22,10 @@ import {
   fetchMesonetSeries,
   fetchMetarHistory,
   fetchTafReports,
+  findWeekdayDateMismatches,
   fitSummary,
+  formatNyDate,
+  formatNyDateTime,
   isRetryableRefusal,
   lastScheduledSlotAt,
   missedSlotAction,
@@ -1610,4 +1613,400 @@ test('self-repair: a non-refusal outcome ends the ladder at once', async () => {
   assert.equal(result.ran, false);
   assert.equal(result.reason, 'gemini-http-500');
   assert.equal(geminiCalls, 1);
+});
+
+// ------------------------------------ incident dating + weekday guard ----
+// Regression replay of the Dec 17, 2026 Morning edition failure:
+//   - The Sunday Dec 13 Stone Harbor 83rd Street fire (first alarm 3:14 PM
+//     at 316 83rd St; crews on scene until ~4 AM Monday; Cape May Scanner
+//     Dec 14 story) was framed as "Overnight and into Wednesday, December 17".
+//   - Two defects: a four-day-old incident entered the overnight roundup
+//     via recent publish/last_seen timestamps, and Dec 17, 2026 is a
+//     Thursday, not a Wednesday.
+
+const DEC17_MORNING = Date.parse('2026-12-17T13:00:00Z'); // Thu Dec 17, 2026 08:00 EST
+const DEC13_FIRE_MS = Date.parse('2026-12-13T20:14:00Z'); // Sun Dec 13, 2026 15:14 EST
+const DEC17_OVERNIGHT_MS = Date.parse('2026-12-17T06:45:00Z'); // Thu Dec 17, 2026 01:45 EST
+
+test('Dec 17 regression: four-day-old Stone Harbor fire is excluded; overnight incident leads', () => {
+  const alerts = [
+    // Stale Fire Wire alert whose last_seen was bumped by sync_alerts on Dec 17.
+    {
+      incident_key: 'firewire-stone-harbor-83rd',
+      rule_id: 'firewire_group',
+      severity: 'high',
+      title: 'Structure fire — Stone Harbor',
+      summary: '316 83rd St, second alarm, mutual aid on scene.',
+      first_seen: Math.floor(DEC13_FIRE_MS / 1000),
+      last_seen: Math.floor((DEC17_MORNING - 900e3) / 1000),
+      sources: [{ name: 'Fire Wire group' }],
+    },
+    // Genuinely overnight local incident (1:45 AM EST Thu Dec 17).
+    {
+      incident_key: 'firewire-middle-twp-mvc',
+      rule_id: 'firewire_group',
+      severity: 'high',
+      title: 'Motor vehicle crash — Middle Township',
+      summary: 'Route 9 near Shunpike Rd, lane blocked, EMS on scene.',
+      first_seen: Math.floor(DEC17_OVERNIGHT_MS / 1000),
+      last_seen: Math.floor((DEC17_OVERNIGHT_MS + 600e3) / 1000),
+      sources: [{ name: 'Fire Wire group' }],
+    },
+  ];
+  const news = [
+    // Resurfaced aggregator story published 2 AM Thu Dec 17 citing the Dec 13 fire.
+    {
+      id: 'agg-stone-harbor-dec13',
+      source_id: 'google-news',
+      source_name: 'Cape May Scanner',
+      kind: 'news',
+      title:
+        'Crews battled Stone Harbor 83rd Street fire on Sunday, December 13 at 3:14 p.m.',
+      summary:
+        'First alarm sounded at 316 83rd St; crews stayed on scene until 4 a.m. Monday.',
+      publisher: 'Cape May Scanner',
+      published: '2026-12-17T07:00:00Z',
+      pub_ms: DEC17_MORNING - 6 * 3600e3,
+    },
+    // Updated-dateline variant ("Updated Dec. 17: ... Dec. 13") must skip the update dateline.
+    {
+      id: 'agg-stone-harbor-updated',
+      source_id: 'shore-news',
+      source_name: 'Shore News Network',
+      kind: 'news',
+      title:
+        'Updated Dec. 17: Investigation continues into Dec. 13 Stone Harbor blaze',
+      summary: 'Firefighters from across the county responded to 316 83rd Street.',
+      publisher: 'Shore News Network',
+      published: '2026-12-17T08:00:00Z',
+      pub_ms: DEC17_MORNING - 5 * 3600e3,
+    },
+    // Follow-up citing Dec. 14 cleanup (still > 24 h before Dec. 17 8 AM).
+    {
+      id: 'cms-stone-harbor-dec14',
+      source_id: 'cape-may-scanner',
+      source_name: 'Cape May Scanner',
+      kind: 'news',
+      title: 'Dec. 14 recap of Stone Harbor 83rd Street response',
+      summary: 'Crews cleared the scene early Monday morning.',
+      publisher: 'Cape May Scanner',
+      published: '2026-12-17T06:00:00Z',
+      pub_ms: DEC17_MORNING - 7 * 3600e3,
+    },
+    // Genuinely overnight story with explicit clock time.
+    {
+      id: 'cms-route9-crash',
+      source_id: 'cape-may-scanner',
+      source_name: 'Cape May Scanner',
+      kind: 'news',
+      title: 'Route 9 crash in Middle Township on Dec. 17 at 1:45 a.m.',
+      summary: 'Emergency crews closed one lane briefly overnight.',
+      publisher: 'Cape May Scanner',
+      published: '2026-12-17T09:00:00Z',
+      pub_ms: DEC17_MORNING - 4 * 3600e3,
+    },
+    // Date-only story from Dec. 16 evening — must NOT be wrongly excluded at 8 AM Dec. 17.
+    {
+      id: 'cms-dec16-code-blue',
+      source_id: 'county-alert',
+      source_name: 'County Alert Center',
+      kind: 'news',
+      title: 'Code Blue declared Dec. 16 across Cape May County',
+      summary: 'Warming centers open overnight.',
+      publisher: 'County Alert Center',
+      published: '2026-12-17T01:00:00Z',
+      pub_ms: DEC17_MORNING - 12 * 3600e3,
+    },
+    // Undated story published in the window: kept, but explicitly labeled publish-time fallback.
+    {
+      id: 'cms-undated-brief',
+      source_id: 'cape-may-scanner',
+      source_name: 'Cape May Scanner',
+      kind: 'news',
+      title: 'Stone Harbor council schedules budget hearing',
+      summary: 'Borough officials posted the agenda online.',
+      publisher: 'Cape May Scanner',
+      published: '2026-12-17T11:00:00Z',
+      pub_ms: DEC17_MORNING - 2 * 3600e3,
+    },
+  ];
+  const conditions = {
+    ...CONDITIONS,
+    publicSafetyCalls: {
+      ...CONDITIONS.publicSafetyCalls,
+      items: [
+        // Stale 4-day-old scanner call that should be filtered out.
+        {
+          type: 'Structure Fire',
+          location: '316 83rd St, Stone Harbor',
+          summary: 'Second alarm working fire',
+          observedAt: new Date(DEC13_FIRE_MS).toISOString(),
+        },
+        // Genuine overnight scanner call.
+        {
+          type: 'Motor Vehicle Crash',
+          location: 'Route 9, Middle Township',
+          summary: 'Lane blocked, EMS on scene',
+          observedAt: new Date(DEC17_OVERNIGHT_MS).toISOString(),
+        },
+      ],
+    },
+  };
+
+  const { summary, evidence } = assembleSummary({
+    conditions,
+    alerts,
+    news,
+    series: fixtureSeries(),
+    now: DEC17_MORNING,
+    lookbackHours: 14,
+  });
+
+  // Edition window carries deterministic NY weekday+date anchors (Thursday, Dec 17).
+  assert.equal(summary.window.editionDate, 'Thursday, December 17, 2026');
+  assert.match(summary.window.editionLocal, /Thursday, December 17, 2026/);
+  assert.match(summary.window.fromLocal, /Wednesday, December 16, 2026/);
+
+  // Every Dec 13 / Dec 14 Stone Harbor item is excluded from the fresh roundup.
+  assert.deepEqual(
+    summary.incidents.map((i) => i.id),
+    ['alert:firewire-middle-twp-mvc'],
+  );
+  assert.ok(!evidence.has('alert:firewire-stone-harbor-83rd'));
+  assert.ok(!evidence.has('news:agg-stone-harbor-dec13'));
+  assert.ok(!evidence.has('news:agg-stone-harbor-updated'));
+  assert.ok(!evidence.has('news:cms-stone-harbor-dec14'));
+
+  // Overnight incident leads incidents with Fire Wire incident time + NY local date.
+  const lead = summary.incidents[0];
+  assert.equal(lead.timeSource, 'incident-first-seen');
+  assert.equal(lead.eventAt, new Date(DEC17_OVERNIGHT_MS).toISOString());
+  assert.match(lead.eventLocalDate, /Thursday, December 17, 2026/);
+  assert.equal(evidence.get(lead.id).at, lead.eventAt);
+
+  // Stale scanner call is excluded; fresh overnight call survives.
+  assert.equal(summary.scannerCalls.length, 1);
+  assert.equal(summary.scannerCalls[0].type, 'Motor Vehicle Crash');
+  assert.equal(summary.scannerCalls[0].timeSource, 'incident-time');
+  assert.match(
+    summary.scannerCalls[0].eventLocalDate,
+    /Thursday, December 17, 2026/,
+  );
+
+  // Fresh news: dated overnight + date-only Dec 16 + undated fallback survive.
+  assert.deepEqual(
+    summary.localNews.map((n) => n.id),
+    [
+      'news:cms-undated-brief',
+      'news:cms-route9-crash',
+      'news:cms-dec16-code-blue',
+    ],
+  );
+  const datedOvernight = summary.localNews.find(
+    (n) => n.id === 'news:cms-route9-crash',
+  );
+  assert.equal(datedOvernight.timeSource, 'event-time');
+  assert.match(datedOvernight.eventLocalDate, /Thursday, December 17, 2026/);
+  assert.equal(evidence.get(datedOvernight.id).at, datedOvernight.eventAt);
+
+  const dateOnlyDec16 = summary.localNews.find(
+    (n) => n.id === 'news:cms-dec16-code-blue',
+  );
+  assert.equal(dateOnlyDec16.timeSource, 'event-time');
+  assert.equal(dateOnlyDec16.eventLocalDate, 'Wednesday, December 16, 2026');
+
+  const undated = summary.localNews.find(
+    (n) => n.id === 'news:cms-undated-brief',
+  );
+  assert.equal(undated.timeSource, 'published-time-fallback');
+  assert.equal('eventAt' in undated, false);
+  assert.match(undated.publishedLocalDate, /Thursday, December 17, 2026/);
+});
+
+test('assembleSummary: fresh news and equal-severity alerts rank by event time, not publish/last_seen', () => {
+  const alerts = [
+    {
+      incident_key: 'fw-earlier-bounced',
+      rule_id: 'firewire_group',
+      severity: 'high',
+      title: 'Brush fire — Dennis Township',
+      summary: 'Earlier incident whose last_seen updated recently',
+      first_seen: Math.floor((DEC17_MORNING - 10 * 3600e3) / 1000),
+      last_seen: Math.floor((DEC17_MORNING - 600e3) / 1000),
+      sources: [{ name: 'Fire Wire group' }],
+    },
+    {
+      incident_key: 'fw-newer-event',
+      rule_id: 'firewire_group',
+      severity: 'high',
+      title: 'Structure fire — Wildwood',
+      summary: 'More recent dispatch',
+      first_seen: Math.floor((DEC17_MORNING - 3 * 3600e3) / 1000),
+      last_seen: Math.floor((DEC17_MORNING - 2 * 3600e3) / 1000),
+      sources: [{ name: 'Fire Wire group' }],
+    },
+  ];
+  const news = [
+    {
+      id: 'news-late-pub-old-event',
+      source_name: 'Cape May Scanner',
+      title: 'Crash on Dec. 16 at 7:00 p.m. in Villas',
+      summary: 'Published later in the morning.',
+      pub_ms: DEC17_MORNING - 3600e3, // 7 AM Dec 17
+    },
+    {
+      id: 'news-early-pub-new-event',
+      source_name: 'Cape May Scanner',
+      title: 'Fire on Dec. 17 at 3:00 a.m. in Wildwood',
+      summary: 'Published right after the call.',
+      pub_ms: DEC17_MORNING - 4 * 3600e3, // 4 AM Dec 17
+    },
+  ];
+  const { summary } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts,
+    news,
+    series: fixtureSeries(),
+    now: DEC17_MORNING,
+    lookbackHours: 14,
+  });
+  assert.deepEqual(
+    summary.incidents.map((i) => i.id),
+    ['alert:fw-newer-event', 'alert:fw-earlier-bounced'],
+  );
+  assert.deepEqual(
+    summary.localNews.map((n) => n.id),
+    ['news:news-early-pub-new-event', 'news:news-late-pub-old-event'],
+  );
+});
+
+test('findWeekdayDateMismatches: catches wrong weekdays and allows real calendar pairs', () => {
+  // The exact production error: Dec 17, 2026 is Thursday, not Wednesday.
+  const bad = findWeekdayDateMismatches(
+    'Overnight and into Wednesday, December 17, crews worked the scene.',
+    DEC17_MORNING,
+  );
+  assert.equal(bad.length, 1);
+  assert.equal(bad[0].claimed, 'Wednesday');
+  assert.equal(bad[0].actual, 'Thursday');
+  assert.equal(bad[0].date, 'December 17, 2026');
+
+  // Also catches "today, Wednesday" and parenthetical "Dec. 17 (Wed)".
+  assert.equal(
+    findWeekdayDateMismatches('Today, Wednesday, winds ease.', DEC17_MORNING)
+      .length,
+    1,
+  );
+  assert.equal(
+    findWeekdayDateMismatches(
+      'Dec. 17 (Wednesday) morning update.',
+      DEC17_MORNING,
+    ).length,
+    1,
+  );
+
+  // Real calendar dates pass, including legitimate overnight spans & year boundaries.
+  assert.deepEqual(
+    findWeekdayDateMismatches(
+      'From Wednesday evening into Thursday, December 17, winds stayed light.',
+      DEC17_MORNING,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    findWeekdayDateMismatches(
+      'Fire began Sunday, Dec. 13 and cleared Monday, Dec. 14.',
+      DEC17_MORNING,
+    ),
+    [],
+  );
+  const DEC30_2026 = Date.parse('2026-12-30T13:00:00Z');
+  assert.deepEqual(
+    findWeekdayDateMismatches(
+      'Watch for coastal flooding Friday, January 1.',
+      DEC30_2026,
+    ),
+    [],
+  );
+  assert.equal(
+    findWeekdayDateMismatches(
+      'Watch for coastal flooding Thursday, January 1.',
+      DEC30_2026,
+    ).length,
+    1,
+  );
+  assert.equal(formatNyDate(DEC17_MORNING), 'Thursday, December 17, 2026');
+  assert.match(formatNyDateTime(DEC17_MORNING), /Thursday, December 17, 2026/);
+});
+
+test('parsePatternNotes: drops notes with wrong weekday or uncorroborated publish-only overnight claim', () => {
+  const { evidence } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts: [
+      {
+        incident_key: 'firewire-middle-twp-mvc',
+        rule_id: 'firewire_group',
+        severity: 'high',
+        title: 'Motor vehicle crash — Middle Township',
+        summary: 'Route 9 near Shunpike Rd.',
+        first_seen: Math.floor(DEC17_OVERNIGHT_MS / 1000),
+        last_seen: Math.floor((DEC17_OVERNIGHT_MS + 600e3) / 1000),
+        sources: [{ name: 'Fire Wire group' }],
+      },
+    ],
+    news: [
+      {
+        id: 'undated-aggregator',
+        source_name: 'Local Aggregator',
+        title: 'Firefighters recall Stone Harbor 83rd Street blaze',
+        summary: 'No event date stated in text.',
+        pub_ms: DEC17_MORNING - 2 * 3600e3,
+      },
+    ],
+    series: fixtureSeries(),
+    now: DEC17_MORNING,
+    lookbackHours: 14,
+  });
+
+  const reply = JSON.stringify({
+    notes: [
+      // Wrong weekday: Dec 17, 2026 is Thursday, not Wednesday.
+      {
+        title: 'Overnight and into Wednesday, December 17',
+        description: 'Crews responded to a Route 9 crash in Middle Township.',
+        confidence: 0.8,
+        job: 'county-roundup',
+        watch: '',
+        evidence: ['alert:firewire-middle-twp-mvc'],
+      },
+      // Publish-only undated news framed as overnight with no event-timed evidence.
+      {
+        title: 'Overnight structure fire in Stone Harbor',
+        description: 'Overnight crews battled a blaze on 83rd Street.',
+        confidence: 0.7,
+        job: 'county-roundup',
+        watch: '',
+        evidence: ['news:undated-aggregator'],
+      },
+      // Honest roundup: accurate Thursday date + genuine overnight incident.
+      {
+        title: 'Overnight into Thursday, December 17',
+        description:
+          'Middle Township crews responded to a Route 9 motor vehicle crash around 1:45 a.m. Thursday, December 17.',
+        confidence: 0.85,
+        job: 'county-roundup',
+        watch: '',
+        evidence: ['alert:firewire-middle-twp-mvc'],
+      },
+    ],
+  });
+
+  const { notes, dropped } = parsePatternNotes(reply, evidence, {
+    now: DEC17_MORNING,
+  });
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].title, 'Overnight into Thursday, December 17');
+  assert.equal(dropped.length, 2);
+  assert.match(dropped[0].reason, /December 17, 2026 is Thursday, not Wednesday/);
+  assert.match(dropped[1].reason, /publish\/ingest-only items as overnight/);
 });

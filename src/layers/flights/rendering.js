@@ -2,7 +2,11 @@ import * as Cesium from 'cesium';
 import { julianAt } from '../../time/julian.js';
 import { cyberSonarBaseAlpha } from '../../cyberSonar.js';
 import { selectModelEligible } from '../../data/modelEligibility.js';
-import { civilAircraftModelSpec } from './modelSpec.js';
+import {
+  aircraftSpecCacheEntry,
+  civilAircraftModelSpec,
+  modelSpecKey,
+} from './modelSpec.js';
 import { CLASS_SCALE_2D } from '../../data/aircraftClass.js';
 import { isEmergency } from '../../data/aircraftEmergency.js';
 import { cockpitContactDotImage } from '../../data/cockpitContactDot.js';
@@ -115,12 +119,18 @@ export function createRendering({
     return Number.POSITIVE_INFINITY;
   }
 
+  function _modelSpecEntry(klass) {
+    const entry = aircraftSpecCacheEntry(flightState._specCache, klass);
+    if (!entry.spec) {
+      const spec = civilAircraftModelSpec(entry.classKey);
+      entry.spec = spec;
+      entry.key = modelSpecKey(spec);
+    }
+    return entry;
+  }
+
   function _modelSpec(klass) {
-    const cached = flightState._specCache.get(klass);
-    if (cached) return cached;
-    const spec = civilAircraftModelSpec(klass);
-    flightState._specCache.set(klass, spec);
-    return spec;
+    return _modelSpecEntry(klass).spec;
   }
 
   function _normalBillboardScaleByDistance() {
@@ -436,10 +446,7 @@ export function createRendering({
   /** Spec identity for a LOADED model: URL and scale together (same-URL classes
    *  differ by scale — airliner vs quadjet both ship airplane.glb). */
 
-  const _specKeyFor = (klass) => {
-    const spec = _modelSpec(klass);
-    return `${spec.url}@${spec.scale}`;
-  };
+  const _specKeyFor = (klass) => _modelSpecEntry(klass).key;
 
   /** Class-change model sync (enrichment AND poll-path klass updates): when the
    *  aircraft's live model or in-flight load no longer matches its class's spec,
@@ -699,6 +706,7 @@ export function createRendering({
    *  in, can never stall or freeze the centering (the old model-graphic-on-entity failure mode). */
 
   function _updateTrackedModel() {
+    if (services.render?.isUpdateFrame?.('flights') === false) return;
     const active =
       flightState._trackedIcao &&
       parts.tracking._trackedModelRegimeActive() &&
@@ -867,6 +875,7 @@ export function createRendering({
   }
 
   function _fleetTick() {
+    if (services.render?.isUpdateFrame?.('flights') === false) return;
     if (
       !flightState._viewer ||
       !flightState._billboardCollection ||

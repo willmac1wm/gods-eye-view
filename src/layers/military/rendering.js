@@ -82,12 +82,19 @@ export function createRendering({
     return Number.POSITIVE_INFINITY;
   }
 
-  function _modelSpec(klass) {
-    let spec = flightState._specCache.get(klass);
-    if (spec) return spec;
-    const real = CLASS_MODEL_REAL[klass];
+  const _specClassKey = (klass) =>
+    typeof klass === 'string' ? klass : klass == null ? '' : String(klass);
+
+  function _modelSpecEntry(klass) {
+    const classKey = _specClassKey(klass);
+    let entry = flightState._specCache.get(classKey);
+    if (entry) return entry;
+    const real = Object.hasOwn(CLASS_MODEL_REAL, classKey)
+      ? CLASS_MODEL_REAL[classKey]
+      : undefined;
+    let spec;
     if (real) {
-      spec = {
+      spec = Object.freeze({
         url: real.url,
         scale: 1,
         nativeRadiusM: real.radiusM,
@@ -95,14 +102,18 @@ export function createRendering({
         headingOffsetDeg: 180,
         visualCenterNative: visualCenterForModel(real.url),
         trailAnchorNative: trailAnchorForModel(real.url),
-      };
+      });
     } else if (
-      klass === 'airliner' ||
-      klass === 'quadjet' ||
-      klass === 'glider'
+      classKey === 'airliner' ||
+      classKey === 'quadjet' ||
+      classKey === 'glider'
     ) {
-      const scale = PLANE_MODEL_SCALE * (CLASS_SCALE_3D[klass] || 1);
-      spec = {
+      const scale =
+        PLANE_MODEL_SCALE *
+        ((Object.hasOwn(CLASS_SCALE_3D, classKey) &&
+          CLASS_SCALE_3D[classKey]) ||
+          1);
+      spec = Object.freeze({
         url: PLANE_MODEL_URL,
         scale,
         nativeRadiusM: PLANE_NATIVE_RADIUS_M,
@@ -110,10 +121,14 @@ export function createRendering({
         headingOffsetDeg: 180,
         visualCenterNative: visualCenterForModel(PLANE_MODEL_URL),
         trailAnchorNative: trailAnchorForModel(PLANE_MODEL_URL),
-      };
+      });
     } else {
-      const scale = MODEL_SCALE * (CLASS_SCALE_3D[klass] || 1);
-      spec = {
+      const scale =
+        MODEL_SCALE *
+        ((Object.hasOwn(CLASS_SCALE_3D, classKey) &&
+          CLASS_SCALE_3D[classKey]) ||
+          1);
+      spec = Object.freeze({
         url: JET_MODEL_URL,
         scale,
         nativeRadiusM: MODEL_NATIVE_RADIUS_M,
@@ -121,10 +136,15 @@ export function createRendering({
         headingOffsetDeg: MODEL_HEADING_OFFSET_DEG,
         visualCenterNative: visualCenterForModel(JET_MODEL_URL),
         trailAnchorNative: trailAnchorForModel(JET_MODEL_URL),
-      };
+      });
     }
-    flightState._specCache.set(klass, spec);
-    return spec;
+    entry = { spec, key: `${spec.url}@${spec.scale}` };
+    flightState._specCache.set(classKey, entry);
+    return entry;
+  }
+
+  function _modelSpec(klass) {
+    return _modelSpecEntry(klass).spec;
   }
 
   function _normalBillboardScaleByDistance() {
@@ -387,10 +407,7 @@ export function createRendering({
   /** Spec identity for a LOADED model — mirror of flights.js: URL and scale
    *  together (same-URL classes differ by scale). */
 
-  const _specKeyFor = (klass) => {
-    const spec = _modelSpec(klass);
-    return `${spec.url}@${spec.scale}`;
-  };
+  const _specKeyFor = (klass) => _modelSpecEntry(klass).key;
 
   /** Class-change model sync — mirror of flights.js: drop a live model or
    *  in-flight load whose spec no longer matches the class, re-showing the
@@ -641,6 +658,7 @@ export function createRendering({
    *  tracked entity stays a pure billboard, so the follow-camera never stalls/freezes on 3D-toggle. */
 
   function _updateTrackedModel() {
+    if (services.render?.isUpdateFrame?.('military') === false) return;
     const active =
       flightState._trackedIcao &&
       parts.tracking._trackedModelRegimeActive() &&
@@ -814,6 +832,7 @@ export function createRendering({
    */
 
   function _fleetTick() {
+    if (services.render?.isUpdateFrame?.('military') === false) return;
     if (
       !flightState._viewer ||
       !flightState._billboardCollection ||

@@ -277,6 +277,7 @@
     "./standalone/catalog": "./src/standalone/catalog.js",
     "./application/layers": "./src/app/constructCatalog.js",
     "./application/operations": "./src/app/operations.js",
+    "./data/flight-level-rule": "./src/data/flightLevelRule.js",
     "./data/lifecycle": "./src/data/lifecycle.js",
     "./ui/navigation": "./src/ui/navigationController.js",
     "./ui/share-restoration": "./src/ui/shareRestoration.js",
@@ -380,6 +381,15 @@
     "./view": "./src/view/index.js",
     "./agent/world-packet": "./src/agent/worldPacket.js",
     "./layers/wildlife-sightings": "./src/layers/wildlifeSightings/index.js",
-    "./layers/wildlife-sightings/source": "./src/layers/wildlifeSightings/source.js"
+    "./layers/wildlife-sightings/source": "./src/layers/wildlifeSightings/source.js",
+    "./data/view-bands": "./src/data/viewBands.js",
+    "./data/traffic-flow-style": "./src/data/trafficFlowStyle.js",
+    "./data/traffic-preset-style": "./src/data/trafficPresetStyle.js",
+    "./layers/traffic/policy": "./src/layers/traffic/policy.js",
+    "./layers/traffic/road-modes": "./src/layers/traffic/roadModes.js",
+    "./sources/capability": "./src/sources/capability.js",
+    "./sources/request-deadline": "./src/sources/requestDeadline.js",
+    "./smart-layers/policy": "./src/smartLayers/policy.js",
+    "./smart-layers/coverage": "./src/smartLayers/coverage.js"
   }
 }

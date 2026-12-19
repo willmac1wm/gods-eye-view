@@ -30,6 +30,7 @@ function createLandWatchLayer({ source, host = resolveImageryHost, def }) {
   let _collection = null;
   let _lastUpdate = null;
   let _lastError = null;
+  let _noImageryHost = false;
   let rowControlsListener = null;
   const notify = () => rowControlsListener?.();
 
@@ -38,6 +39,7 @@ function createLandWatchLayer({ source, host = resolveImageryHost, def }) {
       _collection.remove(_imagery, true);
     _imagery = null;
     _collection = null;
+    _noImageryHost = false;
   }
 
   function attach() {
@@ -45,7 +47,7 @@ function createLandWatchLayer({ source, host = resolveImageryHost, def }) {
     if (!_enabled || !_viewer || !_snapshot?.imageUrl) return;
     const target = host({ viewer: _viewer, tileset: _tileset }) || {};
     if (!target.collection) {
-      _lastError = NO_IMAGERY_HOST;
+      _noImageryHost = true;
       return;
     }
     const [w, s, e, n] = _snapshot.rectangle;
@@ -77,7 +79,10 @@ function createLandWatchLayer({ source, host = resolveImageryHost, def }) {
     /** The photoreal tileset, for draping while the globe is hidden. */
     attachTileset(tileset) {
       _tileset = tileset || null;
-      if (_enabled) attach();
+      if (_enabled) {
+        attach();
+        notify();
+      }
     },
 
     enable() {
@@ -103,6 +108,7 @@ function createLandWatchLayer({ source, host = resolveImageryHost, def }) {
         notify();
         return true;
       } catch (error) {
+        _noImageryHost = false;
         _lastError = error?.message || msg('LandWatch overlay unavailable');
         notify();
         return false;
@@ -133,9 +139,11 @@ function createLandWatchLayer({ source, host = resolveImageryHost, def }) {
           ],
           status: _lastError
             ? _lastError
-            : _snapshot
-              ? t('Static overlay · 2025 embeddings')
-              : t('No overlay loaded'),
+            : _noImageryHost
+              ? t(NO_IMAGERY_HOST)
+              : _snapshot
+                ? t('Static overlay · 2025 embeddings')
+                : t('No overlay loaded'),
         },
         legend: def.legend.map((band) => ({
           color: band.color,
@@ -155,10 +163,12 @@ function createLandWatchLayer({ source, host = resolveImageryHost, def }) {
     },
 
     getStats() {
+      const noHost = _enabled && _noImageryHost && !_lastError;
       return {
         count: _snapshot && _enabled ? 1 : 0,
         lastUpdate: _lastUpdate,
         error: _lastError,
+        ...(noHost ? { status: 'idle', statusMessage: NO_IMAGERY_HOST } : {}),
       };
     },
   };

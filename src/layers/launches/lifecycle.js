@@ -155,7 +155,15 @@ export function createLifecycle({
   parts,
   source,
 }) {
-  const { holdContinuousRender, releaseContinuousRender } = services.render;
+  const {
+    holdContinuousRender,
+    releaseContinuousRender,
+    isUpdateFrame: isUpdateFrameOf = null,
+  } = services.render;
+  // The mission's own update frames (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('rocket-launches')
+    : () => true;
   let hover = null;
   // While on, the launches loaded span the time from the first to the last,
   // each one a mark. Registered once; off, the layer has no time to show, and
@@ -222,7 +230,11 @@ export function createLifecycle({
       // A postRender write is one frame late and can remain visibly stale when
       // request-on-demand rendering stops after a globe camera move.
       layerState._declutterHandler = viewer.scene.preRender.addEventListener(
-        parts.rendering.updateMissionFrame,
+        () => {
+          // The map draws every frame; the mission moves on update frames
+          // only (renderGovernor.js isUpdateFrame).
+          if (isUpdateFrame()) parts.rendering.updateMissionFrame();
+        },
       );
       parts.launchPad.initLaunchPadZonePrimitive();
     },

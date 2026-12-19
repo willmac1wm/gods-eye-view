@@ -68,3 +68,18 @@ test('the line\'s flowing stroke follows its mark\'s alpha', () => {
   assert.ok(Math.abs(material.getValue(null, {}).color.alpha - 0.475) < 1e-9, 'fading');
   assert.equal(new FlowMaterialProperty('#fff').getValue(null, {}).color.alpha, 0.95, 'no alpha source: opaque as before');
 });
+
+test("a route's flowing dashes hold at its flowClock time and fall back to performance.now() when NaN", () => {
+  let at = 1_000;
+  const material = new FlowMaterialProperty('#ffb547', () => 1, () => at);
+  const first = material.getValue(null, {});
+  const cells1 = (1_000 / 1000) * 0.55;
+  assert.ok(Math.abs(first.time - (cells1 - Math.floor(cells1)) / 0.55) < 1e-9);
+  assert.equal(material.getValue(null, {}).time, first.time, 'same clock: held still');
+  at = 1_500;
+  const next = material.getValue(null, {});
+  const cells2 = (1_500 / 1000) * 0.55;
+  assert.ok(Math.abs(next.time - (cells2 - Math.floor(cells2)) / 0.55) < 1e-9);
+  at = Number.NaN;
+  assert.ok(Number.isFinite(material.getValue(null, {}).time), 'NaN falls back to page clock');
+});
