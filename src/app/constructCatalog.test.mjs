@@ -2,6 +2,7 @@ import { createSurfaceServices } from './surfaceServices.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApplicationCatalog } from './constructCatalog.js';
+import { createApplicationTraffic } from './layers/traffic.js';
 import { createStandaloneLayerSources } from '../standalone/layerSources.js';
 import { catalogControlServices } from './catalog.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
@@ -237,4 +238,25 @@ test('a GNSS integrity source can set the layer evidence window', (t) => {
       30,
       `${String(windowMs)} falls back to the default`,
     );
+});
+
+test('a host builds the Traffic layer itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  let seen = null;
+  const sources = fixtureSources([], []);
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    layerFactories: {
+      traffic: (args) => {
+        seen = args;
+        return createApplicationTraffic(args);
+      },
+    },
+  });
+  assert.equal(seen.source, sources.traffic);
+  assert.ok(seen.surface);
+  assert.equal(catalog.get('traffic')?.id, 'traffic');
 });

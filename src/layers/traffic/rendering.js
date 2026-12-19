@@ -167,16 +167,24 @@ export function createRendering({
         : flowLines
           ? Cesium.ClassificationType.BOTH
           : Cesium.ClassificationType.CESIUM_3D_TILE;
-    const add = (instances, material) =>
-      instances.length
-        ? layerState._viewer.scene.groundPrimitives.add(
-            new Cesium.GroundPolylinePrimitive({
-              geometryInstances: instances,
-              classificationType,
-              appearance: new Cesium.PolylineMaterialAppearance({ material }),
-            }),
-          )
-        : null;
+    const baseDetailAlpha = layerState._detailOpacity ?? 1;
+    const heatVisible =
+      layerState._enabled && kept.length > 0 && baseDetailAlpha > 0.02;
+    const add = (instances, material, baseAlpha = 1) => {
+      if (!instances.length) return null;
+      const primitive = layerState._viewer.scene.groundPrimitives.add(
+        new Cesium.GroundPolylinePrimitive({
+          geometryInstances: instances,
+          classificationType,
+          appearance: new Cesium.PolylineMaterialAppearance({ material }),
+        }),
+      );
+      if (primitive) {
+        primitive._detailBaseAlpha = baseAlpha;
+        primitive.show = heatVisible;
+      }
+      return primitive;
+    };
 
     // Lines take the dots' active (preset-aware) colors.
     const dotColor = (bucket) =>
@@ -195,24 +203,32 @@ export function createRendering({
         layerState[key] = add(
           instancesFor(bucket, FLOW_LINE_WIDTH),
           Cesium.Material.fromType('Color', {
-            color: lineColor[bucket].withAlpha(FLOW_LINE_ALPHA),
+            color: lineColor[bucket].withAlpha(
+              FLOW_LINE_ALPHA * baseDetailAlpha,
+            ),
           }),
+          FLOW_LINE_ALPHA,
         );
     } else {
       const jamLineColor = mono ? Cesium.Color.WHITE : HEAT_JAM_COLOR;
       const slowLineColor = mono
         ? gray(0.7, HEAT_SLOW_COLOR.alpha)
         : HEAT_SLOW_COLOR;
+      layerState._detailHeatPulseFactor = HEAT_JAM_BASE_ALPHA;
       layerState._heatJamPrim = add(
         instancesFor('jam', HEAT_LINE_JAM_WIDTH),
         Cesium.Material.fromType('PolylineGlow', {
-          color: jamLineColor.withAlpha(HEAT_JAM_BASE_ALPHA),
+          color: jamLineColor.withAlpha(HEAT_JAM_BASE_ALPHA * baseDetailAlpha),
           glowPower: 0.25,
         }),
+        HEAT_JAM_BASE_ALPHA,
       );
       layerState._heatSlowPrim = add(
         instancesFor('slow', HEAT_LINE_SLOW_WIDTH),
-        Cesium.Material.fromType('Color', { color: slowLineColor }),
+        Cesium.Material.fromType('Color', {
+          color: slowLineColor.withAlpha(slowLineColor.alpha * baseDetailAlpha),
+        }),
+        slowLineColor.alpha,
       );
     }
 
@@ -364,6 +380,7 @@ export function createRendering({
 
     parts.retention.refreshCounts();
     layerState._lastUpdate = Date.now();
+    layerState._detailHooks?.onDetailChange?.();
     console.log(
       `[Data:Traffic] ${label}: ${layerState._count} dots (roads=${roads.length}, alt=${Math.round(altitude)}m)`,
     );

@@ -1,6 +1,8 @@
 import {
   createFrameSlot,
   CCTV_OVERLAY_SOURCE_ID,
+  CCTV_CARD_FADE_START_M,
+  CCTV_CARD_FADE_END_M,
   declutterCctvCards,
   planFrameCachePrune,
   createCctvThumbnailOverlayEntry,
@@ -19,7 +21,19 @@ import {
   CARD_FETCH_TICK_MS,
 } from './policy.js';
 
-export function createCards({ state: layerState, services, parts, source }) {
+export function createCards({
+  state: layerState,
+  services,
+  parts,
+  source,
+  presentation = null,
+}) {
+  const ambientFadeStartM = Number.isFinite(presentation?.ambientCardFadeStartM)
+    ? presentation.ambientCardFadeStartM
+    : CCTV_CARD_FADE_START_M;
+  const ambientFadeEndM = Number.isFinite(presentation?.ambientCardFadeEndM)
+    ? presentation.ambientCardFadeEndM
+    : CCTV_CARD_FADE_END_M;
   /**
    * Configures optional CCTV card presentation without changing card density.
    * The active-camera thumbnail defaults OFF, preserving the shipped behavior
@@ -244,6 +258,8 @@ export function createCards({ state: layerState, services, parts, source }) {
           rank: rank++,
           pinned,
           active,
+          ambientFadeStartM,
+          ambientFadeEndM,
         }),
       );
     };

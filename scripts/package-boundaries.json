@@ -4408,7 +4408,14 @@
       "src/layers/landWatch/index.js",
       "src/layers/landWatch/model.js",
       "src/layers/landWatch/source.js",
-      "src/app/layers/landWatch.js"
+      "src/app/layers/landWatch.js",
+      "src/app/smartLayersPause.js",
+      "src/data/layerOfferable.js",
+      "src/data/viewBands.js",
+      "src/smartLayers/controller.js",
+      "src/smartLayers/coverage.js",
+      "src/smartLayers/policy.js",
+      "src/smartLayers/preference.js"
     ],
     "external": [
       "hls.js",
@@ -7150,5 +7157,39 @@
       "src/layers/wildlifeSightings/performance.js"
     ],
     "external": []
+  },
+  "host-layer-parts": {
+    "exports": [
+      "./data/view-bands",
+      "./data/traffic-flow-style",
+      "./data/traffic-preset-style",
+      "./layers/traffic/road-modes",
+      "./sources/capability",
+      "./sources/request-deadline",
+      "./smart-layers/policy",
+      "./smart-layers/coverage"
+    ],
+    "modules": [
+      "src/data/flowMatch.js",
+      "src/data/rioRouteNames.js",
+      "src/data/trafficFlowStyle.js",
+      "src/data/trafficPresetStyle.js",
+      "src/data/transitFeeds.js",
+      "src/data/viewBands.js",
+      "src/geoDistance.js",
+      "src/layers/bikeshare/registry.js",
+      "src/layers/traffic/roadModes.js",
+      "src/region/mode.js",
+      "src/smartLayers/coverage.js",
+      "src/smartLayers/policy.js",
+      "src/sources/capability.js",
+      "src/sources/requestDeadline.js"
+    ],
+    "external": []
+  },
+  "traffic-policy": {
+    "exports": ["./layers/traffic/policy"],
+    "modules": ["src/layers/traffic/policy.js"],
+    "external": ["cesium"]
   }
 }
