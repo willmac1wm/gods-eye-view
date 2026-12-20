@@ -113,11 +113,11 @@ TOWN_CENTROIDS: dict[str, tuple[float, float]] = {
     "Wildwood Crest": (38.9750, -74.8300),
     "North Wildwood": (39.0050, -74.7950),
     "Villas": (38.9450, -74.9400),
-    # Production hotfix towns
-    "Seaville": (39.2150, -74.6950),
-    "Erma": (38.9906, -74.8927),
-    "Corbin City": (39.3076, -74.7257),
-    "West Cape May": (38.9384, -74.9293),
+    # Production hotfix towns (exact values from live hotfix)
+    "Seaville": (39.2085, -74.7043),
+    "Erma": (39.0200, -74.8800),
+    "Corbin City": (39.2850, -74.7400),
+    "West Cape May": (38.9400, -74.9350),
     # Additional Cape May County places & boroughs/townships
     "Goshen": (39.1398, -74.8477),
     "Dias Creek": (39.0823, -74.8891),

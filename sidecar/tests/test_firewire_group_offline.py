@@ -1,10 +1,14 @@
 """Fire Wire group bridge (app/dispatch_parse.py extensions +
 app/firewire_group.py). No network, no Facebook.
 
+Compatible with both pytest and sidecar/run_tests.py (which injects only
+monkeypatch and tmp_path by parameter name).
+
 The worked example is the 2026-12-13 Stone Harbor second-alarm
 condo fire exactly as posted to the group: the dispatch post and the
 comment updates that carried its escalation.
 """
+import contextlib
 import json
 import logging
 import os
@@ -12,8 +16,6 @@ import sys
 import time
 import types
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -26,17 +28,40 @@ _REAL_GEOCODE = fw.geocode
 _REAL_COLLECT_CANDIDATES = fw._collect_candidates
 
 
-@pytest.fixture(autouse=True)
-def _isolate_sidecar_state(tmp_path, monkeypatch):
-    """Keep all offline tests 100% network-free and isolated from repo data/."""
+def _isolate(monkeypatch, tmp_path):
+    """Keep tests 100% network-free and isolated from repo data/ under both
+    pytest and sidecar/run_tests.py."""
     monkeypatch.setattr(fw, "_GEOCODE_CACHE_FILE", tmp_path / "geocode_cache.json")
     monkeypatch.setattr(fw, "_UNMAPPED_ALERT_FILE", tmp_path / "unmapped_alerts.json")
     monkeypatch.setattr(fw, "geocode", lambda _q: None)
     monkeypatch.setattr(fw, "_collect_candidates", lambda: [])
     monkeypatch.setattr(news_ingest, "DB_PATH", tmp_path / "news.db")
-    monkeypatch.delenv("FIREWIRE_GEOCODE_CACHE_FILE", raising=False)
-    monkeypatch.delenv("FIREWIRE_UNMAPPED_ALERT_FILE", raising=False)
-    monkeypatch.delenv("TOMTOM_API_KEY", raising=False)
+    monkeypatch.setenv("FIREWIRE_GEOCODE_CACHE_FILE", "")
+    monkeypatch.setenv("FIREWIRE_UNMAPPED_ALERT_FILE", "")
+    monkeypatch.setenv("TOMTOM_API_KEY", "")
+
+
+@contextlib.contextmanager
+def _capture_logs(logger_name: str, level: int = logging.WARNING):
+    """Stdlib log capture (works under both pytest and run_tests.py)."""
+    records: list[logging.LogRecord] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    logger = logging.getLogger(logger_name)
+    handler = _ListHandler(level=level)
+    old_level = logger.level
+    if old_level == logging.NOTSET or old_level > level:
+        logger.setLevel(level)
+    logger.addHandler(handler)
+    try:
+        yield records
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(old_level)
+
 
 POST = "ST 13 11 70 ? STONE HARBOR 316 83rd..commercial structure\n*2nd alarm"
 
@@ -147,6 +172,7 @@ def _feed_incident():
 
 
 def test_feed_round_trip_and_payload(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     feed = {
         "schema": "firewire-group-feed/1",
         "generated_at": "2026-12-13T22:00:00+00:00",
@@ -169,7 +195,8 @@ def test_feed_round_trip_and_payload(tmp_path, monkeypatch):
     assert st["ok"] is True and st["incidents"] == 1 and st["major"] == 1
 
 
-def test_alert_shape_uses_block_level_only():
+def test_alert_shape_uses_block_level_only(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     feed_payload = fw._payload(_feed_incident())
     alert = fw.incident_to_alert(feed_payload)
     assert alert["rule_id"] == "firewire_group"
@@ -182,6 +209,7 @@ def test_alert_shape_uses_block_level_only():
 
 
 def test_missing_feed_is_honest(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     monkeypatch.setattr(fw, "_FEED_FILE", tmp_path / "nope.json")
     fw._cache.update(mtime=None, feed=None)
     assert fw.incidents() == []
@@ -193,11 +221,8 @@ def test_missing_feed_is_honest(tmp_path, monkeypatch):
 # --- Stage 2: Geocoding (hotfix + expanded places + intersection/block + cache) ---
 
 
-@pytest.mark.parametrize(
-    "town",
-    ["Seaville", "Erma", "Corbin City", "West Cape May"],
-)
-def test_hotfix_towns_geocode_to_centroids(town):
+def _assert_hotfix_town(town, expected_lat, expected_lon, tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     inc = {
         **_feed_incident(),
         "incident_key": f"fw-hotfix-{town.lower().replace(' ', '-')}",
@@ -206,13 +231,30 @@ def test_hotfix_towns_geocode_to_centroids(town):
         "location_reported": "Rt 9",
     }
     payload = fw._payload(inc)
-    expected_lat, expected_lon = fw.TOWN_CENTROIDS[town]
+    assert fw.TOWN_CENTROIDS[town] == (expected_lat, expected_lon)
     assert payload["lat"] == expected_lat
     assert payload["lon"] == expected_lon
     assert payload["geocode_precision"] == "municipality"
 
 
-def test_location_override_hotfix_takes_precedence():
+def test_hotfix_town_seaville(tmp_path, monkeypatch):
+    _assert_hotfix_town("Seaville", 39.2085, -74.7043, tmp_path, monkeypatch)
+
+
+def test_hotfix_town_erma(tmp_path, monkeypatch):
+    _assert_hotfix_town("Erma", 39.0200, -74.8800, tmp_path, monkeypatch)
+
+
+def test_hotfix_town_corbin_city(tmp_path, monkeypatch):
+    _assert_hotfix_town("Corbin City", 39.2850, -74.7400, tmp_path, monkeypatch)
+
+
+def test_hotfix_town_west_cape_may(tmp_path, monkeypatch):
+    _assert_hotfix_town("West Cape May", 38.9400, -74.9350, tmp_path, monkeypatch)
+
+
+def test_location_override_hotfix_takes_precedence(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     called = []
     inc = {
         **_feed_incident(),
@@ -268,7 +310,8 @@ def test_expanded_cape_may_places_present_and_bounded():
         assert -75.10 <= lon <= -74.45
 
 
-def test_seaville_intersection_geocodes_with_fake_geocoder():
+def test_seaville_intersection_geocodes_with_fake_geocoder(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     seen = []
 
     def fake_geocode(query: str):
@@ -292,7 +335,8 @@ def test_seaville_intersection_geocodes_with_fake_geocoder():
     assert "Rt 9" in seen[0] and "St Katherine" in seen[0] and "Seaville" in seen[0]
 
 
-def test_block_address_geocodes_with_block_precision():
+def test_block_address_geocodes_with_block_precision(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     seen = []
 
     def fake_geocode(query: str):
@@ -317,6 +361,7 @@ def test_block_address_geocodes_with_block_precision():
 
 
 def test_geocode_cache_hits_positive_and_negative(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     cache_path = tmp_path / "fw_cache.json"
     monkeypatch.setattr(fw, "_GEOCODE_CACHE_FILE", cache_path)
     calls: list[str] = []
@@ -363,7 +408,9 @@ def test_geocode_cache_hits_positive_and_negative(tmp_path, monkeypatch):
     assert disk["rt 9 & unknown crossroad, seaville, nj"] is None
 
 
-def test_geocoder_exception_falls_back_to_municipality_and_logs(caplog):
+def test_geocoder_exception_falls_back_to_municipality_and_logs(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
+
     def boom(_query: str):
         raise RuntimeError("nominatim 503 outage")
 
@@ -374,12 +421,12 @@ def test_geocoder_exception_falls_back_to_municipality_and_logs(caplog):
         "location_public": "Rt 9/Breakwater Rd",
         "location_reported": "Rt 9/Breakwater Rd",
     }
-    with caplog.at_level(logging.WARNING, logger="sidecar.firewire"):
+    with _capture_logs("sidecar.firewire", logging.WARNING) as records:
         payload = fw._payload(inc, geocoder=boom)
 
     assert (payload["lat"], payload["lon"]) == fw.TOWN_CENTROIDS["Erma"]
     assert payload["geocode_precision"] == "municipality"
-    assert any("firewire geocode failed" in r.message for r in caplog.records)
+    assert any("firewire geocode failed" in r.getMessage() for r in records)
     # Outage must not poison the negative cache
     cache_path = fw.geocode_cache_path()
     assert not cache_path.exists() or (
@@ -388,8 +435,9 @@ def test_geocoder_exception_falls_back_to_municipality_and_logs(caplog):
     )
 
 
-def test_default_geocode_nominatim_bounded_and_tomtom_backup(monkeypatch):
+def test_default_geocode_nominatim_bounded_and_tomtom_backup(tmp_path, monkeypatch):
     """Exercise default geocode() with a mocked httpx module (no network)."""
+    _isolate(monkeypatch, tmp_path)
     requests: list[tuple[str, dict]] = []
 
     class FakeResp:
@@ -513,6 +561,7 @@ def test_verify_incident_corroborated_and_single_source():
 
 def test_payload_includes_verification_from_news_ingest_store(tmp_path, monkeypatch):
     """Default candidate collector reads news_ingest SQLite store with no network."""
+    _isolate(monkeypatch, tmp_path)
     db_path = tmp_path / "news.db"
     monkeypatch.setattr(news_ingest, "DB_PATH", db_path)
     news_ingest._init_db()
@@ -546,7 +595,7 @@ def test_payload_includes_verification_from_news_ingest_store(tmp_path, monkeypa
         now_s=inc_ts + 60,
     )
 
-    # Restore real candidate collector (autouse fixture stubs it)
+    # Restore real candidate collector (isolated helper stubs it to [])
     monkeypatch.setattr(fw, "_collect_candidates", _REAL_COLLECT_CANDIDATES)
 
     inc = {
@@ -569,7 +618,8 @@ def test_payload_includes_verification_from_news_ingest_store(tmp_path, monkeypa
 # --- Stage 5: Fail-safes (unmapped alert dedupe + status stale/age) ---
 
 
-def test_unmapped_incident_alerts_exactly_once(tmp_path, monkeypatch, caplog):
+def test_unmapped_incident_alerts_exactly_once(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     alert_file = tmp_path / "unmapped_alerts.json"
     monkeypatch.setattr(fw, "_UNMAPPED_ALERT_FILE", alert_file)
     recorded: list[dict] = []
@@ -587,7 +637,7 @@ def test_unmapped_incident_alerts_exactly_once(tmp_path, monkeypatch, caplog):
         "location_public": "County Rd 999",
         "location_reported": "County Rd 999",
     }
-    with caplog.at_level(logging.WARNING, logger="sidecar.firewire"):
+    with _capture_logs("sidecar.firewire", logging.WARNING) as records:
         p1 = fw._payload(inc)
         p2 = fw._payload(inc)
 
@@ -601,7 +651,7 @@ def test_unmapped_incident_alerts_exactly_once(tmp_path, monkeypatch, caplog):
     assert recorded[0]["incident_key"] == "fw-unmapped-999"
     assert recorded[0]["title"] == "Unmapped incident: Brush fire — Nowhereville — County Rd 999"
 
-    unmapped_logs = [r for r in caplog.records if "firewire_unmapped" in r.message]
+    unmapped_logs = [r for r in records if "firewire_unmapped" in r.getMessage()]
     assert len(unmapped_logs) == 1
 
     state = json.loads(alert_file.read_text(encoding="utf-8"))
@@ -609,6 +659,7 @@ def test_unmapped_incident_alerts_exactly_once(tmp_path, monkeypatch, caplog):
 
 
 def test_status_reports_feed_age_and_stale_flag(tmp_path, monkeypatch):
+    _isolate(monkeypatch, tmp_path)
     feed = {
         "schema": "firewire-group-feed/1",
         "generated_at": "2026-12-20T15:00:00+00:00",
