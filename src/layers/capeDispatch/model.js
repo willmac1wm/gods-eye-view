@@ -315,7 +315,16 @@ function cadAudioFields(item) {
   return { audioUrl, feedId };
 }
 
-function cadPoint(prefix, item, index, accent, title, details, size) {
+function cadPoint(
+  prefix,
+  item,
+  index,
+  accent,
+  title,
+  details,
+  size,
+  extra = {},
+) {
   const position = lonLat(item);
   if (!position) return null;
   const audio = cadAudioFields(item);
@@ -330,11 +339,25 @@ function cadPoint(prefix, item, index, accent, title, details, size) {
       height: 25,
       audioUrl: audio.audioUrl,
       feedId: audio.feedId,
+      linkUrl: extra.linkUrl || '',
+      linkLabel: extra.linkLabel || '',
     },
   );
 }
 
-export function mapCad({ incidents, units, calls } = {}) {
+/** Pin accent & size derived from incident lifecycle status. */
+export function cadIncidentStyle(status, { major = false } = {}) {
+  const norm = text(status).toLowerCase();
+  if (norm === 'cleared' || norm === 'closed') {
+    return { accent: '#9ca3af', pixelSize: 8 };
+  }
+  if (norm === 'under_control' || norm === 'contained') {
+    return { accent: '#f59e0b', pixelSize: 10 };
+  }
+  return { accent: '#ff1493', pixelSize: major ? 13 : 11 };
+}
+
+export function mapCad({ incidents, units, calls, firewire } = {}) {
   const records = [];
   const seen = new Set();
   const push = (record) => {
@@ -345,19 +368,71 @@ export function mapCad({ incidents, units, calls } = {}) {
     records.push(record);
   };
   (incidents?.incidents || []).forEach((item, index) => {
+    const style = cadIncidentStyle(item.status, {
+      major: Boolean(item.major),
+    });
     push(
       cadPoint(
         'incident',
         item,
         index,
-        '#ff1493',
+        style.accent,
         `CAD ${text(item.type || item.nature || item.id)} ${text(item.location || item.address)}`.trim(),
         [
           text(item.status),
           text(item.priority),
           text(item.timestamp || item.time),
         ],
-        11,
+        style.pixelSize,
+      ),
+    );
+  });
+  (firewire?.incidents || []).forEach((item, index) => {
+    const style = cadIncidentStyle(item.status, {
+      major: Boolean(item.major),
+    });
+    const statusText = text(item.status).replace(/_/g, ' ');
+    const ver = item.verification;
+    const verText =
+      ver?.status === 'corroborated' &&
+      Array.isArray(ver.sources) &&
+      ver.sources.length
+        ? `Corroborated (${ver.sources.join(', ')})`
+        : ver?.status === 'single_source'
+          ? 'Single source'
+          : '';
+    const linkUrl = safeHttpUrl(item.source?.post_url);
+    push(
+      cadPoint(
+        'firewire',
+        item,
+        index,
+        style.accent,
+        text(item.title) ||
+          [
+            text(item.call_type_label || item.call_type),
+            text(item.municipality),
+          ]
+            .filter(Boolean)
+            .join(' — ') ||
+          `Fire Wire ${text(item.id || index)}`,
+        [
+          statusText,
+          [text(item.location_public), text(item.municipality)]
+            .filter(Boolean)
+            .join(', '),
+          text(item.geocode_precision) && item.geocode_precision !== 'none'
+            ? `Precision: ${text(item.geocode_precision)}`
+            : '',
+          verText,
+          text(item.updated_at || item.first_reported_at),
+          text(item.source?.label),
+        ],
+        style.pixelSize,
+        {
+          linkUrl,
+          linkLabel: linkUrl ? 'Open Fire Wire post' : '',
+        },
       ),
     );
   });

@@ -196,13 +196,19 @@ const LOADERS = {
   },
   'cape-cad': async (signal) => {
     // NEW Fire Wire integration, not a repoint: Fire Wire has no
-    // /api/cad/* routes; the live incident feed is /api/incidents.
+    // /api/cad/* routes; the live incident feed is /api/incidents,
+    // complemented by the sidecar Fire Wire group feed (/api/firewire/incidents).
     // The old /api/cad/incidents returned demo fixtures (30 bytes,
     // nearly empty) — this replaces it with real incidents. The
     // units/calls legs have no Fire Wire equivalent and are dropped.
-    const incidents = await fetchOpsJson('/api/firewire-cad', signal);
-    if (!incidents) return { records: [], error: 'cape-cad-unavailable' };
-    const records = mapCad({ incidents });
+    const [incidents, firewire] = await Promise.all([
+      fetchOpsJson('/api/firewire-cad', signal),
+      fetchOpsJson('/api/firewire/incidents', signal),
+    ]);
+    if (!incidents && !firewire) {
+      return { records: [], error: 'cape-cad-unavailable' };
+    }
+    const records = mapCad({ incidents, firewire });
     return {
       records,
       error: null,
