@@ -101,3 +101,82 @@ test('every legal page links to the field guide', () => {
     assert.match(res.body, /href="\/guide"/, path);
   }
 });
+
+test('/guide includes accurate Field Guide cards for the six merge-train layers and matching section counts', () => {
+  const res = mockRes();
+  assert.equal(handleLegalRequest({ method: 'GET', url: '/guide' }, res), true);
+  const html = res.body;
+
+  function cardHtml(layerId) {
+    const pattern = new RegExp(
+      `<article class="card"><header><div><h4>[^<]+<\\/h4><span class="id">${layerId}<\\/span><\\/div><\\/header>[\\s\\S]*?<\\/article>`,
+    );
+    const match = pattern.exec(html);
+    assert.ok(match, `missing Field Guide card for ${layerId}`);
+    return match[0];
+  }
+
+  const fleet = cardHtml('fleet-tracker');
+  assert.match(fleet, /USNI News Fleet and Marine Tracker/);
+  assert.match(fleet, /operating-region circles|operating areas/i);
+  assert.match(fleet, /display-only on the map \(no click-for-details card\)/i);
+  assert.doesNotMatch(fleet, /click-to-select|tap a circle/i);
+
+  const sensors = cardHtml('air-quality-sensors');
+  assert.match(sensors, /Sensor\.Community/);
+  assert.match(sensors, /179 km away/);
+  assert.match(sensors, /standing note[\s\S]*DEGRADED/i);
+
+  const ebird = cardHtml('ebird-notable');
+  assert.match(ebird, /NOT CONFIGURED/);
+  assert.match(ebird, /eBird API key/i);
+  assert.match(ebird, /never fetches/i);
+
+  const landCharacter = cardHtml('land-character');
+  assert.match(landCharacter, /Google AlphaEarth/);
+  assert.match(
+    landCharacter,
+    /Hidden by this map source &middot; choose a globe map/,
+  );
+  assert.match(landCharacter, /Ocean City&rsquo;s north end/);
+
+  const landChange = cardHtml('land-change');
+  assert.match(landChange, /Google AlphaEarth/);
+  assert.match(
+    landChange,
+    /Hidden by this map source &middot; choose a globe map/,
+  );
+  assert.match(landChange, /6&times;[\s\S]*v2\.1 model change/);
+
+  const reported = cardHtml('reported-vessels');
+  assert.match(reported, /dashed probability ring/);
+  assert.match(reported, /badged Reported/);
+  assert.match(reported, /48 hours/);
+  assert.match(reported, /standing note[\s\S]*DEGRADED/i);
+
+  // Every layer section's "N LAYERS" tag matches its rendered card count.
+  for (const section of [
+    'aviation',
+    'weather',
+    'ocean',
+    'roads',
+    'safety',
+    'hazards',
+    'more',
+  ]) {
+    const secMatch = new RegExp(
+      `<section id="${section}">[\\s\\S]*?<\\/section>`,
+    ).exec(html);
+    assert.ok(secMatch, `missing section ${section}`);
+    const tagMatch = /<span class="tag">(\d+) LAYERS<\/span>/.exec(
+      secMatch[0],
+    );
+    assert.ok(tagMatch, `missing layer count tag in ${section}`);
+    const cards = secMatch[0].match(/<article class="card">/g) || [];
+    assert.equal(
+      cards.length,
+      Number(tagMatch[1]),
+      `${section} layer count tag should match card count`,
+    );
+  }
+});

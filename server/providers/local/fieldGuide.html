@@ -155,7 +155,7 @@ footer { margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--hairli
   <div class="eyebrow"><a class="back" href="/">← Live map</a> · Field guide</div>
   <h1>Cape May Dispatch Field Guide</h1>
   <p class="lede">Every layer and tool on the map: what it shows, how to read its colors, where the data comes from, and which layers to combine when something is happening in Cape May County.</p>
-  <p class="stamp">Updated November 19, 2026. A layer that is late or missing data says so on its own card and status line.</p>
+  <p class="stamp">Updated December 21, 2026. A layer that is late or missing data says so on its own card and status line.</p>
 </header>
 
 <nav class="jump" aria-label="Sections">
@@ -272,7 +272,7 @@ footer { margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--hairli
 </section>
 
 <section id="weather">
-  <h2>Weather <span class="tag">10 LAYERS</span></h2>
+  <h2>Weather <span class="tag">11 LAYERS</span></h2>
   <div class="cards">
     <article class="card"><header><div><h4>Rain radar</h4><span class="id">weather-radar</span></div></header>
       <p class="shows">NOAA MRMS radar mosaic over the globe. Standard reflectivity colors: greens light rain, yellow and orange heavy, red and magenta very heavy or hail.</p>
@@ -299,6 +299,13 @@ footer { margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--hairli
     <article class="card"><header><div><h4>Air quality</h4><span class="id">air-quality</span></div></header>
       <p class="shows">Monitor readings. U.S. stations use the AQI colors: green good, yellow moderate, orange unhealthy for sensitive groups, red unhealthy, purple very unhealthy, maroon hazardous.</p>
       <dl><dt>Source</dt><dd>EPA AirNow and Environment Canada, every 20 min.</dd></dl></article>
+    <article class="card"><header><div><h4>Air Quality Sensors</h4><span class="id">air-quality-sensors</span></div></header>
+      <p class="shows">Citizen-run low-cost particulate sensors (PM2.5 and PM10, plus temperature, humidity and pressure where equipped) in the Cape May County area.</p>
+      <dl><dt>Where</dt><dd>Data Layers &rarr; Other layers. On the map, colored point dots with PM2.5 labels (filtered by My Town); tap a dot for the Details window with readings and sensor types. The panel row shows the local count and standing coverage note.</dd>
+      <dt>Map key</dt><dd>PM2.5 bands: green &le;12, yellow &le;35.4, orange &le;55.4, red &le;150.4, purple &gt;150.4 &mu;g/m&sup3;, grey missing.</dd>
+      <dt>Status</dt><dd>When zero sensors report in the county area, the row stays ON and shows its standing note (&ldquo;No Sensor.Community sensors are reporting in the Cape May County area. The nearest reporting station is 179 km away&hellip;&rdquo;) instead of DEGRADED. Details cards read Observed when reported in the last 30 min; DEGRADED appears only if a refresh fails.</dd>
+      <dt>Source</dt><dd>Sensor.Community open data (300 km pull every 10 min, no key needed).</dd>
+      <dt>Limits</dt><dd>No in-county coverage today (nearest reporting station is about 179 km away), so the map stays empty until a local sensor comes online. Indicative citizen hardware, not regulatory monitors &mdash; use Air quality (AirNow) for official AQI.</dd></dl></article>
     <article class="card"><header><div><h4>Space weather</h4><span class="id">space-weather</span></div></header>
       <p class="shows">A label over the county: current Kp, activity level, the 3-day maximum and whether aurora could be visible this far south.</p>
       <dl><dt>Where</dt><dd>Local panel &rarr; County tab: a card on the County dashboard. Not in Data Layers.</dd><dt>Source</dt><dd>NOAA SWPC.</dd></dl></article>
@@ -309,11 +316,17 @@ footer { margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--hairli
 </section>
 
 <section id="ocean">
-  <h2>Ocean &amp; Coast <span class="tag">11 LAYERS</span></h2>
+  <h2>Ocean &amp; Coast <span class="tag">14 LAYERS</span></h2>
   <div class="cards">
     <article class="card"><header><div><h4>Live AIS Vessels</h4><span class="id">ais-live-vessels</span></div></header>
       <p class="shows">Ship positions with course. Tap for name, MMSI, type, speed and destination.</p>
       <dl><dt>Source</dt><dd>AISStream live feed.</dd><dt>Limits</dt><dd>Small boats without AIS are invisible.</dd></dl></article>
+    <article class="card"><header><div><h4>Reported Vessels</h4><span class="id">reported-vessels</span></div></header>
+      <p class="shows">Estimated position areas for ships that do not broadcast AIS, computed from individual ship reports received by Cape May Dispatch (sightings, official releases or radio calls). Dead-reckons along reported course and speed when provided; the circle starts at the report&rsquo;s uncertainty or named-area radius and grows as the report ages.</p>
+      <dl><dt>Where</dt><dd>Data Layers &rarr; Other layers. On the map, an amber center dot inside a faint fill and dashed probability ring with the vessel&rsquo;s label (not filtered by My Town). Tap the dot, area or ring for the Details window with reported position, probability radius, age, course/speed, source reference and report text.</dd>
+      <dt>Status</dt><dd>Every Details card is badged Reported (or Delayed if late) and labeled an estimate, never a live AIS fix. When zero reports are active, the row stays ON with its standing note (&ldquo;No vessel reports are currently active&hellip;&rdquo;) instead of DEGRADED.</dd>
+      <dt>Source</dt><dd>Ship reports stored by Cape May Dispatch, checked every minute.</dd>
+      <dt>Limits</dt><dd>Estimates only, never live positions or tracks. Position-report circles cap at 100 NM; named-area circles start at the sea or strait&rsquo;s scale and grow until expiry. A newer report replaces the estimate, and reports age off the map after 48 hours.</dd></dl></article>
     <article class="card"><header><div><h4>Marine Buoys</h4><span class="id">marine-buoys</span></div></header>
       <p class="shows">6 stations: buoy 44009 (26 NM SE of Cape May), Cape May (CMAN4), Brandywine Shoal, Lewes, Atlantic City and 44091. Wave height and period, water and air temperature, wind, pressure.</p>
       <dl><dt>Map key</dt><dd>Blue reporting, grey nothing in 3 h.</dd><dt>Source</dt><dd>NOAA NDBC, every 15 min. 44009 feeds the ticker's SEA item.</dd></dl></article>
@@ -334,12 +347,25 @@ footer { margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--hairli
     <article class="card"><header><div><h4>Marine Warnings</h4><span class="id">marine-warnings</span></div></header>
       <p class="shows">Coast Guard Broadcast Notices to Mariners for Sector Delaware Bay and District 5: aids to navigation out, hazards, closures. 200 in force. Only those with a position get a pin; the panel lists all.</p>
       <dl><dt>Source</dt><dd>USCG NAVCEN, every 15 min.</dd></dl></article>
+    <article class="card"><header><div><h4>Fleet Tracker (USNI)</h4><span class="id">fleet-tracker</span></div></header>
+      <p class="shows">Weekly USNI News Fleet and Marine Tracker plotted as broad operating-region circles for U.S. Navy capital ships (carriers CVN and big-deck amphibs LHA/LHD). Circles only &mdash; never ship pins or tracks.</p>
+      <dl><dt>Where</dt><dd>Data Layers &rarr; Ocean &amp; Coast. On the globe, translucent region circles (150&ndash;900 NM radius) with ambient region-centroid labels. Circles are display-only on the map (no click-for-details card); the panel row shows the circle count, the approximate-region caveat (hover for article date and USNI link), status legend and a read-only ship list.</dd>
+      <dt>Map key</dt><dd>Blue Operating, teal Underway, grey In port.</dd>
+      <dt>Status</dt><dd>Shows ON once the bundled weekly snapshot loads; DEGRADED or UNAVAILABLE only if the snapshot fails to load.</dd>
+      <dt>Source</dt><dd>USNI News Fleet and Marine Tracker, bundled as weekly snapshots.</dd>
+      <dt>Limits</dt><dd>Broad USNI operating areas, never exact ship positions (the Navy does not publish live locations). Weekly snapshot, not real time; capital ships only (destroyers, submarines and smaller vessels are omitted), and ships in unmapped regions are skipped rather than guessed.</dd></dl></article>
     <article class="card"><header><div><h4>Right Whale Speed Zones</h4><span class="id">whale-zones</span></div></header>
       <p class="shows">The two NOAA Seasonal Management Areas off the county, with whether each is in effect today.</p>
       <dl><dt>Rule</dt><dd>In season, vessels 65 ft or longer must go 10 kt or less (50 CFR 224.105).</dd><dt>Source</dt><dd>NOAA Fisheries.</dd></dl></article>
     <article class="card"><header><div><h4>Wildlife Sightings</h4><span class="id">wildlife-sightings</span></div></header>
       <p class="shows">Recent wildlife observations and whale sightings with filters.</p>
       <dl><dt>Source</dt><dd>iNaturalist and Acartia.</dd></dl></article>
+    <article class="card"><header><div><h4>Notable Birds</h4><span class="id">ebird-notable</span></div></header>
+      <p class="shows">Recent notable bird sightings reported within 50 km of Cape May County over the last 14 days.</p>
+      <dl><dt>Where</dt><dd>Data Layers &rarr; Other layers. Once configured, draws point pins with species labels on the map (filtered by My Town); tap a pin for the Details window with scientific name, location, count, observation time and eBird checklist link. The panel row shows the count and status.</dd>
+      <dt>Status</dt><dd>Shows NOT CONFIGURED with key guidance when no eBird API key is set on the server &mdash; it never fetches and never shows ON or a stale update time. Once configured, shows ON when live, or DEGRADED / Delayed if a refresh fails; Details cards badge reviewed sightings Observed and unreviewed reports Unverified.</dd>
+      <dt>Source</dt><dd>eBird API v2 (Cornell Lab of Ornithology), every 30 min once configured.</dd>
+      <dt>Limits</dt><dd>Requires a free eBird API key on the server and shows nothing until configured. Birder-reported leads &mdash; notable records can be unreviewed, not confirmations.</dd></dl></article>
     <article class="card"><header><div><h4>Ports</h4><span class="id">ports</span></div></header>
       <p class="shows">Ports in blue and shipping chokepoints in amber, with channel depth where known.</p>
       <dl><dt>Source</dt><dd>NGA World Port Index, a fixed snapshot.</dd></dl></article>
@@ -453,7 +479,7 @@ footer { margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--hairli
 </section>
 
 <section id="more">
-  <h2>Space, Views, Briefings &amp; Utilities <span class="tag">10 LAYERS</span></h2>
+  <h2>Space, Views, Briefings &amp; Utilities <span class="tag">12 LAYERS</span></h2>
   <div class="cards">
     <article class="card"><header><div><h4>Satellites</h4><span class="id">satellites</span></div></header>
       <p class="shows">Live satellite positions from eleven CelesTrak groups, including the space stations, GPS, GLONASS, Galileo, geostationary, weather and Earth-imaging satellites. Starlink has its own button because it is so dense.</p>
@@ -469,6 +495,19 @@ footer { margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--hairli
     <article class="card"><header><div><h4>Recent Imagery</h4><span class="id">recent-imagery</span></div></header>
       <p class="shows">Draw a box and list the last 30 days of Sentinel-2 / Landsat and VIIRS satellite pictures over it; pin a day to drape it on the map. Good for before-and-after storm damage.</p>
       <dl><dt>Where</dt><dd>Utilities panel, beside Directions. Once on, it opens its own panel.</dd><dt>Source</dt><dd>NASA GIBS.</dd></dl></article>
+    <article class="card"><header><div><h4>Land Character 2025</h4><span class="id">land-character</span></div></header>
+      <p class="shows">A 10-class satellite land-character overlay for Cape May County (ocean, bay/back-bay water, salt marsh, mixed edge, towns/beach, roads/bare ground, open grass, farmland, wet forest, upland forest mosaic).</p>
+      <dl><dt>Where</dt><dd>Data Layers &rarr; Other layers. Drapes a single static translucent image over the county on the globe or 3D tileset (no per-feature count or click-for-details on the raster; parcel-level land character appears in the Property tab when you click a parcel). The panel row carries the toggle and guidance status.</dd>
+      <dt>Status</dt><dd>Shows ON once draped. When the active map stack cannot host draped imagery, it stays ON with the guidance note &ldquo;Hidden by this map source &middot; choose a globe map&rdquo; instead of an error or DEGRADED. DEGRADED or UNAVAILABLE appears only if loading or attaching the overlay actually fails.</dd>
+      <dt>Source</dt><dd>Bundled static PNG rendered locally from Google AlphaEarth 2025 satellite embeddings (county window pulled Dec 10, 2026; no network fetch).</dd>
+      <dt>Limits</dt><dd>Satellite-derived classification, not a land survey or zoning map. The grid ends just west of Ocean City&rsquo;s north end, leaving the barrier island&rsquo;s northern tip uncovered. Needs a globe or 3D-tiles map source that hosts draped imagery.</dd></dl></article>
+    <article class="card"><header><div><h4>Land Change 2017&ndash;2025</h4><span class="id">land-change</span></div></header>
+      <p class="shows">Per-pixel change in satellite embeddings across Cape May County from 2017 to 2025, showing where land cover or surface character shifted most.</p>
+      <dl><dt>Where</dt><dd>Data Layers &rarr; Other layers. Drapes a single static image over the county on the globe or 3D tileset (no per-feature count or click-for-details on the raster). The panel row carries the toggle and guidance status.</dd>
+      <dt>Map key</dt><dd>Clear &le;0.05 (little change), yellow slight (0.05&ndash;0.15), orange moderate (0.15&ndash;0.30), red strong (0.30+).</dd>
+      <dt>Status</dt><dd>Shows ON once draped. When the active map stack cannot host draped imagery, it stays ON with the guidance note &ldquo;Hidden by this map source &middot; choose a globe map&rdquo; instead of an error or DEGRADED. DEGRADED or UNAVAILABLE appears only on a genuine overlay load or attach failure.</dd>
+      <dt>Source</dt><dd>Bundled static PNG rendered locally from Google AlphaEarth 2017&ndash;2025 satellite embeddings (county window pulled Dec 10, 2026; no network fetch).</dd>
+      <dt>Limits</dt><dd>The 2024&rarr;2025 step is inflated about 6&times; by Google&rsquo;s v2.1 model change, so the full 2017&ndash;2025 map reads as real change plus a model-bump offset (2017&ndash;2024 pairs are clean). Grid ends just west of Ocean City&rsquo;s north end. Needs a map source that hosts draped imagery.</dd></dl></article>
     <article class="card"><header><div><h4>Daily brief</h4><span class="id">daily-brief</span></div></header>
       <p class="shows">A written summary of the last 24 hours of county news and alerts, with a confidence level. A stale brief always shows its date.</p>
       <dl><dt>Where</dt><dd>Local panel &rarr; News tab. Not in Data Layers.</dd></dl></article>
