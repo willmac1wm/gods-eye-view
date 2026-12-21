@@ -156,7 +156,7 @@ export function renderEmergencyPreparednessHtml({ activeNotices = [] } = {}) {
       <p class="eyebrow">Emergency Preparedness</p>
       <h1>Know your address before the tide and wind arrive.</h1>
       <p class="lead">Plain-English storm checklists for Cape May County, address-level flood readiness, and watchlist alerts for the places you care about most.</p>
-      ${artworkSlot('emergency-preparedness-hero', 'Emergency Preparedness illustration')}
+      ${artworkSlot('emergency-preparedness-hero')}
       <div class="cta-row">
         <a class="btn" href="#watchlist-signup">Sign up for watchlist alerts</a>
         <a class="btn is-quiet" href="#incident-proof">Post-storm incident proof</a>
@@ -194,7 +194,6 @@ export function renderEmergencyPreparednessHtml({ activeNotices = [] } = {}) {
       <h2>Address-level flood and storm readiness</h2>
       <p>In Cape May County, flood risk changes block by block. Back-bay streets on the barrier islands often hold water hours after ocean surf eases, while mainland low spots can cut off routes to causeways during spring tides or heavy rain.</p>
       <p>Before storm season, look up your parcel in <a href="/property">Property File</a> to check its FEMA flood zone and ground elevation, and watch live NOAA tide gauges, NWS warnings, and road closures on the <a href="/">Live Map</a>. Never drive through standing water or around barricades.</p>
-      ${artworkSlot('emergency-preparedness-readiness', 'Address-level coastal flood readiness artwork')}
     </section>
 
     <section class="card">
@@ -240,7 +239,6 @@ export function renderEmergencyPreparednessHtml({ activeNotices = [] } = {}) {
           </ul>
         </article>
       </div>
-      ${artworkSlot('emergency-preparedness-checklists', 'Storm checklists artwork')}
     </section>
 
     <section class="card upsell-note">

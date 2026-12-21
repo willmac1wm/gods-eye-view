@@ -21,7 +21,7 @@ export function renderPropertyManagementHtml() {
       <p class="eyebrow">Property Management</p>
       <h1>Eyes on every shore house in your portfolio.</h1>
       <p class="lead">Built for Cape May County property managers, rental hosts, and multi-home owners who need fast local alerts, timestamped condition records, and reliable boots on the ground.</p>
-      ${artworkSlot('property-management-hero', 'Property Management illustration')}
+      ${artworkSlot('property-management-hero')}
       <div class="cta-row">
         <a class="btn" href="#property-management-signup">Sign up your portfolio</a>
       </div>
@@ -37,7 +37,6 @@ export function renderPropertyManagementHtml() {
         <li><strong>Storm documentation for insurance:</strong> Timestamped exterior and interior photos right after coastal storms to support claims and owner updates.</li>
         <li><strong>Priority contractor requests:</strong> Direct scheduling priority for repairs and storm stabilization with our local contracting team.</li>
       </ul>
-      ${artworkSlot('property-management-services', 'Portfolio documentation and seasonal packages artwork')}
       <p class="muted">No fixed tiers listed here — every portfolio is different. Ask for a quote below and we will put together a simple plan for your properties.</p>
     </section>
 

@@ -11,6 +11,7 @@ import {
   renderHomeHtml,
 } from './homePage.js';
 import { lighthouseMarkSvg } from './lighthouseMark.js';
+import { ARTWORK_ASSETS, artworkSlot } from './servicePageShell.js';
 
 const MORNING = {
   id: 'bcast-1',
@@ -93,8 +94,32 @@ test('home renders the live-map hero, five service summaries, sign-in and AM/PM 
   assert.match(html, /href="\/emergency-preparedness"/);
   // Light page: no Cesium or Leaflet embedded.
   assert.doesNotMatch(html, /cesium|leaflet/i);
-  // Artwork slots and lighthouse mark.
-  assert.match(html, /ARTWORK SLOT: home-hero/);
+  // Real photorealistic artwork images (hero eager, five service cards lazy, no hidden placeholders).
+  assert.match(
+    html,
+    /data-artwork-slot="home-hero"><img src="\/artwork\/hero-landing\.webp" alt="[^"]{20,}" width="1600" height="900" fetchpriority="high" decoding="async">/,
+  );
+  assert.doesNotMatch(
+    html,
+    /src="\/artwork\/hero-landing\.webp"[^>]*loading="lazy"/,
+  );
+  for (const [slot, file] of [
+    ['service-daily-brief', 'daily-brief.webp'],
+    ['service-property-report', 'property-report.webp'],
+    ['service-contractor-request', 'contractor-request.webp'],
+    ['service-property-management', 'property-management.webp'],
+    ['service-emergency-preparedness', 'emergency-preparedness.webp'],
+  ]) {
+    assert.match(
+      html,
+      new RegExp(
+        `data-artwork-slot="${slot}"><img src="/artwork/${file.replace('.', '\\.')}" alt="[^"]{20,}" width="1200" height="750" loading="lazy" decoding="async">`,
+      ),
+    );
+  }
+  assert.doesNotMatch(html, /class="artwork-slot"/);
+  assert.doesNotMatch(html, /\.artwork-slot\s*\{/);
+  assert.doesNotMatch(html, /<img[^>]+src="https?:/i);
   assert.match(html, /<a class="brand" href="\/home">/);
   assert.match(html, /lh-beams/);
   assert.match(html, /@keyframes lh-spin/);
@@ -135,4 +160,16 @@ test('the handler serves /home and /home/app.js only', async () => {
   const post = res();
   assert.equal(await handler(req('/home', { method: 'POST' }), post), true);
   assert.equal(post.statusCode, 405);
+});
+
+test('every registered artwork asset exists in public/artwork and unknown slots render empty', () => {
+  const repoRoot = path.resolve(import.meta.dirname, '../../..');
+  for (const [id, asset] of Object.entries(ARTWORK_ASSETS)) {
+    assert.match(asset.src, /^\/artwork\/[a-z0-9-]+\.webp$/);
+    const diskPath = path.join(repoRoot, 'public', asset.src.slice(1));
+    const stat = fs.statSync(diskPath);
+    assert.ok(stat.size > 10_000, `${id} file should be non-trivial size`);
+    assert.ok(asset.alt.length >= 20, `${id} should have meaningful alt text`);
+  }
+  assert.equal(artworkSlot('nonexistent-slot'), '');
 });

@@ -215,7 +215,7 @@ ${HOME_EXTRA_CSS}
         </div>
         <p id="hero-incident-count" class="hero-status-pill" hidden></p>
         <p id="hero-happening-now" class="hero-now">Live scanner calls, weather alerts, tides, aircraft, boats, and public property records — updated as it happens across Cape May County.</p>
-        ${artworkSlot('home-hero', 'Live map hero panel artwork')}
+        ${artworkSlot('home-hero')}
         <div class="cta-row">
           <a class="btn hero-cta" href="/">Open the Live Map</a>
           <a class="btn is-quiet" href="/dispatch">Read The Daily Dispatch</a>
@@ -236,7 +236,7 @@ ${HOME_EXTRA_CSS}
           <div>
             <p class="eyebrow">Morning &amp; Evening</p>
             <h3>Daily Brief</h3>
-            ${artworkSlot('service-daily-brief', 'Daily Brief card artwork')}
+            ${artworkSlot('service-daily-brief')}
             <p>Twice-daily county recaps written after the 8 AM and 8 PM pattern evals — what happened overnight or today, and what to watch next.</p>
             ${recapList}
           </div>
@@ -247,7 +247,7 @@ ${HOME_EXTRA_CSS}
           <div>
             <p class="eyebrow">Public Records &amp; Risk</p>
             <h3>Home Property Report</h3>
-            ${artworkSlot('service-property-report', 'Home Property Report card artwork')}
+            ${artworkSlot('service-property-report')}
             <p>Parcel details, county assessment, sales history, FEMA flood zone, nearby incidents, and storm risk in one plain-English sheet. White-label versions available for realtors.</p>
           </div>
           <p><a class="btn is-quiet" href="/property-report">See what&rsquo;s in the report</a></p>
@@ -257,7 +257,7 @@ ${HOME_EXTRA_CSS}
           <div>
             <p class="eyebrow">Local Trades</p>
             <h3>Contractor Request</h3>
-            ${artworkSlot('service-contractor-request', 'Contractor Request card artwork')}
+            ${artworkSlot('service-contractor-request')}
             <p>Handyman repairs, storm board-up and cleanup, pre-listing punch lists, and drone roof inspections — performed by Essential Trade Contractors LLC with photography by Listing Pixl.</p>
           </div>
           <p><a class="btn is-quiet" href="/contractor-request">Request a contractor</a></p>
@@ -267,7 +267,7 @@ ${HOME_EXTRA_CSS}
           <div>
             <p class="eyebrow">For Managers &amp; Hosts</p>
             <h3>Property Management</h3>
-            ${artworkSlot('service-property-management', 'Property Management card artwork')}
+            ${artworkSlot('service-property-management')}
             <p>Portfolio alerts per property, turnover condition photos, seasonal open and close packages, storm documentation for insurance, and priority contractor requests.</p>
           </div>
           <p><a class="btn is-quiet" href="/property-management">Sign up your portfolio</a></p>
@@ -277,7 +277,7 @@ ${HOME_EXTRA_CSS}
           <div>
             <p class="eyebrow">Storm &amp; Flood Readiness</p>
             <h3>Emergency Preparedness</h3>
-            ${artworkSlot('service-emergency-preparedness', 'Emergency Preparedness card artwork')}
+            ${artworkSlot('service-emergency-preparedness')}
             <p>Watchlist alerts for your street, your child&rsquo;s school, or your second home, plain-words storm checklists, and post-storm timestamped incident proof.</p>
           </div>
           <p><a class="btn is-quiet" href="/emergency-preparedness">Get prepared</a></p>

@@ -52,7 +52,13 @@ test('contractor-request page names Essential Trade Contractors LLC, Listing Pix
   assert.match(html, /name="photos"/);
   assert.match(html, /ask for a quote/i);
   assert.match(html, /4 Moore Rd/);
-  assert.match(html, /ARTWORK SLOT:/);
+  assert.match(
+    html,
+    /data-artwork-slot="contractor-request-hero"><img src="\/artwork\/contractor-request\.webp" alt="[^"]{20,}" width="1200" height="750" loading="lazy" decoding="async">/,
+  );
+  assert.doesNotMatch(html, /class="artwork-slot"/);
+  assert.doesNotMatch(html, /contractor-request-services/);
+  assert.doesNotMatch(html, /<img[^>]+src="https?:/i);
   assert.match(html, /lh-beams/);
   assert.doesNotMatch(html, /<script\b/i);
 });

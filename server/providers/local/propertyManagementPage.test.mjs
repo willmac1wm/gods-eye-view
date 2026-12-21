@@ -43,7 +43,13 @@ test('property-management page lists all services and includes multi-property in
   assert.match(html, /name="propertyAddresses"/);
   assert.match(html, /name="gev_hp"/);
   assert.match(html, /4 Moore Rd/);
-  assert.match(html, /ARTWORK SLOT:/);
+  assert.match(
+    html,
+    /data-artwork-slot="property-management-hero"><img src="\/artwork\/property-management\.webp" alt="[^"]{20,}" width="1200" height="750" loading="lazy" decoding="async">/,
+  );
+  assert.doesNotMatch(html, /class="artwork-slot"/);
+  assert.doesNotMatch(html, /property-management-services/);
+  assert.doesNotMatch(html, /<img[^>]+src="https?:/i);
   assert.match(html, /lh-beams/);
   assert.doesNotMatch(html, /<script\b/i);
 });

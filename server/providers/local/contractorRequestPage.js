@@ -26,7 +26,7 @@ export function renderContractorRequestHtml() {
       <p class="eyebrow">Contractor Request</p>
       <h1>Local hands on the ground in Cape May County.</h1>
       <p class="lead">Work is performed by <strong>Essential Trade Contractors LLC</strong>, with photography by <strong>Listing Pixl</strong>. Tell us what the house needs and we will follow up to schedule and quote the job.</p>
-      ${artworkSlot('contractor-request-hero', 'Contractor Request illustration')}
+      ${artworkSlot('contractor-request-hero')}
       <div class="cta-row">
         <a class="btn" href="#contractor-form">Request a quote</a>
       </div>
@@ -53,7 +53,6 @@ export function renderContractorRequestHtml() {
           <p>Clear aerial photography of rooflines, flashing, siding, and exterior condition captured by Listing Pixl.</p>
         </article>
       </div>
-      ${artworkSlot('contractor-request-services', 'Contractor services artwork')}
       <p class="muted">All contracting work is performed by Essential Trade Contractors LLC. Drone and property photography is provided by Listing Pixl. Ask for a quote for any project.</p>
     </section>
 

@@ -21,7 +21,7 @@ export function renderPropertyReportHtml() {
       <p class="eyebrow">Home Property Report</p>
       <h1>One Cape May County address in, one clear report out.</h1>
       <p class="lead">Before you buy, insure, list, or renovate a home in Cape May County, see the public record and local history in one plain-English sheet.</p>
-      ${artworkSlot('property-report-hero', 'Home Property Report illustration')}
+      ${artworkSlot('property-report-hero')}
       <div class="cta-row">
         <a class="btn" href="/property">Open Property File</a>
         <a class="btn is-quiet" href="#property-report-questions">Ask a question</a>
@@ -40,7 +40,6 @@ export function renderPropertyReportHtml() {
         <li><strong>Nearby sales:</strong> Recent arm&rsquo;s-length sales near the parcel for local context.</li>
         <li><strong>Address-specific storm and flood risk:</strong> Ground elevation, land character, and coastal storm/flood exposure notes.</li>
       </ul>
-      ${artworkSlot('property-report-contents', 'Sample report sections preview artwork')}
       <p class="muted">Prepared from public records. A Property File is not a title commitment, survey, or official flood certification. No payment is taken on this page — look up your address directly in <a href="/property">Property File</a>.</p>
       <div class="cta-row">
         <a class="btn" href="/property">Look up a property now</a>

@@ -6,8 +6,8 @@
  * /emergency-preparedness, and the intake confirmation page visually
  * unified with the existing lighthouse mark (lighthouseMark.js) and
  * dark brand styling (#0a0e17 / #111827 / #38bdf8 / #3fd0c8) — zero
- * inline scripts, zero external image hotlinks, and clearly-marked
- * artwork placeholder slots for future illustrations.
+ * inline scripts, zero external image hotlinks, and local /artwork/*.webp
+ * imagery served from public/artwork/.
  */
 import { LIGHTHOUSE_CSS, lighthouseMarkSvg } from './lighthouseMark.js';
 
@@ -24,14 +24,116 @@ export function escapeHtml(value) {
 }
 
 /**
- * Clearly-marked placeholder slot where section artwork will drop in
- * later. Renders no broken image or hotlinked asset.
+ * Local photorealistic WebP artwork assets served from public/artwork/.
+ * Intrinsic width/height match the optimized files to prevent layout shift.
  */
-export function artworkSlot(slotName, note = 'Drop section artwork here') {
-  const slug = String(slotName || 'section').replace(/[^a-z0-9_-]/gi, '');
+export const ARTWORK_ASSETS = Object.freeze({
+  'hero-landing': Object.freeze({
+    src: '/artwork/hero-landing.webp',
+    width: 1600,
+    height: 900,
+    alt: 'Aerial night view of the Cape May coastline with a glowing lighthouse beam sweeping across the dark Atlantic Ocean beside illuminated shore-town streets and back-bay bridges.',
+  }),
+  'daily-brief': Object.freeze({
+    src: '/artwork/daily-brief.webp',
+    width: 1200,
+    height: 750,
+    alt: 'Twilight view across calm Cape May bay waters with marsh grass in the foreground and a coastal lighthouse shining beneath pastel pink and blue skies.',
+  }),
+  'property-report': Object.freeze({
+    src: '/artwork/property-report.webp',
+    width: 1200,
+    height: 750,
+    alt: 'Cedar-shingle Cape May County shore house at dusk with warm porch lights, hydrangeas along the walkway, and lit windows against an evening sky.',
+  }),
+  'contractor-request': Object.freeze({
+    src: '/artwork/contractor-request.webp',
+    width: 1200,
+    height: 750,
+    alt: 'Coastal home exterior repair site at dusk with a work light, ladder against cedar siding, lumber stacks, and carpentry tools on a sawhorse workbench overlooking the bay.',
+  }),
+  'property-management': Object.freeze({
+    src: '/artwork/property-management.webp',
+    width: 1200,
+    height: 750,
+    alt: 'Row of illuminated Cape May County shore houses with front porches and hydrangeas along a quiet evening street, with a lighthouse beam shining in the distance.',
+  }),
+  'emergency-preparedness': Object.freeze({
+    src: '/artwork/emergency-preparedness.webp',
+    width: 1200,
+    height: 750,
+    alt: 'Coastal shore house with warm interior lights standing firm in heavy rain and dark storm clouds beside a wet street and rough ocean surf.',
+  }),
+});
+
+export const ARTWORK_SLOTS = Object.freeze({
+  'home-hero': Object.freeze({
+    asset: 'hero-landing',
+    variant: 'hero',
+    lazy: false,
+  }),
+  'service-daily-brief': Object.freeze({
+    asset: 'daily-brief',
+    variant: 'card',
+    lazy: true,
+  }),
+  'service-property-report': Object.freeze({
+    asset: 'property-report',
+    variant: 'card',
+    lazy: true,
+  }),
+  'service-contractor-request': Object.freeze({
+    asset: 'contractor-request',
+    variant: 'card',
+    lazy: true,
+  }),
+  'service-property-management': Object.freeze({
+    asset: 'property-management',
+    variant: 'card',
+    lazy: true,
+  }),
+  'service-emergency-preparedness': Object.freeze({
+    asset: 'emergency-preparedness',
+    variant: 'card',
+    lazy: true,
+  }),
+  'property-report-hero': Object.freeze({
+    asset: 'property-report',
+    variant: 'hero',
+    lazy: true,
+  }),
+  'contractor-request-hero': Object.freeze({
+    asset: 'contractor-request',
+    variant: 'hero',
+    lazy: true,
+  }),
+  'property-management-hero': Object.freeze({
+    asset: 'property-management',
+    variant: 'hero',
+    lazy: true,
+  }),
+  'emergency-preparedness-hero': Object.freeze({
+    asset: 'emergency-preparedness',
+    variant: 'hero',
+    lazy: true,
+  }),
+});
+
+/**
+ * Render a local artwork <figure><img> for a registered landing/service slot.
+ * Unknown slots render nothing so no empty box or hidden placeholder remains.
+ */
+export function artworkSlot(slotName) {
+  const slug = String(slotName || '').replace(/[^a-z0-9_-]/gi, '');
+  const slot = ARTWORK_SLOTS[slug];
+  if (!slot) return '';
+  const asset = ARTWORK_ASSETS[slot.asset];
+  if (!asset) return '';
+  const loadingAttr = slot.lazy ? ' loading="lazy"' : ' fetchpriority="high"';
   return (
-    `<!-- ARTWORK SLOT: ${slug} (${note}) -->\n` +
-    `<div class="artwork-slot" data-artwork-slot="${escapeHtml(slug)}" aria-hidden="true"></div>`
+    `<figure class="artwork-frame artwork-frame--${slot.variant}" data-artwork-slot="${escapeHtml(slug)}">` +
+    `<img src="${escapeHtml(asset.src)}" alt="${escapeHtml(asset.alt)}" width="${asset.width}" height="${asset.height}"${loadingAttr} decoding="async">` +
+    `</figure>`
   );
 }
 
@@ -235,8 +337,33 @@ export const DARK_BRAND_CSS = `
     height: 1px;
     overflow: hidden;
   }
-  .artwork-slot {
-    display: none;
+  .artwork-frame {
+    margin: 16px 0;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+  }
+  .artwork-frame--hero {
+    margin: 18px 0;
+    border-color: rgba(56, 189, 248, 0.24);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.36);
+  }
+  .artwork-frame--card {
+    margin: 10px 0 14px;
+    border-radius: 10px;
+  }
+  .artwork-frame img {
+    display: block;
+    width: 100%;
+    height: auto;
+    object-fit: cover;
+  }
+  .artwork-frame[data-artwork-slot="home-hero"] img {
+    aspect-ratio: 16 / 9;
+  }
+  .artwork-frame:not([data-artwork-slot="home-hero"]) img {
+    aspect-ratio: 16 / 10;
   }
   footer.site-footer {
     margin-top: 36px;
@@ -261,6 +388,7 @@ export const DARK_BRAND_CSS = `
     body { background: #fff; color: #111; }
     header.site nav, .btn, form { display: none; }
     .card { break-inside: avoid; border-color: #999; background: #fff; }
+    .artwork-frame { break-inside: avoid; border-color: #999; box-shadow: none; }
     .wrap { max-width: none; padding: 0; }
   }
 `;
