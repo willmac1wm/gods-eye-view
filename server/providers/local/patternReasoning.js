@@ -179,6 +179,7 @@ export const PATTERN_TIME_ZONE = 'America/New_York';
 export const PATTERN_NOTES_RETENTION_DAYS = 14;
 export const PATTERN_NOTES_MAX = 90;
 export const PATTERN_NOTES_PER_PASS_MAX = 5;
+export const PATTERN_NOTE_DESCRIPTION_MAX = 2400;
 export const PATTERN_DROPPED_REASONS_MAX = 10;
 /** Maximum age (from event time to pass time) for an incident, news
  * item, or scanner call to enter the roundup's fresh-incident set.
@@ -694,7 +695,18 @@ const slug = (s) =>
     .slice(0, 48) || 'item';
 const trunc = (s, n) => {
   const t = String(s ?? '');
-  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+  if (t.length <= n) return t;
+  const limit = Math.max(0, n - 1);
+  if (limit === 0) return '…';
+  let cut = t.slice(0, limit);
+  const atWordEnd = !t[limit] || /^\s|^[.,;:!?]+(?:\s|$)/.test(t.slice(limit));
+  if (!atWordEnd) {
+    const ws = cut.search(/\s+\S*$/);
+    if (ws > 0) cut = cut.slice(0, ws);
+  }
+  cut = cut.replace(/[\s,;:\u2013\u2014-]+$/, '');
+  if (!cut) cut = t.slice(0, limit).trimEnd();
+  return `${cut}…`;
 };
 const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 
@@ -1601,6 +1613,90 @@ function latestEvidenceMs(evidence) {
   return max;
 }
 
+const EVIDENCE_ID_TOKEN_RE =
+  /^(?:alert|call|wx|nws|news|taf|traffic|lsr):[A-Za-z0-9][A-Za-z0-9._:/-]*$/i;
+const CITATION_CONNECTOR_RE = /^(?:and|&|\u2026|\.\.\.)$/i;
+
+function isCitationGroup(inner, exactIds, bareIds) {
+  const body = String(inner || '')
+    .trim()
+    .replace(/^(?:evidence|ids?|refs?|sources?)\s*:\s*/i, '')
+    .trim();
+  if (!body) return false;
+  const parts = body.split(/[\s,;]+/).filter(Boolean);
+  if (!parts.length) return false;
+  let idCount = 0;
+  for (const rawPart of parts) {
+    const token = rawPart.replace(/^[`'"]+|[`'"]+$/g, '');
+    if (!token) continue;
+    if (
+      exactIds.has(token) ||
+      bareIds.has(token) ||
+      EVIDENCE_ID_TOKEN_RE.test(token)
+    ) {
+      idCount += 1;
+      continue;
+    }
+    if (CITATION_CONNECTOR_RE.test(token)) continue;
+    return false;
+  }
+  return idCount > 0;
+}
+
+/**
+ * Strip inline evidence-citation parentheticals — e.g.
+ * "(alert:firewire-fw-...)" or "(call:0:medevac-flight-operation, ...)" —
+ * from reader-facing note prose before capping and storage. Only groups
+ * whose content consists exclusively of evidence-id tokens (known
+ * prefixed patterns or ids from the note's own evidence set) are removed;
+ * ordinary prose parentheticals such as "(KMIV)" or "(Wednesday)" stay
+ * intact. Collapses leftover double spaces and dangling punctuation so
+ * surrounding sentences read cleanly.
+ */
+export function stripInlineEvidenceCitations(text, evidenceIds = []) {
+  const raw = String(text ?? '');
+  if (!raw.includes('(')) return raw;
+  const exactIds = new Set();
+  const bareIds = new Set();
+  for (const rawId of evidenceIds || []) {
+    const id = String(rawId || '').trim();
+    if (!id) continue;
+    exactIds.add(id);
+    const colon = id.indexOf(':');
+    if (colon > 0) {
+      const prefix = id.slice(0, colon).toLowerCase();
+      const bare = id.slice(colon + 1);
+      if (
+        bare &&
+        prefix !== 'taf' &&
+        (prefix !== 'wx' || bare.includes(':')) &&
+        /[-_:]/.test(bare)
+      ) {
+        bareIds.add(bare);
+      }
+    }
+  }
+  let removed = false;
+  const stripped = raw.replace(/\(([^()]*)\)/g, (match, inner) => {
+    if (!isCitationGroup(inner, exactIds, bareIds)) return match;
+    removed = true;
+    return '';
+  });
+  if (!removed) return raw;
+  return stripped
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+([.,;:!?)\]])/g, '$1')
+    .replace(/([(\[])[ \t]+/g, '$1')
+    .replace(/[,;]+[ \t]*([.!?])/g, '$1')
+    .replace(/,[ \t]*,+/g, ',')
+    .replace(/;[ \t]*;+/g, ';')
+    .replace(/,[ \t]*;/g, ';')
+    .replace(/;[ \t]*,/g, ';')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .trim();
+}
+
 /**
  * Parse + validate the model's reply. A note survives only if every
  * evidence id it cites exists in the summary's evidence map (the same
@@ -1631,8 +1727,17 @@ export function parsePatternNotes(text, evidence, { now = null } = {}) {
       dropped.push({ reason: 'note was not an object' });
       continue;
     }
-    const title = trunc(raw.title, 140).trim();
-    const description = trunc(raw.description, 600).trim();
+    const ids = [
+      ...new Set((Array.isArray(raw.evidence) ? raw.evidence : []).map(String)),
+    ];
+    const title = trunc(
+      stripInlineEvidenceCitations(raw.title, ids).trim(),
+      140,
+    ).trim();
+    const description = trunc(
+      stripInlineEvidenceCitations(raw.description, ids).trim(),
+      PATTERN_NOTE_DESCRIPTION_MAX,
+    ).trim();
     let confidence = Number(raw.confidence);
     if (!Number.isFinite(confidence) && typeof raw.confidence === 'string')
       confidence = CONFIDENCE_LABELS[raw.confidence.toLowerCase()] ?? NaN;
@@ -1644,9 +1749,6 @@ export function parsePatternNotes(text, evidence, { now = null } = {}) {
     ].includes(raw.job)
       ? raw.job
       : 'general';
-    const ids = [
-      ...new Set((Array.isArray(raw.evidence) ? raw.evidence : []).map(String)),
-    ];
     if (!title || !description) {
       dropped.push({ reason: 'note missing title or description' });
       continue;
@@ -1680,7 +1782,10 @@ export function parsePatternNotes(text, evidence, { now = null } = {}) {
       });
       continue;
     }
-    const watch = trunc(raw.watch, 240).trim();
+    const watch = trunc(
+      stripInlineEvidenceCitations(raw.watch, ids).trim(),
+      240,
+    ).trim();
     const weekdayMismatches = findWeekdayDateMismatches(
       `${title} ${description} ${watch}`,
       referenceMs,

@@ -101,7 +101,18 @@ export function editionKind(passAtMs) {
 
 const trunc = (s, n) => {
   const t = String(s ?? '');
-  return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
+  if (t.length <= n) return t;
+  const limit = Math.max(0, n - 1);
+  if (limit === 0) return '…';
+  let cut = t.slice(0, limit);
+  const atWordEnd = !t[limit] || /^\s|^[.,;:!?]+(?:\s|$)/.test(t.slice(limit));
+  if (!atWordEnd) {
+    const ws = cut.search(/\s+\S*$/);
+    if (ws > 0) cut = cut.slice(0, ws);
+  }
+  cut = cut.replace(/[\s,;:\u2013\u2014-]+$/, '');
+  if (!cut) cut = t.slice(0, limit).trimEnd();
+  return `${cut}…`;
 };
 
 /**

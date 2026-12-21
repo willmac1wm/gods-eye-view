@@ -621,3 +621,27 @@ test('did-not-publish notice without any prior edition renders cleanly in the ne
   assert.match(r.body, /No edition has published yet\./);
   assert.match(r.body, /No edition yet/);
 });
+
+test('composeEdition: long deck truncates at a word boundary, never mid-word', () => {
+  const words = Array.from(
+    { length: 60 },
+    (_, i) => `boardwalk${String(i).padStart(2, '0')}`,
+  );
+  const longDescription = words.join(' ');
+  assert.ok(longDescription.length > 300);
+
+  const edition = composeEdition({
+    notes: [{ ...NOTES[0], description: longDescription }],
+    lastPass: LAST_PASS,
+    now: PASS_AT,
+  });
+  assert.ok(edition);
+  assert.ok(edition.deck.length <= 300);
+  assert.ok(edition.deck.endsWith('…'));
+  const keptWords = edition.deck.slice(0, -1).split(' ');
+  const lastWord = keptWords[keptWords.length - 1];
+  assert.match(lastWord, /^boardwalk\d{2}$/);
+  assert.equal(lastWord, words[keptWords.length - 1]);
+  // Full story in recap stays untouched.
+  assert.equal(edition.recap[0].description, longDescription);
+});

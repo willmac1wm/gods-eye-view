@@ -39,20 +39,24 @@ import {
   parsePatternNotes,
   PATTERN_DROPPED_REASONS_MAX,
   PATTERN_FALLBACK_MODEL_DEFAULT,
+  PATTERN_NOTE_DESCRIPTION_MAX,
   PATTERN_PARSE_FAILURE_REASON,
   PATTERN_RETRY_DELAYS_MS_DEFAULT,
   PATTERN_SYSTEM_PROMPT,
   patternConfig,
   postSlackPassFailure,
   runPatternPass,
+  stripInlineEvidenceCitations,
   summarizeStationSeries,
 } from './patternReasoning.js';
 import {
   broadcastStatus,
+  composeEdition,
   composeIfNewPass,
   createBroadcastStore,
   recordAttemptIfNew,
 } from './dailyBroadcast.js';
+import { renderBroadcastHtml } from './broadcastPage.js';
 
 const NOW = Date.parse('2026-12-14T21:30:00Z'); // 16:30 EST
 
@@ -2412,4 +2416,237 @@ test('parsePatternNotes: drops notes with wrong weekday or uncorroborated publis
   assert.equal(dropped.length, 2);
   assert.match(dropped[0].reason, /December 17, 2026 is Thursday, not Wednesday/);
   assert.match(dropped[1].reason, /publish\/ingest-only items as overnight/);
+});
+
+// ------------------------------ full-text & inline citation stripping ----
+// Regression tests for the Dec 21 Daily Dispatch defect:
+//   1. parsePatternNotes capped descriptions at 600 chars mid-word.
+//   2. Inline evidence-id parentheticals "(alert:...)", "(call:0:...)" ate
+//      budget and printed raw on /dispatch.
+//   3. Over-cap descriptions (and deck teasers) truncated mid-word.
+
+test('stripInlineEvidenceCitations: strips citation parentheticals, cleans punctuation, keeps prose parens', () => {
+  const ids = [
+    'alert:firewire-fw-4686361254944135',
+    'call:0:medevac-flight-operation',
+    'call:1:medevac-flight-operation',
+    'wx:KMIV',
+    'wx:mesonet:296',
+    'custom-bare-id',
+  ];
+  // Prefixed ids (single, comma-separated, semicolon-separated, space-separated)
+  // and bare ids from the note's own evidence set are stripped cleanly.
+  assert.equal(
+    stripInlineEvidenceCitations(
+      'Crews responded to a structure fire in Stone Harbor (alert:firewire-fw-4686361254944135).',
+      ids,
+    ),
+    'Crews responded to a structure fire in Stone Harbor.',
+  );
+  assert.equal(
+    stripInlineEvidenceCitations(
+      'Medevac flight operations (call:0:medevac-flight-operation, call:1:medevac-flight-operation) landed near Cape May Court House, (firewire-fw-4686361254944135), and cleared (custom-bare-id).',
+      ids,
+    ),
+    'Medevac flight operations landed near Cape May Court House, and cleared.',
+  );
+  assert.equal(
+    stripInlineEvidenceCitations(
+      'Winds shifted at Millville (KMIV) (wx:KMIV; wx:mesonet:296) around 2:15 a.m. (Monday).',
+      ids,
+    ),
+    'Winds shifted at Millville (KMIV) around 2:15 a.m. (Monday).',
+  );
+  // Mixed prose + id inside parens is not blindly deleted.
+  assert.equal(
+    stripInlineEvidenceCitations(
+      'A note with prose (confirmed at 3:14 p.m. near 83rd St) stays intact.',
+      ids,
+    ),
+    'A note with prose (confirmed at 3:14 p.m. near 83rd St) stays intact.',
+  );
+});
+
+test('Daily Dispatch full-text regression: >600-char note with inline citations parses clean and renders without raw ids', () => {
+  const conditionsWithMedevac = {
+    ...CONDITIONS,
+    publicSafetyCalls: {
+      ...CONDITIONS.publicSafetyCalls,
+      items: [
+        {
+          type: 'Medevac Flight Operation',
+          location: 'Cape May Court House',
+          summary: 'Landing zone established near Route 9',
+          observedAt: '2026-12-14T20:10:00Z',
+        },
+        {
+          type: 'Medevac Flight Operation',
+          location: 'Middle Township',
+          summary: 'Patient transfer completed, aircraft departed north',
+          observedAt: '2026-12-14T20:25:00Z',
+        },
+      ],
+    },
+  };
+  const alertsWithFirewire = [
+    ...ALERTS,
+    {
+      incident_key: 'firewire-fw-4686361254944135',
+      rule_id: 'firewire_group',
+      severity: 'high',
+      title: 'Structure fire — Wildwood Crest',
+      summary: 'Mutual aid companies responded overnight',
+      first_seen: NOW / 1000 - 3600,
+      last_seen: NOW / 1000 - 3300,
+      sources: [{ name: 'Fire Wire group' }],
+    },
+  ];
+  const { evidence } = assembleSummary({
+    conditions: conditionsWithMedevac,
+    alerts: alertsWithFirewire,
+    news: NEWS,
+    series: fixtureSeries(),
+    tafs: TAFS,
+    now: NOW,
+    lookbackHours: 14,
+  });
+
+  const longProse =
+    'A busy overnight stretch across Cape May County opened with a second-alarm structure fire in Stone Harbor ' +
+    '(alert:fw-2026-12-14-stone-harbor, news:cms-harbor-fire) that drew mutual aid tankers and ladder trucks from neighboring mainland and barrier-island companies. ' +
+    'Shortly afterward, a separate fire dispatch in Wildwood Crest (alert:firewire-fw-4686361254944135) brought additional apparatus south along the island corridor while crews continued overhaul operations. ' +
+    'Midway through the window, medevac flight operations (call:0:medevac-flight-operation, call:1:medevac-flight-operation) established a landing zone near Cape May Court House and completed a patient transfer north toward the regional trauma center. ' +
+    'Over Delaware Bay, an aircraft declared a general emergency on squawk 7700 (alert:adsb-7700-abc123) before descending safely toward the mainland, while weather stations from Millville (KMIV) (wx:KMIV) to Cape May County Airport (KWWD) (wx:KWWD) recorded a steady pressure drop and gusty southwest winds ahead of the coastal trough. ' +
+    'By daybreak, all primary county roads had reopened and no lingering structural hazards remained on the scanner record.';
+
+  const reply = JSON.stringify({
+    notes: [
+      {
+        title: 'Overnight across Cape May County (alert:firewire-fw-4686361254944135)',
+        description: longProse,
+        confidence: 0.85,
+        job: 'county-roundup',
+        watch:
+          'Monitor gusty southwest winds and coastal tide gauges through the morning high tide (taf:KWWD, wx:CMAN4).',
+        evidence: [
+          'alert:fw-2026-12-14-stone-harbor',
+          'alert:firewire-fw-4686361254944135',
+          'alert:adsb-7700-abc123',
+          'call:0:medevac-flight-operation',
+          'call:1:medevac-flight-operation',
+          'news:cms-harbor-fire',
+          'wx:KMIV',
+          'wx:KWWD',
+          'wx:CMAN4',
+          'taf:KWWD',
+        ],
+      },
+    ],
+  });
+
+  const { notes, dropped } = parsePatternNotes(reply, evidence, { now: NOW });
+  assert.equal(dropped.length, 0);
+  assert.equal(notes.length, 1);
+
+  const note = notes[0];
+  // Full prose (>600 chars) survived intact without truncation.
+  assert.ok(
+    note.description.length > 600,
+    `expected >600 chars, got ${note.description.length}`,
+  );
+  assert.ok(
+    note.description.endsWith(
+      'no lingering structural hazards remained on the scanner record.',
+    ),
+  );
+  assert.equal(note.title, 'Overnight across Cape May County');
+  assert.equal(
+    note.watch,
+    'Monitor gusty southwest winds and coastal tide gauges through the morning high tide.',
+  );
+  // Zero raw evidence-id strings left in title, description, or watch.
+  const readerText = `${note.title} ${note.description} ${note.watch}`;
+  assert.doesNotMatch(readerText, /\b(?:alert|call|wx|news|taf|nws):/i);
+  assert.doesNotMatch(readerText, /firewire-fw-4686361254944135/);
+  assert.doesNotMatch(readerText, /medevac-flight-operation/);
+  assert.doesNotMatch(readerText, /  /);
+  assert.doesNotMatch(readerText, /\s[.,;:]/);
+  // Legitimate station parentheticals stay readable.
+  assert.match(note.description, /Millville \(KMIV\)/);
+  assert.match(note.description, /Cape May County Airport \(KWWD\)/);
+  // Validated evidence array is completely untouched.
+  assert.equal(note.evidence.length, 10);
+  assert.ok(
+    note.evidence.some((e) => e.id === 'alert:firewire-fw-4686361254944135'),
+  );
+  assert.ok(
+    note.evidence.some((e) => e.id === 'call:0:medevac-flight-operation'),
+  );
+
+  // End-to-end: compose into an edition and render /dispatch HTML.
+  const stampedNote = {
+    id: `pn-${NOW}-0`,
+    generatedAt: new Date(NOW).toISOString(),
+    model: 'gemini-4-carbon',
+    ...note,
+  };
+  const edition = composeEdition({
+    notes: [stampedNote],
+    lastPass: { at: NOW, model: 'gemini-4-carbon', notes: 1, costUsd: 0.04 },
+    now: NOW,
+  });
+  assert.ok(edition);
+  const html = renderBroadcastHtml({
+    status: { state: 'live', editions: [edition] },
+    edition,
+  });
+  assert.doesNotMatch(html, /\b(?:alert|call|wx|news|taf|nws):/i);
+  assert.doesNotMatch(html, /firewire-fw-4686361254944135/);
+  assert.doesNotMatch(html, /medevac-flight-operation/);
+  assert.match(
+    html,
+    /no lingering structural hazards remained on the scanner record\./,
+  );
+});
+
+test('parsePatternNotes: over-cap description (>2400 chars) truncates at a word boundary, never mid-word', () => {
+  const { evidence } = assembleSummary({
+    conditions: CONDITIONS,
+    alerts: ALERTS,
+    series: fixtureSeries(),
+    now: NOW,
+    lookbackHours: 14,
+  });
+  const words = Array.from(
+    { length: 420 },
+    (_, i) => `lighthouse${String(i).padStart(3, '0')}`,
+  );
+  const overCap = words.join(' ');
+  assert.ok(overCap.length > PATTERN_NOTE_DESCRIPTION_MAX);
+
+  const reply = JSON.stringify({
+    notes: [
+      {
+        title: 'Long county roundup',
+        description: overCap,
+        confidence: 0.8,
+        job: 'county-roundup',
+        watch: '',
+        evidence: ['alert:fw-2026-12-14-stone-harbor'],
+      },
+    ],
+  });
+  const { notes, dropped } = parsePatternNotes(reply, evidence, { now: NOW });
+  assert.equal(dropped.length, 0);
+  assert.equal(notes.length, 1);
+
+  const desc = notes[0].description;
+  assert.ok(desc.length <= PATTERN_NOTE_DESCRIPTION_MAX);
+  assert.ok(desc.endsWith('…'));
+  // Every word before the ellipsis must be a complete token from `words`.
+  const keptWords = desc.slice(0, -1).split(' ');
+  assert.ok(keptWords.length > 100);
+  const lastWord = keptWords[keptWords.length - 1];
+  assert.match(lastWord, /^lighthouse\d{3}$/);
+  assert.equal(lastWord, words[keptWords.length - 1]);
 });
