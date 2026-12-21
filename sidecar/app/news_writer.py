@@ -717,14 +717,24 @@ def _host(url: str) -> str:
 
 
 def _looks_like_image(url: str) -> bool:
-    """True when the URL path ends in a common image extension.
+    """True when URL is an http(s) link whose path ends in an image extension.
 
-    An NWS alert API endpoint (api.weather.gov/alerts/...) is not a
-    graphic, even though it sits on weather.gov — the model once offered
-    one as an nws_graphic lead image. Non-image URLs fall back to map.
+    An NWS alert API endpoint (api.weather.gov/alerts/...) or an app map
+    deep-link (capemaydispatch.com/#v=2...) is not a graphic. Non-image
+    URLs fall back to map.
     """
-    path = urlparse(url or "").path.lower()
-    return path.endswith((".png", ".jpg", ".jpeg", ".gif", ".webp"))
+    try:
+        parsed = urlparse((url or "").strip())
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    host = parsed.netloc.lower().removeprefix("www.")
+    if (host == "capemaydispatch.com" or host.endswith(".capemaydispatch.com")) and (
+        "v=" in (parsed.fragment or "") or "lat=" in (parsed.fragment or "")
+    ):
+        return False
+    return parsed.path.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif"))
 
 
 def plan_image(
@@ -749,14 +759,15 @@ def plan_image(
     lat = plan.get("lat") if plan.get("lat") is not None else geo.get("lat")
     lon = plan.get("lon") if plan.get("lon") is not None else geo.get("lon")
 
-    def _map() -> dict[str, Any]:
+    def _map(*, use_plan_alt: bool = False) -> dict[str, Any]:
         if lat is None or lon is None:
             return {"kind": "none", "url": None, "alt": "",
                     "credit": "", "source_url": ""}
+        map_alt = alt if (use_plan_alt and alt) else f"Map centered on {plan.get('label') or 'the incident location'}"
         return {
             "kind": "map",
             "url": MAP_URL_TEMPLATE.format(lat=float(lat), lon=float(lon)),
-            "alt": alt or f"Map centered on {plan.get('label') or 'the incident location'}",
+            "alt": map_alt,
             "credit": "Map: Cape Dispatch; data: OpenStreetMap contributors",
             "source_url": "",
         }
@@ -768,7 +779,7 @@ def plan_image(
         return _map()
 
     if kind == "map":
-        return _map()
+        return _map(use_plan_alt=True)
     if kind == "nws_graphic":
         if url and _host(url).endswith("weather.gov") and _looks_like_image(url):
             return {"kind": "nws_graphic", "url": url,
@@ -833,13 +844,29 @@ def process_cluster(
     headline = str(draft.get("headline") or "Untitled")
     if is_update and not headline.lower().startswith("update:"):
         headline = "UPDATE: " + headline
+    plan = draft.get("image_plan") or {}
+    geo = draft.get("geo") or {}
     image = plan_image(
-        draft.get("image_plan") or {},
+        plan,
         source_hosts=[_host(str(it.get("url") or "")) for it in items],
-        default_geo=draft.get("geo") or {},
+        default_geo=geo,
     )
     status, reasons = decide_gate(draft, items, validation_errors=errors)
-    geo = draft.get("geo") or {}
+    # Only store a verified image file URL in lead_image_url. Map visuals are
+    # app deep-links (#v=2...), not images — keep them in lead_image_source_url
+    # so the card renderer links to the map instead of putting them in <img>.
+    is_real_image = (
+        image.get("kind") in ("nws_graphic", "agency_graphic")
+        and _looks_like_image(image.get("url") or "")
+    )
+    lead_image_url = image.get("url") if is_real_image else None
+    lead_image_source_url = (
+        image.get("source_url") or ""
+        if is_real_image
+        else (image.get("url") or "" if image.get("kind") == "map" else "")
+    )
+    lat = geo.get("lat") if geo.get("lat") is not None else plan.get("lat")
+    lon = geo.get("lon") if geo.get("lon") is not None else plan.get("lon")
     post = news_blog.create_post(
         {
             "slug": None,
@@ -852,13 +879,13 @@ def process_cluster(
             "dek": draft.get("dek") or "",
             "dateline": draft.get("dateline") or "",
             "body_md": draft.get("body_md") or "",
-            "lead_image_url": image.get("url"),
+            "lead_image_url": lead_image_url,
             "lead_image_alt": image.get("alt") or "",
             "lead_image_credit": image.get("credit") or "",
-            "lead_image_source_url": image.get("source_url") or "",
+            "lead_image_source_url": lead_image_source_url,
             "sources": draft.get("sources") or [],
-            "lat": geo.get("lat"),
-            "lon": geo.get("lon"),
+            "lat": lat,
+            "lon": lon,
             "is_update": is_update,
             "confidence": draft.get("confidence"),
             "contains_named_individuals": bool(draft.get("contains_named_individuals")),

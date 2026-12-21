@@ -10,6 +10,7 @@ photos are never used), the posts store, and the router (list / article /
 RSS / blog / review queue, pure-function smoke tests — no TestClient in
 this VM, so the route handlers are called directly).
 """
+from html.parser import HTMLParser
 import json
 import sys
 import xml.etree.ElementTree as ET
@@ -616,3 +617,240 @@ def test_blog_list_filters_to_blog_category(monkeypatch, tmp_path):
     html_text = news_blog.blog_list().body.decode()
     assert "A note from the desk" in html_text
     assert "Freeze Warning tonight" not in html_text
+
+
+# ------------------------------------------------------------------ card images regression
+
+class _HtmlMediaInspector(HTMLParser):
+    """Collect <img> tags and <a class="map-card"> anchors with their text."""
+
+    def __init__(self):
+        super().__init__()
+        self.imgs = []
+        self.map_cards = []
+        self._in_map_card = None
+
+    def handle_starttag(self, tag, attrs):
+        attr = dict(attrs)
+        if tag == "img":
+            self.imgs.append(attr)
+        elif tag == "a" and "map-card" in (attr.get("class") or "").split():
+            self._in_map_card = {"href": attr.get("href") or "", "text": []}
+
+    def handle_data(self, data):
+        if self._in_map_card is not None:
+            self._in_map_card["text"].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._in_map_card is not None:
+            self._in_map_card["text"] = " ".join(
+                "".join(self._in_map_card["text"]).split()
+            )
+            self.map_cards.append(self._in_map_card)
+            self._in_map_card = None
+
+
+def _inspect_html(markup: str) -> _HtmlMediaInspector:
+    parser = _HtmlMediaInspector()
+    parser.feed(markup)
+    return parser
+
+
+def test_is_image_url_rejects_map_links_and_html_pages():
+    assert news_blog.is_image_url("https://www.weather.gov/images/phi/freeze.png") is True
+    assert news_blog.is_image_url("http://agency.gov/press/photo.JPEG?v=2") is True
+    assert news_blog.is_image_url("https://agency.gov/press/chart.webp") is True
+    # Map deep-links, app URLs, HTML pages, API endpoints, and non-http(s) fail.
+    for bad in (
+        "",
+        None,
+        "https://capemaydispatch.com/#v=2&lat=39.0807&lon=-74.8239&alt=3000",
+        "https://www.capemaydispatch.com/#v=2&lat=38.9954&lon=-74.9057&alt=3000",
+        "https://capemaydispatch.com/",
+        "https://capemaydispatch.com/news/some-story",
+        "https://example.com/story.html",
+        "https://api.weather.gov/alerts/urn:oid:freeze1",
+        "javascript:alert(1)//.png",
+        "/relative/path.png",
+    ):
+        assert news_blog.is_image_url(bad) is False, bad
+    assert news_blog.is_map_url(
+        "https://capemaydispatch.com/#v=2&lat=39.0807&lon=-74.8239&alt=3000"
+    ) is True
+    assert news_blog.is_map_url("https://www.weather.gov/images/phi/freeze.png") is False
+
+
+def test_news_cards_never_put_non_image_url_in_img_src(monkeypatch, tmp_path):
+    """Regression: /news cards must never render a map deep-link or HTML page
+    inside <img src>. Real image URLs keep <img>; map visuals render as a
+    non-image map anchor with their caption; non-visual stories emit neither.
+    """
+    _isolate(monkeypatch, tmp_path)
+    db = tmp_path / "news.db"
+
+    # 1. Existing/legacy DB row where plan_image previously stored the map URL in lead_image_url.
+    legacy_map = news_blog.create_post(
+        {
+            "status": "published",
+            "category": "Weather",
+            "municipality": "CAPE MAY COURT HOUSE",
+            "headline": "Legacy map-link story",
+            "dek": "Stored with map deep-link in lead_image_url.",
+            "lead_image_url": "https://capemaydispatch.com/#v=2&lat=39.0807&lon=-74.8239&alt=3000",
+            "lead_image_alt": "Map centered on Cape May Court House showing the county area.",
+            "lead_image_credit": "Map: Cape Dispatch; data: OpenStreetMap contributors",
+            "lat": 39.0807,
+            "lon": -74.8239,
+        },
+        db_path=db,
+    )
+
+    # 2. New map story produced end-to-end by news_writer.process_items().
+    written = news_writer.process_items(
+        [_nws_freeze(), _scanner_freeze()],
+        api_key="test-key",
+        transport=_transport_for(_valid_draft()),
+        db_path=db,
+    )
+    assert len(written) == 1
+    assert written[0]["lead_image_url"] is None
+    assert "capemaydispatch.com/#v=2" in written[0]["lead_image_source_url"]
+
+    # 3. Story with a real NWS image URL keeps its <img>.
+    real_img_url = "https://www.weather.gov/images/phi/freeze.png"
+    real_img_post = news_blog.create_post(
+        {
+            "status": "published",
+            "category": "Weather",
+            "municipality": "CAPE MAY",
+            "headline": "Freeze graphic story",
+            "dek": "Includes an actual NWS PNG graphic.",
+            "lead_image_url": real_img_url,
+            "lead_image_alt": "NWS Freeze Warning graphic for Cape May County.",
+            "lead_image_credit": "National Weather Service Mount Holly",
+            "lead_image_source_url": real_img_url,
+        },
+        db_path=db,
+    )
+
+    # 4. Stories with non-image, non-map URLs (HTML page / API URL) emit no <img> and no map-card.
+    html_url_post = news_blog.create_post(
+        {
+            "status": "published",
+            "category": "News",
+            "municipality": "WILDWOOD",
+            "headline": "HTML page in lead_image_url",
+            "dek": "Must not render broken img.",
+            "lead_image_url": "https://capemaydispatch.com/news/some-other-story",
+            "lead_image_alt": "Not an image",
+        },
+        db_path=db,
+    )
+    api_url_post = news_blog.create_post(
+        {
+            "status": "published",
+            "category": "Weather",
+            "municipality": "OCEAN CITY",
+            "headline": "API URL in lead_image_url",
+            "dek": "Must not render broken img.",
+            "lead_image_url": "https://api.weather.gov/alerts/urn:oid:freeze1",
+            "lead_image_alt": "Not an image either",
+        },
+        db_path=db,
+    )
+
+    # 5. Story with no visual at all emits no <img> and no map-card.
+    no_visual_post = news_blog.create_post(
+        {
+            "status": "published",
+            "category": "News",
+            "municipality": "AVALON",
+            "headline": "Text-only story",
+            "dek": "No visual attached.",
+            "lead_image_url": None,
+            "lead_image_alt": "",
+        },
+        db_path=db,
+    )
+
+    list_html = news_blog.news_list().body.decode()
+    list_media = _inspect_html(list_html)
+
+    # Every <img> on /news must have a real image URL src.
+    assert len(list_media.imgs) == 1
+    for img in list_media.imgs:
+        assert news_blog.is_image_url(img.get("src")), f"non-image <img src>: {img!r}"
+    assert list_media.imgs[0]["src"] == real_img_url
+    assert list_media.imgs[0]["alt"] == "NWS Freeze Warning graphic for Cape May County."
+
+    # Both map stories (legacy DB row + new writer row) render as map-link anchors with captions.
+    assert len(list_media.map_cards) == 2
+    by_href = {c["href"]: c["text"] for c in list_media.map_cards}
+    assert "https://capemaydispatch.com/#v=2&lat=39.0807&lon=-74.8239&alt=3000" in by_href
+    assert "Map centered on Cape May Court House showing the county area." in by_href[
+        "https://capemaydispatch.com/#v=2&lat=39.0807&lon=-74.8239&alt=3000"
+    ]
+    assert "https://capemaydispatch.com/#v=2&lat=39.0800&lon=-74.8300&alt=3000" in by_href
+    assert "Map of Cape May County with the freeze warning area highlighted" in by_href[
+        "https://capemaydispatch.com/#v=2&lat=39.0800&lon=-74.8300&alt=3000"
+    ]
+
+    # Article pages enforce the exact same guarantee.
+    for post, expect_img, expect_map_card in (
+        (legacy_map, False, True),
+        (written[0], False, True),
+        (real_img_post, True, False),
+        (html_url_post, False, False),
+        (api_url_post, False, False),
+        (no_visual_post, False, False),
+    ):
+        article_html = news_blog.news_article(post["slug"]).body.decode()
+        media = _inspect_html(article_html)
+        for img in media.imgs:
+            assert news_blog.is_image_url(img.get("src")), f"non-image <img src>: {img!r}"
+        assert bool(media.imgs) is expect_img, post["slug"]
+        assert bool(media.map_cards) is expect_map_card, post["slug"]
+
+
+def test_own_photo_fallback_to_map_uses_map_caption():
+    # Regression: when kind="own_photo" (or a blocked/non-image graphic) fell back
+    # to a map deep-link, plan_image previously kept the writer's photo alt text
+    # ("Archival photo of ...") on the map visual.
+    img = news_writer.plan_image(
+        {
+            "kind": "own_photo",
+            "url": None,
+            "lat": 38.9954,
+            "lon": -74.9057,
+            "label": "Lower Township",
+            "alt": "Archival photo of a school holiday musical performance in Lower Township.",
+        }
+    )
+    assert img["kind"] == "map"
+    assert img["alt"] == "Map centered on Lower Township"
+    assert "Archival photo" not in img["alt"]
+
+
+def test_process_cluster_keeps_real_nws_graphic_in_lead_image_url(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    db = tmp_path / "news.db"
+    nws_png = "https://www.weather.gov/images/phi/freeze.png"
+    draft = _valid_draft(
+        image_plan={
+            "kind": "nws_graphic",
+            "url": nws_png,
+            "lat": 39.08,
+            "lon": -74.83,
+            "label": "Cape May County",
+            "alt": "NWS freeze warning graphic",
+        }
+    )
+    posts = news_writer.process_items(
+        [_nws_freeze(), _scanner_freeze()],
+        api_key="test-key",
+        transport=_transport_for(draft),
+        db_path=db,
+    )
+    assert len(posts) == 1
+    assert posts[0]["lead_image_url"] == nws_png
+    assert posts[0]["lead_image_alt"] == "NWS freeze warning graphic"
