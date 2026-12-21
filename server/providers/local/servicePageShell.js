@@ -97,6 +97,11 @@ export const ARTWORK_SLOTS = Object.freeze({
     variant: 'card',
     lazy: true,
   }),
+  'daily-brief-hero': Object.freeze({
+    asset: 'daily-brief',
+    variant: 'hero',
+    lazy: false,
+  }),
   'property-report-hero': Object.freeze({
     asset: 'property-report',
     variant: 'hero',
