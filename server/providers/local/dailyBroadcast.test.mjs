@@ -365,6 +365,10 @@ function writeAttempt(patternDir, attempt, { notes = [], lastPass = null } = {})
 test('attemptFailureReason: scheduler codes become plain language', () => {
   assert.match(attemptFailureReason({ reason: 'gemini-http-503' }), /HTTP 503/);
   assert.match(
+    attemptFailureReason({ reason: 'reply-not-json' }),
+    /not valid JSON/i,
+  );
+  assert.match(
     attemptFailureReason({ reason: 'missed-while-down' }),
     /never started/,
   );

@@ -321,6 +321,8 @@ export function attemptFailureReason(attempt) {
   if (reason.startsWith('gemini-http-'))
     return `the AI service answered with an error (HTTP ${reason.slice('gemini-http-'.length)}), so the pass wrote nothing`;
   switch (reason) {
+    case 'reply-not-json':
+      return 'the AI service returned a reply that was not valid JSON, so no notes could be read';
     case 'pass-timeout':
       return 'the pass began but was cut off at its time limit before it could write anything';
     case 'missed-while-down':

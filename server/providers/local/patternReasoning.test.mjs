@@ -26,6 +26,8 @@ import {
   fitSummary,
   formatNyDate,
   formatNyDateTime,
+  isParseFailure,
+  isRetryablePassFailure,
   isRetryableRefusal,
   lastScheduledSlotAt,
   missedSlotAction,
@@ -37,6 +39,7 @@ import {
   parsePatternNotes,
   PATTERN_DROPPED_REASONS_MAX,
   PATTERN_FALLBACK_MODEL_DEFAULT,
+  PATTERN_PARSE_FAILURE_REASON,
   PATTERN_RETRY_DELAYS_MS_DEFAULT,
   PATTERN_SYSTEM_PROMPT,
   patternConfig,
@@ -45,8 +48,10 @@ import {
   summarizeStationSeries,
 } from './patternReasoning.js';
 import {
+  broadcastStatus,
   composeIfNewPass,
   createBroadcastStore,
+  recordAttemptIfNew,
 } from './dailyBroadcast.js';
 
 const NOW = Date.parse('2026-12-14T21:30:00Z'); // 16:30 EST
@@ -1613,6 +1618,404 @@ test('self-repair: a non-refusal outcome ends the ladder at once', async () => {
   assert.equal(result.ran, false);
   assert.equal(result.reason, 'gemini-http-500');
   assert.equal(geminiCalls, 1);
+});
+
+// ------------------------------------------ parse-failure self-repair ----
+// Regression replay of the Dec 18, 2026 8:00 AM failure: the scheduled
+// pass on gemini-3.1-flash-lite completed, spent $0.1051, and dropped
+// its reply with "reply was not JSON" — no Morning edition composed
+// until a manual pass succeeded 30 minutes later.
+
+const NON_JSON_REPLY = {
+  candidates: [
+    {
+      content: {
+        parts: [
+          {
+            text: 'Here is the Cape May County pattern analysis: not valid JSON',
+          },
+        ],
+      },
+    },
+  ],
+  usageMetadata: {
+    promptTokenCount: 5000,
+    candidatesTokenCount: 900,
+    thoughtsTokenCount: 600,
+  },
+};
+
+test('isParseFailure & isRetryablePassFailure: parse failures join 429/503 only', () => {
+  const parseFail = {
+    ran: true,
+    notes: [],
+    dropped: [{ reason: 'reply was not JSON' }],
+  };
+  assert.equal(isParseFailure(parseFail), true);
+  assert.equal(
+    isParseFailure({ ran: false, reason: PATTERN_PARSE_FAILURE_REASON }),
+    true,
+  );
+  assert.equal(isParseFailure({ ran: true, notes: [], dropped: [] }), false);
+  assert.equal(
+    isParseFailure({
+      ran: true,
+      notes: [],
+      dropped: [{ reason: 'note "X" cited evidence not in the summary' }],
+    }),
+    false,
+  );
+  assert.equal(isParseFailure({ ran: false, reason: 'gemini-http-429' }), false);
+  assert.equal(isParseFailure(null), false);
+
+  assert.equal(isRetryablePassFailure(parseFail), true);
+  assert.equal(
+    isRetryablePassFailure({ ran: false, reason: 'gemini-http-429' }),
+    true,
+  );
+  assert.equal(
+    isRetryablePassFailure({ ran: false, reason: 'gemini-http-503' }),
+    true,
+  );
+  assert.equal(
+    isRetryablePassFailure({ ran: true, notes: [], dropped: [] }),
+    false,
+  );
+  assert.equal(
+    isRetryablePassFailure({ ran: false, reason: 'feature-daily-cap' }),
+    false,
+  );
+  assert.equal(
+    isRetryablePassFailure({ ran: false, reason: 'pass-timeout' }),
+    false,
+  );
+  assert.equal(
+    isRetryablePassFailure({ ran: false, reason: 'gemini-http-500' }),
+    false,
+  );
+});
+
+test('slack flag: names parse failure distinctly when ladder exhausts on non-JSON', async () => {
+  let seen = null;
+  const posted = await postSlackPassFailure({
+    env: { GEV_PATTERN_SLACK_BOT_TOKEN: 'test-token' },
+    fetchImpl: async (url, init) => {
+      seen = { url, init };
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    slotMs: NOW,
+    reason: PATTERN_PARSE_FAILURE_REASON,
+    attempts: 4,
+    fallbackModel: 'gemini-3.5-flash-lite',
+  });
+  assert.equal(posted.posted, true);
+  const body = JSON.parse(seen.init.body);
+  assert.match(body.text, /unparseable output \(reply-not-json\)/);
+  assert.match(body.text, /4 attempts/);
+  assert.match(body.text, /fallback model gemini-3\.5-flash-lite/);
+});
+
+test('Dec 18 regression: non-JSON first attempt retries, succeeds, composes edition, records both attempts', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-parse-'));
+  let geminiCalls = 0;
+  const slackCalls = [];
+  const service = createPatternReasoning({
+    env: {
+      ...READY_ENV,
+      GEMINI_PATTERN_MODEL: 'gemini-3.1-flash-lite',
+      GEV_PATTERN_RETRY_DELAYS_MS: '10,10',
+      GEV_PATTERN_SLACK_BOT_TOKEN: 'test-token',
+    },
+    storeDir: dir,
+    deps: ladderDeps(
+      async (url) => {
+        assert.match(url, /gemini-3\.1-flash-lite:generateContent/);
+        geminiCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => (geminiCalls === 1 ? NON_JSON_REPLY : GEMINI_REPLY),
+        };
+      },
+      {
+        slackFetch: async (url, init) => {
+          slackCalls.push({ url, init });
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        },
+      },
+    ),
+  });
+  const recordedAttempts = [];
+  const origRecordAttempt = service.store.recordAttempt;
+  service.store.recordAttempt = (entry) => {
+    const saved = origRecordAttempt(entry);
+    recordedAttempts.push({ ...saved });
+    return saved;
+  };
+
+  const slot = Date.now() - 60e3;
+  const result = await service.runScheduledSlot(slot);
+  assert.equal(geminiCalls, 2);
+  assert.equal(result.ran, true);
+  assert.equal(result.notes.length, 1);
+  assert.equal(slackCalls.length, 0);
+
+  // Both attempts were recorded via recordAttempt against the slot.
+  assert.equal(recordedAttempts.length, 2);
+  assert.equal(recordedAttempts[0].at, slot);
+  assert.equal(recordedAttempts[0].ran, false);
+  assert.equal(recordedAttempts[0].reason, PATTERN_PARSE_FAILURE_REASON);
+  assert.equal(recordedAttempts[0].notes, 0);
+  assert.equal(recordedAttempts[0].model, 'gemini-3.1-flash-lite');
+
+  assert.equal(recordedAttempts[1].at, slot);
+  assert.equal(recordedAttempts[1].ran, true);
+  assert.equal(recordedAttempts[1].reason, null);
+  assert.equal(recordedAttempts[1].notes, 1);
+  assert.equal(recordedAttempts[1].model, 'gemini-3.1-flash-lite');
+
+  // The persisted final attempt reflects the successful retry.
+  assert.deepEqual(service.store.lastAttempt(), recordedAttempts[1]);
+
+  // Both attempts were metered (2 passes, combined cost).
+  const today = new Date().toISOString().slice(0, 10);
+  const meter = service.store.meteringFor(today);
+  assert.equal(meter.passes, 2);
+  assert.ok(Math.abs(meter.usd - 0.1) < 1e-9);
+
+  // …and the composer publishes the slot's edition from the retry pass.
+  const bdir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-broadcast-parse-'));
+  const bstore = createBroadcastStore(bdir);
+  const edition = composeIfNewPass({
+    patternDir: dir,
+    store: bstore,
+    now: Date.now(),
+  });
+  assert.ok(edition);
+  assert.equal(edition.headline, 'Front crossed the county this evening');
+  assert.equal(broadcastStatus({ patternDir: dir, store: bstore }).failure, null);
+});
+
+test('self-repair: parse failure on every attempt incl. fallback ends slot, records failure, flags Slack', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-parse-'));
+  const geminiUrls = [];
+  const slackCalls = [];
+  const service = createPatternReasoning({
+    env: {
+      ...READY_ENV,
+      GEMINI_PATTERN_MODEL: 'gemini-3.1-flash-lite',
+      GEV_PATTERN_RETRY_DELAYS_MS: '10,10',
+      GEV_PATTERN_SLACK_BOT_TOKEN: 'test-token',
+    },
+    storeDir: dir,
+    deps: ladderDeps(
+      async (url) => {
+        geminiUrls.push(url);
+        return { ok: true, status: 200, json: async () => NON_JSON_REPLY };
+      },
+      {
+        slackFetch: async (url, init) => {
+          slackCalls.push({ url, init });
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        },
+      },
+    ),
+  });
+  const recordedAttempts = [];
+  const origRecordAttempt = service.store.recordAttempt;
+  service.store.recordAttempt = (entry) => {
+    const saved = origRecordAttempt(entry);
+    recordedAttempts.push({ ...saved });
+    return saved;
+  };
+
+  const slot = Date.now() - 60e3;
+  const result = await service.runScheduledSlot(slot);
+  assert.equal(result.reason, PATTERN_PARSE_FAILURE_REASON);
+
+  // Primary: first attempt + 2 ladder retries; then ONE fallback attempt.
+  assert.equal(geminiUrls.length, 4);
+  assert.ok(
+    geminiUrls.slice(0, 3).every((u) => u.includes('gemini-3.1-flash-lite')),
+  );
+  assert.ok(geminiUrls[3].includes('gemini-3.5-flash-lite'));
+
+  // Every attempt recorded with model + reply-not-json reason.
+  assert.equal(recordedAttempts.length, 4);
+  assert.ok(
+    recordedAttempts.every(
+      (a) =>
+        a.at === slot &&
+        a.ran === false &&
+        a.reason === PATTERN_PARSE_FAILURE_REASON &&
+        a.notes === 0,
+    ),
+  );
+  assert.equal(recordedAttempts[3].model, 'gemini-3.5-flash-lite');
+  assert.deepEqual(service.store.lastAttempt(), recordedAttempts[3]);
+
+  // Exactly one Slack flag naming reply-not-json and the fallback model.
+  assert.equal(slackCalls.length, 1);
+  const body = JSON.parse(slackCalls[0].init.body);
+  assert.equal(body.channel, 'C0CSCCV3SNN');
+  assert.match(body.text, /reply-not-json/);
+  assert.match(body.text, /4 attempts/);
+  assert.match(body.text, /gemini-3\.5-flash-lite/);
+
+  // Composer produces no edition and records the parse-failure notice reason.
+  const bdir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-broadcast-parse-'));
+  const bstore = createBroadcastStore(bdir);
+  assert.equal(
+    composeIfNewPass({ patternDir: dir, store: bstore, now: Date.now() }),
+    null,
+  );
+  recordAttemptIfNew({ patternDir: dir, store: bstore, now: Date.now() });
+  assert.equal(bstore.listEditions().length, 0);
+  const status = broadcastStatus({ patternDir: dir, store: bstore });
+  assert.ok(status.failure);
+  assert.match(status.failure.reason, /reply was not JSON/i);
+});
+
+test('self-repair: parse failure skips fallback when fallback equals primary', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-parse-'));
+  const geminiUrls = [];
+  const service = createPatternReasoning({
+    env: {
+      ...READY_ENV,
+      GEMINI_PATTERN_MODEL: 'gemini-3.5-flash-lite',
+      GEMINI_PATTERN_FALLBACK_MODEL: 'gemini-3.5-flash-lite',
+      GEV_PATTERN_RETRY_DELAYS_MS: '10',
+    },
+    storeDir: dir,
+    deps: ladderDeps(async (url) => {
+      geminiUrls.push(url);
+      return { ok: true, status: 200, json: async () => NON_JSON_REPLY };
+    }),
+  });
+  await service.runScheduledSlot(Date.now() - 60e3);
+  // First attempt + 1 retry; fallback skipped because it equals primary.
+  assert.equal(geminiUrls.length, 2);
+});
+
+test('self-repair: valid JSON with 0 notes (or validation drops) does not retry', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-zero-'));
+  let geminiCalls = 0;
+  const service = createPatternReasoning({
+    env: { ...READY_ENV, GEV_PATTERN_RETRY_DELAYS_MS: '10,10' },
+    storeDir: dir,
+    deps: ladderDeps(async () => {
+      geminiCalls += 1;
+      return EMPTY_REPLY;
+    }),
+  });
+  const slot = Date.now() - 60e3;
+  const result = await service.runScheduledSlot(slot);
+  assert.equal(geminiCalls, 1);
+  assert.equal(result.ran, true);
+  assert.equal(result.notes.length, 0);
+  assert.equal(service.store.lastAttempt().ran, true);
+  assert.equal(service.store.lastAttempt().reason, null);
+  assert.equal(service.store.lastAttempt().notes, 0);
+
+  // Valid JSON whose note fails citation validation is also NOT a parse failure.
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-cite-'));
+  let citeCalls = 0;
+  const badCiteReply = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                notes: [
+                  {
+                    title: 'Bad cite',
+                    description: 'Cites missing id.',
+                    confidence: 0.7,
+                    job: 'general',
+                    watch: '',
+                    evidence: ['wx:NOPE'],
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+      },
+    ],
+    usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50 },
+  };
+  const service2 = createPatternReasoning({
+    env: { ...READY_ENV, GEV_PATTERN_RETRY_DELAYS_MS: '10,10' },
+    storeDir: dir2,
+    deps: ladderDeps(async () => {
+      citeCalls += 1;
+      return { ok: true, status: 200, json: async () => badCiteReply };
+    }),
+  });
+  const res2 = await service2.runScheduledSlot(slot);
+  assert.equal(citeCalls, 1);
+  assert.equal(res2.ran, true);
+  assert.equal(res2.notes.length, 0);
+  assert.equal(service2.store.lastAttempt().ran, true);
+});
+
+test('self-repair: daily USD cap binds across parse-failure retries and stops the ladder', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-pattern-cap-'));
+  let geminiCalls = 0;
+  const slackCalls = [];
+  // Each NON_JSON_REPLY costs $0.05 (5000 in @ $4/1M + 1500 out @ $20/1M).
+  // Cap at $0.09 allows 2 attempts ($0.10 total), then the 3rd attempt
+  // hits feature-daily-cap before calling Gemini and ends the ladder.
+  const service = createPatternReasoning({
+    env: {
+      ...READY_ENV,
+      GEV_PATTERN_DAILY_USD_CAP: '0.09',
+      GEV_PATTERN_RETRY_DELAYS_MS: '10,10,10',
+      GEV_PATTERN_SLACK_BOT_TOKEN: 'test-token',
+    },
+    storeDir: dir,
+    deps: ladderDeps(
+      async () => {
+        geminiCalls += 1;
+        return { ok: true, status: 200, json: async () => NON_JSON_REPLY };
+      },
+      {
+        slackFetch: async (url, init) => {
+          slackCalls.push({ url, init });
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        },
+      },
+    ),
+  });
+  const slot = Date.now() - 60e3;
+  const result = await service.runScheduledSlot(slot);
+  assert.equal(geminiCalls, 2);
+  assert.equal(result.ran, false);
+  assert.equal(result.reason, 'feature-daily-cap');
+  assert.equal(service.store.lastAttempt().ran, false);
+  assert.equal(service.store.lastAttempt().reason, 'feature-daily-cap');
+  // Daily cap is a non-retryable stop: no fallback attempt and no Slack flag.
+  assert.equal(slackCalls.length, 0);
+  const today = new Date().toISOString().slice(0, 10);
+  const meter = service.store.meteringFor(today);
+  assert.equal(meter.passes, 2);
+  assert.ok(Math.abs(meter.usd - 0.1) < 1e-9);
+});
+
+test('runPatternPass: manual one-shot pass on non-JSON stays unchanged (no retry)', async () => {
+  const store = tmpStore();
+  let calls = 0;
+  const deps = fakeDeps(store, NON_JSON_REPLY);
+  deps.geminiFetch = async () => {
+    calls += 1;
+    return { ok: true, status: 200, json: async () => NON_JSON_REPLY };
+  };
+  const result = await runPatternPass(deps);
+  assert.equal(calls, 1);
+  assert.equal(result.ran, true);
+  assert.equal(result.notes.length, 0);
+  assert.deepEqual(result.dropped, [{ reason: 'reply was not JSON' }]);
 });
 
 // ------------------------------------ incident dating + weekday guard ----
