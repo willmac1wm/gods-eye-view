@@ -505,3 +505,119 @@ test('composeEdition: rejects a note asserting a wrong weekday for the edition d
   assert.equal(edition.recap.length, 1);
   assert.doesNotMatch(JSON.stringify(edition), /Wednesday, December 17/);
 });
+
+test('dispatch page renders inside the shared dark-brand shell with masthead, artwork, and nav/footer chrome', async () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir);
+  composeIfNewPass({ patternDir, store, now: PASS_AT });
+  const handler = createBroadcastPageHandler({ patternDir, store });
+  const r = res();
+  assert.equal(await handler(req('/dispatch'), r), true);
+  assert.equal(r.statusCode, 200);
+  // Shared site header/nav & footer chrome from servicePageShell
+  assert.match(r.body, /<header class="site">/);
+  assert.match(r.body, /<a class="brand" href="\/home">/);
+  assert.match(r.body, /lh-beams/);
+  assert.match(r.body, /<nav class="site-nav" aria-label="Site navigation">/);
+  assert.match(
+    r.body,
+    /<a href="\/dispatch" aria-current="page" class="active">Daily Brief<\/a>/,
+  );
+  assert.match(r.body, /<footer class="site-footer">/);
+  assert.match(r.body, /always dial 9-1-1/);
+  // Brand palette (teal, hot pink, electric blue on dark)
+  assert.match(r.body, /--bg:\s*#0a0e17/);
+  assert.match(r.body, /--teal:\s*#3fd0c8/);
+  assert.match(r.body, /--accent:\s*#38bdf8/);
+  assert.match(r.body, /--pink:\s*#ff4fa3/);
+  // Hero artwork slot for Daily Brief
+  assert.match(
+    r.body,
+    /data-artwork-slot="daily-brief-hero"><img src="\/artwork\/daily-brief\.webp" alt="[^"]{20,}" width="1200" height="750" fetchpriority="high" decoding="async">/,
+  );
+  // Newspaper identity preserved word-for-word inside chrome
+  assert.match(r.body, /<p class="paper">The Daily Dispatch<\/p>/);
+  assert.match(
+    r.body,
+    /<p class="tag">Cape May County · Morning &amp; Evening Editions<\/p>/,
+  );
+  assert.match(r.body, /Cape May County, N\.J\. —/);
+  assert.match(
+    r.body,
+    /Written from Cape May Dispatch&#39;s AI pattern eval \(Google Gemini\) over the station, alert and incident record\./,
+  );
+  assert.match(
+    r.body,
+    /Pattern notes are hypotheses with stated confidence — not forecasts of record, and not a substitute for National Weather Service statements\./,
+  );
+  assert.match(
+    r.body,
+    /The eval's evidence and reasoning stay in the pattern notes; this page adds no facts of its own\./,
+  );
+  // Zero inline/client scripts and zero external hotlinks
+  assert.doesNotMatch(r.body, /<script\b/i);
+  assert.doesNotMatch(r.body, /<img[^>]+src="https?:/i);
+});
+
+test('earlier-edition view on /dispatch and /broadcast renders in the same chrome with archive highlight', async () => {
+  const { patternDir, store } = tmpDirs();
+  writePass(patternDir);
+  const first = composeIfNewPass({ patternDir, store, now: PASS_AT });
+  const eveningNotes = [
+    {
+      ...NOTES[0],
+      id: `pn-${EVENING_AT}-0`,
+      generatedAt: new Date(EVENING_AT).toISOString(),
+      title: 'Evening tide pushed water into back-bay streets',
+      description: 'Light onshore breeze stacked the evening high tide.',
+      watch: 'Watch tomorrow morning high tide along the back bays.',
+    },
+  ];
+  writePass(patternDir, {
+    notes: eveningNotes,
+    lastPass: { ...LAST_PASS, at: EVENING_AT, notes: 1 },
+  });
+  const second = composeIfNewPass({ patternDir, store, now: EVENING_AT });
+  const handler = createBroadcastPageHandler({ patternDir, store });
+
+  for (const route of ['/dispatch', '/broadcast']) {
+    const r = res();
+    assert.equal(
+      await handler(req(`${route}?edition=${encodeURIComponent(first.id)}`), r),
+      true,
+    );
+    assert.equal(r.statusCode, 200);
+    assert.match(r.body, /<nav class="site-nav"/);
+    assert.match(r.body, /<footer class="site-footer">/);
+    assert.match(r.body, /Bay breeze held the coast warmer overnight/);
+    assert.match(r.body, /<h2>Earlier editions<\/h2>/);
+    assert.match(
+      r.body,
+      /class="archive-current"[^>]*><strong>[^<]+Morning<\/strong> \(this edition\)/,
+    );
+    assert.match(r.body, new RegExp(`/dispatch\\?edition=${second.id}`));
+  }
+});
+
+test('did-not-publish notice without any prior edition renders cleanly in the new chrome', async () => {
+  const { patternDir, store } = tmpDirs();
+  writeAttempt(patternDir, {
+    at: EVENING_AT,
+    ran: false,
+    reason: 'reply-not-json',
+    error: null,
+    notes: null,
+  });
+  recordAttemptIfNew({ patternDir, store, now: EVENING_AT });
+  const handler = createBroadcastPageHandler({ patternDir, store });
+  const r = res();
+  assert.equal(await handler(req('/dispatch'), r), true);
+  assert.equal(r.statusCode, 200);
+  assert.match(r.body, /<header class="site">/);
+  assert.match(r.body, /<footer class="site-footer">/);
+  assert.match(r.body, /<section class="card notice" role="status">/);
+  assert.match(r.body, /Evening edition did not publish/);
+  assert.match(r.body, /not valid JSON/);
+  assert.match(r.body, /No edition has published yet\./);
+  assert.match(r.body, /No edition yet/);
+});
