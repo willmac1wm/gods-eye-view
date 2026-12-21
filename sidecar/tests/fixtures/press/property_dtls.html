@@ -1,0 +1,833 @@
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1995/xhtml">
+<head id="ctl00_Head1"><title>
+	Public Records Electronic Search System
+</title><link href="../includes/style/basestyle.css" type="text/css" rel="Stylesheet" /><link href="../nodestyle.css" rel="stylesheet" type="text/css" />
+    <!--[if IE ]>
+  <link href="../nodestyleIE.css" rel="stylesheet" type="text/css" />
+    <![endif]-->
+
+    <script language="javascript" type="text/javascript" src="../includes/jsDate.js"></script>
+
+    <script language="javascript" type="text/javascript">
+        function popUpTermsofuse(URL) {
+            day = new Date();
+            id = day.getTime();
+            eval("page" + id + " = window.open(URL, '" + id + "', 'toolbar=0,scrollbars=1,location=0,statusbar=0,menubar=0,resizable=0,width=700,height=400,left = 50,top = 100');");
+        }
+
+        function popUpFAQ(URL) {
+            day = new Date();
+            id = day.getTime();
+            eval("page" + id + " = window.open(URL, '" + id + "', 'toolbar=0,scrollbars=1,location=0,statusbar=0,menubar=0,resizable=1,width=700,height=400,left = 50,top = 100');");
+        }
+
+        function removespace(s) {
+            var nonChar = new RegExp("\\s", "g");
+            var str = s.replace(nonChar, "");
+            return str;
+        }
+
+        function donothing() {
+        }
+
+        function jump(url) {
+            window.location = url;
+        }
+
+        function jumpParent(url) {
+            parent.window.location = url;
+        }
+        function mypopup() {
+            var leftspc = screen.availWidth - 350;
+            var topspc = screen.availHeight - (screen.availHeight - 200);
+            mywindow = window.open("../contactus.html", "mywindow", "left=" + leftspc + ",top=" + topspc + ",location=0,status=0,scrollbars=0,width=400,height=100");
+
+        }
+        function CheckCart() {
+            if (document.getElementById('ctl00_lblMasterCart') != null) {
+                var labelval = document.getElementById('ctl00_lblMasterCart').innerHTML;
+                if (labelval == '') {
+
+                    return true;
+                }
+                else {
+                    return confirm('There are items in Checkout Cart, which would be lost on SignOut. Do you still want to SignOut?');
+                }
+            }
+
+        }
+    </script>
+
+<link href="../App_Themes/CapeMay_Theme/Style.css" type="text/css" rel="stylesheet" /><style type="text/css">
+	.ctl00_ContentPlaceHolder1_Tabs_mnuTabs_0 { background-color:white;visibility:hidden;display:none;position:absolute;left:0px;top:0px; }
+	.ctl00_ContentPlaceHolder1_Tabs_mnuTabs_1 { text-decoration:none; }
+	.ctl00_ContentPlaceHolder1_Tabs_mnuTabs_2 { width:50%; }
+	.ctl00_ContentPlaceHolder1_Tabs_mnuTabs_3 { border-style:none; }
+	.ctl00_ContentPlaceHolder1_Tabs_mnuTabs_4 { width:100%; }
+	.ctl00_ContentPlaceHolder1_Tabs_mnuTabs_5 { border-style:none; }
+	.ctl00_ContentPlaceHolder1_Tabs_mnuTabs_6 {  }
+	.ctl00_ContentPlaceHolder1_Tabs_mnuTabs_7 { border-style:none; }
+	.ctl00_ContentPlaceHolder1_Tabs_mnuTabs_8 {  }
+
+</style></head>
+<body>
+    <form name="aspnetForm" method="post" action="PropertyDtls.aspx?strMunic=Dennis&amp;dblBkl=94&amp;dblLot=6" id="aspnetForm" style="height: 100%; margin: 0;">
+<div>
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="FIXTURE_VIEWSTATE_DTLS" />
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['aspnetForm'];
+if (!theForm) {
+    theForm = document.aspnetForm;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<script src="/ProdPRESS/WebResource.axd?d=-4U5PFQFT-8kd03RV_u4_JfgVQ7gst--D-_bP6OVcYZW4tx37OCPmJAd3A_dM7eq94K09PHKa7ZjHzyhRCgxjynNork1&amp;t=639319876880000000" type="text/javascript"></script>
+
+
+<script src="/ProdPRESS/ScriptResource.axd?d=F3MvxRqS90328GykTlmSc1R4yhkm6BgoOJzRbxuAaNdxGZSprjRYvNZnyAg-YijuhLz1Jf2Tcy0GyAy-nwX_RNESQxuyJhYg5oRDhQrcILJfvvYY9scNLeKoXH7Kuy0CQlD8YQ2&amp;t=738d4193" type="text/javascript"></script>
+<script src="/ProdPRESS/ScriptResource.axd?d=Tz7DHVayV7YTb-96qB6gcJiK9mHcBiTwfDiZ7Bdt9B4aldgGn003qiRbCktG2lEc_kvtBYomhMDj9qsgW47hZ5-HgGjj0T1G_2hoq_-e7IIY0xxhfSAGBlvX74gUywFM0_HflhRbnCfU6KIr42FHenC-_cZjo_Ds3bVTxRFIhRAYf7fg0&amp;t=ffffffff9bc22534" type="text/javascript"></script>
+<script type="text/javascript">
+//<![CDATA[
+if (typeof(Sys) === 'undefined') throw new Error('ASP.NET Ajax client-side framework failed to load.');
+//]]>
+</script>
+
+<script src="/ProdPRESS/ScriptResource.axd?d=tbiAxs9J6ikC8ZTcjL16LYhMvbvyuZlcUYdXsSkbJ16YTzFYAwG_0kv34gDUOSnIxtKjskWObGs1-opciPH6r6IT7eq8Zg9kAq0bd35V9Ey17n0_hkI3Urf8I4TLC7kENKFkC8LEHtSK1cKHPNlsPEihJMWUHBy8s-ea2Uvzo7EPYyR70&amp;t=ffffffff9bc22534" type="text/javascript"></script>
+<script src="UpdateBlockLot.asmx/jsdebug" type="text/javascript"></script>
+<div>
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="86D38A49" />
+	<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="FIXTURE_EVENTVALIDATION_DTLS" />
+</div>
+    <table width="99%" border="0" align="center" cellpadding="0" class="tblht96" cellspacing="0">
+        <tr>
+            <td style="width: 8px">
+                <div id="TopLeftCornerBg"></div>
+            </td>
+            <td>
+                <div id="TopCenterBg"></div>
+            </td>
+            <td style="width: 8px">
+                <div id="TopRightCornerBg"></div>
+            </td>
+        </tr>
+        <tr>
+            <td background="/ProdPRESS/App_Themes/CapeMay_Theme/Images/MainLeftBg.jpg">
+            </td>
+            <td bgcolor="#ffffff" valign="top" style="height: 100%" class="MainTableBorder">
+                <table width="100%" border="0" height="100%" cellspacing="0" align="center" cellpadding="0">
+                    <tr>
+                        <td valign="top" style="height: 100%">
+                            <table width="100%" class="tblht91" border="0" align="center" cellpadding="0" cellspacing="0">
+                                <tr>
+                                    <td valign="top" height="29" class="mainHeaderBack">
+                                        <table style="width: 100%" cellspacing="0" cellpadding="0"  border="0">
+                                            <tr>
+                                                <td style="width: 50%; height: 70px; vertical-align: top; background-color: #f1f5f8">
+                                                    <table width="100%" cellspacing="0" cellpadding="0" border="0">
+                                                        <tr>
+                                                            <td style="height: 30px">
+                                                                &nbsp;
+                                                            </td>
+                                                            <td>
+                                                                <img alt="" src="/ProdPRESS/App_Themes/CapeMay_Theme/Images/CMCPressHeader2.jpg" />
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                                <td style="width: 50%; vertical-align: top; background-color: #f1f5f8">
+                                                    <table width="100%" cellspacing="0" cellpadding="0" border="0">
+                                                        <tr>
+                                                            <td class="SloganText" style="text-align: right; padding: 5px">
+                                                                Public Records Electronic Search System(PRESS)
+                                                                
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td align="right" class="white">
+                                                                <a href="/ProdPRESS/Index.aspx" class="TopMenuLink">Home&nbsp;</a>
+                                                                <a href="javascript:void(0);"  onclick="popUpFAQ('/ProdPRESS/includes/pressfaqs.pdf');" class="TopMenuLink">|&nbsp;FAQs&nbsp;</a>
+                                                                <a href="#" onclick="mypopup()" class="TopMenuLink">|&nbsp;Contact Us&nbsp;</a>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td style="height: 5px">
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>
+                                                                <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                                                                    <tr>
+                                                                        <td align="right" style="padding-right: 10px">
+                                                                            &nbsp;
+                                                                            
+                                                                        </td>
+                                                                        
+                                                                    </tr>
+                                                                </table>
+                                                            </td>
+                                                        </tr>                                                       
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td height="20px" align="center" style="background-color: #f1f5f8">
+                                        <table style="height: 20px" cellpadding="0" cellspacing="0" border="0">
+                                            <tr>
+                                                <td style="padding: 0px 15px 0px 15px; vertical-align: bottom">
+                                                    <span id="ctl00_spnTitle" class="LabelStyle2"></span>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="height: 100%; vertical-align: top">
+                                        <table border="0" style="height: 95%; width: 100%" cellspacing="0" cellpadding="0">
+                                            <tr>
+                                                <td style="height: 28px">
+                                                    <table style="width: 100%; background-color: #50e4f2" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td style="width: 60%" class="bgcolor01"><span Class="fontboldblack">&nbsp;Consolidated Records Search</span>
+                                                                
+                                                            </td>
+                                                            <td align="right" style="width: 40%" class="bordertop1">
+                                                                <table style="width: 100%; height: 28px" cellpadding="0" cellspacing="0" border="0">
+                                                                    <tr>
+                                                                        <td style="width: 24px">
+                                                                            <img alt="" src="/ProdPRESS/App_Themes/CapeMay_Theme/Images/OceanBlueCorner.jpg" />
+                                                                        </td>
+                                                                        <td style="height: 28px" align="right">
+                                                                            <table cellpadding="0" cellspacing="0" border="0" align="right">
+                                                                                <tr>
+                                                                                    <td style="text-align: right; padding-right: 5px">
+                                                                                        <a class="HyperLink1" href="/ProdPRESS/Clerk/ClerkHome.aspx?op=basic" style="display:none;">Records Search</a>
+                                                                                    </td>
+                                                                                    <td>
+                                                                                        
+                                                                                    </td>
+                                                                                    <td>
+                                                                                        
+                                                                                    </td>
+                                                                                    <td>
+                                                                                        
+                                                                                    </td>
+                                                                                </tr>
+                                                                            </table>
+                                                                            
+                                                                        </td>
+                                                                    </tr>
+                                                                </table>
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2">
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="height: 100%; vertical-align: top" colspan="2">
+                                                    <table width="100%" align="center" style="height: 100%" border="0" cellpadding="0"
+                                                        cellspacing="0">
+                                                        <tr>
+                                                            <td valign="top" style="height: 100%" align="center">
+                                                                
+  <!--http://216.27.159.68/ -->
+  <!--03/08/2023 Durga Updated to hide Additional Property Records divAddPropRec as per 'Daniells Law' requirement -->
+<div id="ctl00_ContentPlaceHolder1_divM" style="display: none"><script type="text/javascript" src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBQ4CWPQsPi-jtxp34KoKw_St7xXbdcWFk&callback=fnMap"></script><br /><script type="text/javascript" src=""></script></div>
+    <script language="javascript">
+        var ctlprefix = 'ctl00_ContentPlaceHolder1_';
+
+        // Displaying all titles
+        function pageLoadFirst() {
+            try {
+                document.getElementById(ctlprefix + "hdnClick").style.display = 'none';
+                document.getElementById("primary").innerHTML = document.getElementById("primary").innerHTML + " Primary Property Information";
+                document.getElementById("sale").innerHTML = document.getElementById("sale").innerHTML + " Recent Sale Information";
+                document.getElementById("photo").innerHTML = document.getElementById("photo").innerHTML + " Map/Satellite Picture/Photograph";
+                document.getElementById("record").innerHTML = document.getElementById("record").innerHTML + " Property Record Information";
+                document.getElementById("tax").innerHTML = document.getElementById("tax").innerHTML + " Tax Assesment Information";
+            }
+            catch (ex) {
+                alert(ex.description);
+            }
+        }
+
+
+        function fnPhoto() // To Display photo
+        {
+            try {
+                var w = screen.availWidth - 50;
+                var h = screen.availHeight - 200;
+                var leftspc = screen.availWidth - (screen.availWidth - 50);
+                var topspc = screen.availHeight - (screen.availHeight - 50);
+                window.open("ShowPhoto.aspx", 'photo', "resizable=1,left=" + leftspc + ",top=" + topspc + "width=" + w + ",height=" + h);
+            }
+            catch (ex) { }
+
+        }
+
+        function togleSaleInfo() // To Hide Sale Info
+        {
+            if (document.getElementById("divSaleInfo").style.display == 'none') {
+                document.getElementById("divSaleInfo").style.display = 'block';
+                document.getElementById("imgSale").src = "images/minus.jpg";
+                document.getElementById("imgSale").alt = "Collapse"
+            }
+            else {
+                document.getElementById("divSaleInfo").style.display = 'none';
+                document.getElementById("imgSale").src = "images/plus.jpg";
+                document.getElementById("imgSale").alt = "Expand"
+            }
+        }
+
+
+        function toggleRecInfo() // To Hide Record Info
+        {
+            if (document.getElementById("divPropRec").style.display == 'none') {
+                document.getElementById("divPropRec").style.display = 'block';
+                document.getElementById("imgPropRec").src = "images/minus.jpg";
+                document.getElementById("imgPropRec").alt = "Collapse"
+            }
+            else {
+                document.getElementById("divPropRec").style.display = 'none';
+                document.getElementById("imgPropRec").src = "images/plus.jpg";
+                document.getElementById("imgPropRec").alt = "Expand"
+            }
+        }
+
+        function toggleTaxInfo() //To Hide tax Details
+        {
+            if (document.getElementById("divTax").style.display == 'none') {
+                document.getElementById("divTax").style.display = 'block';
+                document.getElementById("imgTax").src = "images/minus.jpg";
+                document.getElementById("imgTax").alt = "Collapse"
+
+            }
+            else {
+                document.getElementById("divTax").style.display = 'none';
+                document.getElementById("imgTax").src = "images/plus.jpg";
+                document.getElementById("imgTax").alt = "Expand"
+            }
+        }
+
+        function togglePhotoInfo() //To Hide photo Details
+        {
+            if (document.getElementById("divphotoimg").style.display == 'none') {
+                document.getElementById("divphotoimg").style.display = 'block';
+                document.getElementById("imgPhoto").src = "images/minus.jpg";
+                document.getElementById("imgPhoto").alt = "Collapse"
+
+            }
+            else {
+                document.getElementById("divphotoimg").style.display = 'none';
+                document.getElementById("imgPhoto").src = "images/plus.jpg";
+                document.getElementById("imgPhoto").alt = "Expand"
+            }
+        }
+
+        function toggleGMInfo()//To Hide Map 
+        {
+            try {
+                if (document.getElementById("map").style.display == 'none') {
+                    document.getElementById("map").style.display = 'block';
+                    document.getElementById("imgGMap").src = "images/minus.jpg"
+                    document.getElementById("Satellite").style.visibility = 'visible';
+                    document.getElementById("Map1").style.visibility = 'visible';
+                    document.getElementById("Photo1").style.visibility = 'visible';
+
+                    //new buttons
+                    document.getElementById("SetPoint").style.visibility = 'visible';
+                    document.getElementById("SetptLink").style.visibility = 'visible';
+                    document.getElementById("SetptStyle").style.visibility = 'visible';
+                    document.getElementById("SetptPhoto").style.visibility = 'visible';
+                    document.getElementById("DrawRoute").style.visibility = 'visible';
+                    document.getElementById("FindDist").style.visibility = 'visible';
+                    document.getElementById("Circle").style.visibility = 'visible';
+                    document.getElementById("MarkArea").style.visibility = 'visible';
+                    document.getElementById("ShowArea").style.visibility = 'visible';
+                    document.getElementById("Clearmap").style.visibility = 'visible';
+                    //end
+
+
+                    document.getElementById("imgGMap").alt = "Collapse"
+
+                }
+                else {
+                    document.getElementById("map").style.display = 'none';
+                    document.getElementById("imgGMap").src = "images/plus.jpg"
+                    document.getElementById("Satellite").style.visibility = 'hidden';
+                    document.getElementById("Map1").style.visibility = 'hidden';
+                    document.getElementById("Photo1").style.visibility = 'hidden';
+
+                    //new buttons
+                    document.getElementById("SetPoint").style.visibility = 'hidden';
+                    document.getElementById("SetptLink").style.visibility = 'hidden';
+                    document.getElementById("SetptStyle").style.visibility = 'hidden';
+                    document.getElementById("SetptPhoto").style.visibility = 'hidden';
+                    document.getElementById("DrawRoute").style.visibility = 'hidden';
+                    document.getElementById("FindDist").style.visibility = 'hidden';
+                    document.getElementById("Circle").style.visibility = 'hidden';
+                    document.getElementById("MarkArea").style.visibility = 'hidden';
+                    document.getElementById("ShowArea").style.visibility = 'hidden';
+                    document.getElementById("Clearmap").style.visibility = 'hidden';
+                    //end
+
+
+                    document.getElementById("imgGMap").alt = "Expand"
+                }
+            }
+            catch (ex) {
+
+            }
+
+        }
+</script>
+    <script type="text/javascript">
+//<![CDATA[
+Sys.WebForms.PageRequestManager._initialize('ctl00$ContentPlaceHolder1$ScriptManager1', document.getElementById('aspnetForm'));
+Sys.WebForms.PageRequestManager.getInstance()._updateControls(['tctl00$ContentPlaceHolder1$upPrimProp','tctl00$ContentPlaceHolder1$PrimPropInfo$upPrimpropInfo','tctl00$ContentPlaceHolder1$upSaleInfo','tctl00$ContentPlaceHolder1$UcSaleInfo$upSaleInfo','tctl00$ContentPlaceHolder1$UpdatePanel2','tctl00$ContentPlaceHolder1$UcTaxInfo$upTaxAssesInfo','tctl00$ContentPlaceHolder1$upMap','tctl00$ContentPlaceHolder1$UpdatePanel1','tctl00$ContentPlaceHolder1$btndisable'], ['ctl00$ContentPlaceHolder1$btnHdnClick'], [], 90);
+//]]>
+</script>
+
+    <table id="ctl00_ContentPlaceHolder1_tblSearchLinks" cellpadding="0" width="100%" cellspacing="0" border="0">
+	<tr>
+		<td style="height: 20px;" class="back" align="right">
+                <a id="ctl00_ContentPlaceHolder1_hypBasic" class="redtitle" href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$hypBasic','')">New Search</a>&nbsp;&nbsp;&nbsp;&nbsp;<span id="ctl00_ContentPlaceHolder1_spnsep1">|</span>&nbsp;&nbsp;&nbsp;&nbsp;
+                <a id="ctl00_ContentPlaceHolder1_hypResults" disabled="disabled" class="redtitle">Search Results</a>&nbsp;&nbsp;&nbsp;&nbsp;<span id="ctl00_ContentPlaceHolder1_spnsep2">|</span>&nbsp;&nbsp;&nbsp;&nbsp;
+                <a id="ctl00_ContentPlaceHolder1_hypImg" class="redtitle" href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$hypImg','')">Map & Property Info</a>&nbsp;&nbsp;
+            </td>
+	</tr>
+</table>
+
+    <br />
+    <div id="divMenu" align="left">
+        <!-- User Control Menu-->
+        <a href="#ctl00_ContentPlaceHolder1_Tabs_mnuTabs_SkipLink"><img alt="Skip Navigation Links" src="/ProdPRESS/WebResource.axd?d=1R_5Uw4WGiZI1hhLJKImkdp43d_jdaK52va7G-tyrpsYl6JCdwUv5uXnBsnEt3z6_68j45GfJEm2nDBGOkH5wP-Pjjw1&amp;t=639319876880000000" width="0" height="0" style="border-width:0px;" /></a><table id="ctl00_ContentPlaceHolder1_Tabs_mnuTabs" class="ctl00_ContentPlaceHolder1_Tabs_mnuTabs_2" cellpadding="0" cellspacing="0" border="0">
+	<tr>
+		<td onmouseover="Menu_HoverStatic(this)" onmouseout="Menu_Unhover(this)" onkeyup="Menu_Key(event)" id="ctl00_ContentPlaceHolder1_Tabs_mnuTabsn0"><table class="submenuoff ctl00_ContentPlaceHolder1_Tabs_mnuTabs_4 submenuon ctl00_ContentPlaceHolder1_Tabs_mnuTabs_6" cellpadding="0" cellspacing="0" border="0" width="100%">
+			<tr>
+				<td style="white-space:nowrap;"><a class="ctl00_ContentPlaceHolder1_Tabs_mnuTabs_1 submenuoff ctl00_ContentPlaceHolder1_Tabs_mnuTabs_3 submenuon ctl00_ContentPlaceHolder1_Tabs_mnuTabs_5" href="PropertyDtls.aspx" style="border-style:none;font-size:1em;">Summary</a></td>
+			</tr>
+		</table></td><td style="width:3px;"></td><td onmouseover="Menu_HoverStatic(this)" onmouseout="Menu_Unhover(this)" onkeyup="Menu_Key(event)" id="ctl00_ContentPlaceHolder1_Tabs_mnuTabsn1"><table class="submenuoff ctl00_ContentPlaceHolder1_Tabs_mnuTabs_4" cellpadding="0" cellspacing="0" border="0" width="100%">
+			<tr>
+				<td style="white-space:nowrap;"><a class="ctl00_ContentPlaceHolder1_Tabs_mnuTabs_1 submenuoff ctl00_ContentPlaceHolder1_Tabs_mnuTabs_3" href="FramePage.aspx?tab=1" style="border-style:none;font-size:1em;">Property Records</a></td>
+			</tr>
+		</table></td><td style="width:3px;"></td><td onmouseover="Menu_HoverStatic(this)" onmouseout="Menu_Unhover(this)" onkeyup="Menu_Key(event)" id="ctl00_ContentPlaceHolder1_Tabs_mnuTabsn2"><table class="submenuoff ctl00_ContentPlaceHolder1_Tabs_mnuTabs_4" cellpadding="0" cellspacing="0" border="0" width="100%">
+			<tr>
+				<td style="white-space:nowrap;"><a class="ctl00_ContentPlaceHolder1_Tabs_mnuTabs_1 submenuoff ctl00_ContentPlaceHolder1_Tabs_mnuTabs_3" href="FramePage.aspx?tab=2" style="border-style:none;font-size:1em;">Assessment and Sales</a></td>
+			</tr>
+		</table></td>
+	</tr>
+</table><a id="ctl00_ContentPlaceHolder1_Tabs_mnuTabs_SkipLink"></a>
+
+    </div>
+    <!-- Prime Info Table-->
+    <table style="width: 100%; vertical-align: top;">
+        <tr>
+            <td style="width: 100%" class="headertd">
+                <div id="primary" class="divStyle"></div>
+            </td>
+        </tr>
+        <tr>
+            <td style="width: 100%;">
+
+                <script type="text/javascript">
+                    Sys.WebForms.PageRequestManager.getInstance().add_pageLoaded(pageLoaded);
+
+                    function pageLoaded(sender, args) {
+                        try {
+                            //load();
+                            getImgSrc();
+                            document.getElementById("Loading").style.display = 'none';
+                        }
+                        catch (ex) {
+
+                        }
+                    }
+                    window.onload = function() {
+                        //load map
+                        load();
+                    };
+
+                    function OnError(result) {
+                        if (result != null && result.strErrMsg != "0") {
+                            alert(result.strErrMsg);
+                        }
+                    }
+                    function CheckError() {
+                        if (document.getElementById("lblErrPrimInfo").value != "") {
+                            document.getElementById("primary").innerHTML = "";
+                            document.getElementById("photo").innerHTML = "Google Map/Satellite Picture/Photograph";
+                            document.getElementById("record").innerHTML = "Property Record Information";
+                        }
+                        else if (document.getElementById("lblErrSale").value != "") {
+                            document.getElementById("sale").innerHTML = "";
+                        }
+                        else if (document.getElementById("lblErrTaxAss").value != "") {
+                            document.getElementById("tax").innerHTML = "";
+                        }
+                    }
+
+                    Sys.WebForms.PageRequestManager.getInstance().add_beginRequest(beginRequest);
+
+
+                    function beginRequest(sender, args) {
+                        document.getElementById("Loading").style.display = 'block';
+                    }			                             
+                </script>
+
+                <div id="divPrimProp">
+                    <div id="ctl00_ContentPlaceHolder1_upPrimProp">
+	
+                            <!-- User Control Primary Info-->
+                            <div id="ctl00_ContentPlaceHolder1_PrimPropInfo_upPrimpropInfo">
+		     
+            <div>
+			<table cellspacing="0" cellpadding="4" rules="all" border="1" id="ctl00_ContentPlaceHolder1_PrimPropInfo_gvDtls" style="border-width:1px;border-style:solid;width:100%;border-collapse:collapse;">
+				<tr class="headerstyle" valign="top">
+					<th scope="col">&nbsp;</th><th scope="col">Municipality</th><th scope="col">Block</th><th scope="col">Lot</th><th scope="col">Qualifier</th><th scope="col">Owner Name</th><th scope="col">Property Location</th><th scope="col">Year Built</th><th scope="col">Square Feet</th>
+				</tr><tr class="itemstyle">
+					<td>
+                         <img id="imgProp"/>
+                         </td><td>Dennis</td><td>94</td><td>6</td><td>&nbsp;</td><td>SAMPLE, JANE &amp; JOHN</td><td>100 BAYSHORE RD</td><td>1995</td><td>2450</td>
+				</tr>
+			</table>
+		</div>
+            
+            <div>
+                
+            </div>
+         
+    
+	</div>
+
+                            <div>
+                                <span id="ctl00_ContentPlaceHolder1_lblErrPrimInfo" style="color:Red;font-family:verdana;font-size:Small;"></span>
+                            </div>
+                        
+</div>
+                </div>
+                <div id="Loading" class="divLoadStyle">
+                    <img id="load" src="images/loading2.gif" alt="Loading" />Please wait....
+                </div>
+            </td>
+        </tr>
+    </table>
+    <br />
+    <!-- Second Table, Contains sales,tax and record Info -->
+    <table style="width: 100%; vertical-align: top;">
+        <tr>
+            <td style="width: 33%;" valign="top" class="headertd">
+                <div id="sale" class="divStyle">
+                    <img id="imgSale" src="images/minus.jpg" alt="Collapse" onclick="togleSaleInfo();"
+                        style="cursor: hand" /></div>
+            </td>
+            <td style="width: 34%;" valign="top" class="headertd">
+                <div id="photo" class="divStyle">
+                    <img id="imgGMap" src="images/minus.jpg" alt="Collapse" onclick="toggleGMInfo();"
+                        style="cursor: hand" /></div>
+            </td>
+            <td style="width: 33%" valign="top" class="headertd">
+                <div id="record" class="divStyle">
+                    <img id="imgPropRec" src="images/minus.jpg" alt="Collapse" onclick="toggleRecInfo();"
+                        style="cursor: hand" /></div>
+            </td>
+        </tr>
+        <tr>
+            <td style="width: 33%;" valign="top">
+                <table>
+                    <tr>
+                        <td>
+                            <div id="divSaleInfo">
+                                <div id="ctl00_ContentPlaceHolder1_upSaleInfo">
+	                           
+                                   <!-- User Control Sale Info-->
+                                    <div id="ctl00_ContentPlaceHolder1_UcSaleInfo_upSaleInfo">
+		                           
+   <div>
+			<table cellspacing="0" cellpadding="2" rules="all" border="1" id="ctl00_ContentPlaceHolder1_UcSaleInfo_gvSaleDtls" style="background-color:White;border-color:#C1C1C1;border-width:1px;border-style:Solid;font-family:Verdana;font-size:XX-Small;width:100%;border-collapse:collapse;">
+				<tr class="headerstyle" style="font-size:Small;">
+					<th scope="col">&nbsp;</th><th scope="col">Sale Date</th><th scope="col">Sale Price</th><th scope="col">Recorded</th><th scope="col">Book</th><th scope="col">Page</th><th scope="col">&nbsp;</th><th scope="col">&nbsp;</th>
+				</tr><tr class="itemstyle">
+					<td>
+                         <a id="ctl00_ContentPlaceHolder1_UcSaleInfo_gvSaleDtls_ctl02_lnkView" href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$UcSaleInfo$gvSaleDtls$ctl02$lnkView','')">View</a>
+                         </td><td>08/14/2020                    </td><td>$310,000</td><td>08/21/2020                    </td><td>4100</td><td>123</td><td><a href="FramePage.aspx?tab=1&amp;ty=bk&amp;bk=4100&amp;pg=123" target="_top">Deed</a></td><td style="width:0px;">
+                         <input type="hidden" name="ctl00$ContentPlaceHolder1$UcSaleInfo$gvSaleDtls$ctl02$hdnSaleId" id="ctl00_ContentPlaceHolder1_UcSaleInfo_gvSaleDtls_ctl02_hdnSaleId" value="99001" />
+                         </td>
+				</tr><tr class="altitemstyle">
+					<td>
+                         <a id="ctl00_ContentPlaceHolder1_UcSaleInfo_gvSaleDtls_ctl03_lnkView" href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$UcSaleInfo$gvSaleDtls$ctl03$lnkView','')">View</a>
+                         </td><td>04/12/2001                    </td><td>$145,000</td><td>04/19/2001                    </td><td>2900</td><td>210</td><td><a href="FramePage.aspx?tab=1&amp;ty=bk&amp;bk=2900&amp;pg=210" target="_top">Deed</a></td><td style="width:0px;">
+                         <input type="hidden" name="ctl00$ContentPlaceHolder1$UcSaleInfo$gvSaleDtls$ctl03$hdnSaleId" id="ctl00_ContentPlaceHolder1_UcSaleInfo_gvSaleDtls_ctl03_hdnSaleId" value="99002" />
+                         </td>
+				</tr>
+			</table>
+		</div>
+<div>
+
+</div>
+
+    
+	</div> 
+
+
+                                <div>
+                                    <span id="ctl00_ContentPlaceHolder1_lblErrSale" style="color:Red;font-family:verdana;font-size:Small;"></span>
+                                </div>
+
+                                    
+</div>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>
+                            &nbsp;
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="width: 100%; height: 16px;" valign="top" class="headertd">
+                            <div id="tax" class="divStyle">
+                                <img id="imgTax" src="images/minus.jpg" alt="Collapse" onclick="toggleTaxInfo();"
+                                    style="cursor: hand" /></div>
+                        </td>
+                        <td>
+                        </td>
+                        <td>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div id="divTax">
+                                <div id="ctl00_ContentPlaceHolder1_UpdatePanel2">
+	
+                                 
+                                   <!-- User Control Tax Info -->
+                                   <div id="ctl00_ContentPlaceHolder1_UcTaxInfo_upTaxAssesInfo">
+		
+ 
+          <div>
+			<table cellspacing="0" cellpadding="1" rules="all" border="1" id="ctl00_ContentPlaceHolder1_UcTaxInfo_gvDtlsMap" style="border-width:1px;border-style:solid;width:100%;border-collapse:collapse;">
+				<tr class="headerstyle">
+					<th scope="col">Year</th><th scope="col">Owner</th><th scope="col">Land/Imp/Tot</th><th scope="col">Assessed</th>
+				</tr><tr class="itemstyle">
+					<td>2022</td><td>SAMPLE, JANE &amp; JOHN</td><td>$100,000/$250,000/$350,000</td><td>$350,000</td>
+				</tr><tr class="altitemstyle">
+					<td>2020</td><td>SAMPLE, JANE &amp; JOHN</td><td>$100,000/$250,000/$350,000</td><td>$350,000</td>
+				</tr><tr class="itemstyle">
+					<td>2018</td><td>PRIOR, ALEX &amp; MORGAN</td><td>$100,000/$250,000/$350,000</td><td>$350,000</td>
+				</tr><tr class="altitemstyle">
+					<td>2017</td><td>PRIOR, ALEX &amp; MORGAN</td><td>$100,000/$250,000/$350,000</td><td>$350,000</td>
+				</tr>
+			</table>
+		</div>
+          <div>
+                
+          </div>
+ 
+	</div>
+
+                 
+                                  <div>
+                                        <span id="ctl00_ContentPlaceHolder1_lblErrTaxAss" style="color:Red;font-family:verdana;font-size:Small;"></span>
+                                  </div>
+                                  
+                                  
+                                  <input name="ctl00$ContentPlaceHolder1$hdnCount" type="hidden" id="ctl00_ContentPlaceHolder1_hdnCount" value="0" />
+                                  <input name="ctl00$ContentPlaceHolder1$hdnAddr" type="hidden" id="ctl00_ContentPlaceHolder1_hdnAddr" value="100 BAYSHORE RD" />
+                                  <input name="ctl00$ContentPlaceHolder1$hdnPropID" type="hidden" id="ctl00_ContentPlaceHolder1_hdnPropID" />
+                                  <input name="ctl00$ContentPlaceHolder1$hdnLat" type="hidden" id="ctl00_ContentPlaceHolder1_hdnLat" value="39.173900604248" />
+                                  <input name="ctl00$ContentPlaceHolder1$hdnLong" type="hidden" id="ctl00_ContentPlaceHolder1_hdnLong" value="-74.8121643066406" />
+                                  <input name="ctl00$ContentPlaceHolder1$hdnLatLong" type="hidden" id="ctl00_ContentPlaceHolder1_hdnLatLong" />
+                                  <input name="ctl00$ContentPlaceHolder1$hdnblock" type="hidden" id="ctl00_ContentPlaceHolder1_hdnblock" />
+                                  <input name="ctl00$ContentPlaceHolder1$hdnlot" type="hidden" id="ctl00_ContentPlaceHolder1_hdnlot" />
+                                  <input name="ctl00$ContentPlaceHolder1$hdnPID" type="hidden" id="ctl00_ContentPlaceHolder1_hdnPID" value="90001" /> 
+                                  <input name="ctl00$ContentPlaceHolder1$hdnClickMap" type="hidden" id="ctl00_ContentPlaceHolder1_hdnClickMap" value="0" /> 
+                                 
+                                 
+</div>
+                            </div>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+            <td style="width: 34%;" valign="top">
+                <div id="ctl00_ContentPlaceHolder1_upMap">
+	
+                        <div id="map" style="width: 400px; height: 328px"></div><br />
+                        <span id="spnSVW" class="conditions"></span>
+                     
+</div>
+            </td>
+            <td style="width: 33%;" valign="top">
+                <table style="width: 100%;">
+                    <tr>
+                        <td style="width: 100%;" valign="top">
+                            <div id="divPropRec">
+                                <div id="ctl00_ContentPlaceHolder1_UpdatePanel1">
+	
+                                      <!-- User Control Rec Info-->
+                                      <div>
+		<table cellspacing="0" cellpadding="2" rules="all" border="1" id="ctl00_ContentPlaceHolder1_RecordInfo_gvRecordInfo" style="width:100%;border-collapse:collapse;">
+			<tr class="headerstyle">
+				<th scope="col">&nbsp;</th><th scope="col">Description</th><th scope="col">Inst. Num</th><th scope="col">Book/Page</th><th scope="col">Recorded</th>
+			</tr><tr class="itemstyle">
+				<td>
+               <a id="ctl00_ContentPlaceHolder1_RecordInfo_gvRecordInfo_ctl02_lnkView" href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$RecordInfo$gvRecordInfo$ctl02$lnkView','')">View</a>
+               </td><td>DEED STANDARD</td><td>2020999001</td><td>D -4100/123</td><td>08/21/2020                    </td>
+			</tr><tr class="altitemstyle">
+				<td>
+               <a id="ctl00_ContentPlaceHolder1_RecordInfo_gvRecordInfo_ctl03_lnkView" href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$RecordInfo$gvRecordInfo$ctl03$lnkView','')">View</a>
+               </td><td>DEED NEW CONST</td><td>2001053100002</td><td>D -2900/210</td><td>04/19/2001                    </td>
+			</tr>
+		</table>
+	</div>        
+            <div>
+                
+            </div>
+          
+
+<br />
+									  <!--03/08/2023 Additional Property Records divAddPropRec hidden as per 'Daniells Law' requirement -->
+									  <!--<div id="divAddPropRec"> 
+											<span class="headertd">Additional property records that may be related to the above owner</span>
+											<div>
+
+	</div>        
+            <div>
+                <span id="ctl00_ContentPlaceHolder1_RecordInfo_CapeMay_lblErrRec" style="color:Red;font-family:verdana;font-size:Small;">No property records found.</span>
+            </div>
+          
+
+ 
+											<span id="ctl00_ContentPlaceHolder1_lblErrRec" style="color:Red;font-family:verdana;font-size:Small;"></span>
+										</div>-->
+                                    
+</div>
+                            </div>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+    <!-- Table For Buttons-->
+    <table style="width: 100%;">
+        <tr>
+            <td align="center" style="width: 100%">
+                <input class="ButtonStyle" id="Map1" type="button" value="Map" onclick="fnMap()" style="cursor: hand; display: none;" />
+                <input class="ButtonStyle" id="Satellite" type="button" style="display: none;" value="Bird's eye view" onclick="fnBirdseye();" />
+                <input name="ctl00$ContentPlaceHolder1$photo1" type="button" id="ctl00_ContentPlaceHolder1_photo1" class="ButtonStyle" value="Property Photo" onclick="javascript:alert('Photos are not enabled for this municipality'); return false;" style="cursor: hand;display: none;" />
+            </td>
+        </tr>
+        <tr>
+            <td style="height: 10px"></td>
+        </tr>
+        <tr>
+            <td style="width: 100%;" align="center">
+                <div id="ctl00_ContentPlaceHolder1_btndisable">
+	
+               
+               
+               <input type="submit" name="ctl00$ContentPlaceHolder1$btnSearch" value="Search" id="ctl00_ContentPlaceHolder1_btnSearch" class="ButtonStyle" style="cursor:hand ;" />
+               
+               
+               
+               
+               <input type="submit" name="ctl00$ContentPlaceHolder1$hdnClick" value="" id="ctl00_ContentPlaceHolder1_hdnClick" class="ButtonStyle" style="display: none" /> 
+               
+               <input type="submit" name="ctl00$ContentPlaceHolder1$btnHdnClick" value="" id="ctl00_ContentPlaceHolder1_btnHdnClick" class="ButtonStyle" style="display: none" />              
+             
+</div>
+            </td>
+        </tr>
+        <tr>
+            <td style="height: 10px"></td>
+        </tr>
+    </table>
+    <script language="javascript">        pageLoadFirst();</script>
+
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr class="FooterBg">
+                                    <td>
+                                        <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                                            <tr>
+                                                <td style="text-align: left; padding-left: 10px; width: 15%" class="white">
+                                                    <a href="javascript:popUpTermsofuse('../TermsOfUse.aspx')" class="white">Terms of Use</a>
+                                                </td>
+                                                <td style="text-align: center; width: 70%" class="white">
+                                                    Site compatible with Edge, Internet Explorer, Chrome, Firefox (CMC-RIM-OPRS)
+                                                </td>
+                                                <td class="white" style="width: 15%; text-align: right; padding-right: 10px">
+                                                    Rel 2018-1.0
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+            <td background="/ProdPRESS/App_Themes/CapeMay_Theme/Images/MainRightBg.jpg">
+            </td>
+        </tr>
+        <tr>
+            <td style="width: 8px">
+                <div id="BottomLeftCornerBg"></div>
+            </td>
+            <td>
+                <div id="BottomTopCenterBg"></div>
+            </td>
+            <td style="width: 8px">
+                <div id="BottomTopRightCornerBg"></div>
+            </td>
+        </tr>
+    </table>
+    
+<script language="javascript" src="GMap.js"></script><script language="javascript" src="BMap.js"></script>
+<script type="text/javascript">
+//<![CDATA[
+var ctl00_ContentPlaceHolder1_Tabs_mnuTabs_Data = new Object();
+ctl00_ContentPlaceHolder1_Tabs_mnuTabs_Data.disappearAfter = 500;
+ctl00_ContentPlaceHolder1_Tabs_mnuTabs_Data.horizontalOffset = 0;
+ctl00_ContentPlaceHolder1_Tabs_mnuTabs_Data.verticalOffset = 0;
+ctl00_ContentPlaceHolder1_Tabs_mnuTabs_Data.staticHoverClass = 'ctl00_ContentPlaceHolder1_Tabs_mnuTabs_8 submenuon';
+ctl00_ContentPlaceHolder1_Tabs_mnuTabs_Data.staticHoverHyperLinkClass = 'ctl00_ContentPlaceHolder1_Tabs_mnuTabs_7 submenuon';
+Sys.Application.initialize();
+//]]>
+</script>
+</form>
+</body>
+</html>
