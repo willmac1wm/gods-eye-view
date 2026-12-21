@@ -148,7 +148,8 @@ export function renderSubmitSuccessHtml(id) {
 /**
  * Minimal all-parts multipart/form-data parser (the repo carries no
  * multipart dependency; cf. the single-file parser in ops/kml.js).
- * Returns { fields, file } where file is the first file part, or null.
+ * Returns { fields, file, files } where `files` holds every non-empty
+ * named file part in order and `file` is `files[0] || null`.
  */
 export function parseMultipartForm(buffer, contentType) {
   const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || '');
@@ -156,7 +157,7 @@ export function parseMultipartForm(buffer, contentType) {
   if (!boundary) return null;
   const marker = Buffer.from(`--${boundary}`);
   const fields = {};
-  let file = null;
+  const files = [];
   let start = buffer.indexOf(marker);
   while (start >= 0) {
     const after = start + marker.length;
@@ -187,21 +188,21 @@ export function parseMultipartForm(buffer, contentType) {
     }
     const filename = /filename="([^"]*)"/i.exec(headers)?.[1];
     if (filename !== undefined) {
-      if (!file && filename) {
-        file = {
+      if (filename) {
+        files.push({
           fieldName: name,
           filename,
           contentType:
             /Content-Type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() || '',
           bytes: Buffer.from(body),
-        };
+        });
       }
     } else {
       fields[name] = body.toString('utf8');
     }
     start = next;
   }
-  return { fields, file };
+  return { fields, file: files[0] || null, files };
 }
 
 /** Sniff the real media type from magic bytes; never trust the label alone. */
@@ -237,14 +238,16 @@ export function detectMediaType(bytes) {
   return null;
 }
 
-const DECLARED_OK = {
+export const DECLARED_MEDIA_TYPES = Object.freeze({
   'image/jpeg': ['image/jpeg'],
   'image/png': ['image/png'],
   'image/webp': ['image/webp'],
   'video/mp4': ['video/mp4', 'video/quicktime'],
   'video/quicktime': ['video/mp4', 'video/quicktime'],
   'video/webm': ['video/webm'],
-};
+});
+
+const DECLARED_OK = DECLARED_MEDIA_TYPES;
 
 function jsonError(res, status, error) {
   res.writeHead(status, {
