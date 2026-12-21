@@ -68,6 +68,141 @@ export function createFleetTrackerOverlayEntry({ id, position, record }) {
   };
 }
 
+/** Pick ids of this layer's circle entities are `fleet-tracker:<ship id>`. */
+export const FLEET_TRACKER_PICK_PREFIX = 'fleet-tracker:';
+
+/** The ship id behind a picked entity id, or null when the pick is not ours. */
+export function fleetShipIdFromPickId(pickId) {
+  const id = String(pickId ?? '');
+  return id.startsWith(FLEET_TRACKER_PICK_PREFIX) &&
+    id.length > FLEET_TRACKER_PICK_PREFIX.length
+    ? id.slice(FLEET_TRACKER_PICK_PREFIX.length)
+    : null;
+}
+
+/** Mean Earth radius in metres: the region circles are broad, so a sphere is exact enough. */
+const EARTH_RADIUS_M = 6371008.8;
+
+/** Great-circle distance in metres between two lat/lon points (degrees). */
+export function greatCircleDistanceM(latA, lonA, latB, lonB) {
+  const rad = Math.PI / 180;
+  const dLat = (latB - latA) * rad;
+  const dLon = (lonB - lonA) * rad;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(latA * rad) * Math.cos(latB * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * Every circle that covers a point, in the given (snapshot) order. This is
+ * the stack at a click: ships that share a region centroid and radius cover
+ * exactly the same points, so they always resolve together, and circles that
+ * only partly overlap resolve together wherever they overlap.
+ * @param {Array<{lat: number, lon: number, radiusM: number}>} circles
+ * @param {number} lat Point latitude, degrees.
+ * @param {number} lon Point longitude, degrees.
+ */
+export function circlesCoveringPoint(circles, lat, lon) {
+  if (!Array.isArray(circles) || !Number.isFinite(lat) || !Number.isFinite(lon))
+    return [];
+  return circles.filter(
+    (circle) =>
+      Number.isFinite(circle.radiusM) &&
+      greatCircleDistanceM(circle.lat, circle.lon, lat, lon) <= circle.radiusM,
+  );
+}
+
+/**
+ * The id to select on the next click of a stack: the first ship when the
+ * current selection is not in the stack, otherwise the one after it, wrapping.
+ */
+export function nextInStack(ids, currentId) {
+  if (!Array.isArray(ids) || ids.length === 0) return null;
+  const index = ids.indexOf(currentId);
+  return ids[(index + 1) % ids.length];
+}
+
+/** "USS George H. W. Bush (CVN-77)". */
+export function fleetShipTitle(record) {
+  return `${record?.ship ?? 'Unknown ship'}${record?.hull ? ` (${record.hull})` : ''}`;
+}
+
+/** "Carrier Strike Group 10 · Arabian Sea · Operating". */
+export function fleetShipSummary(record) {
+  return (
+    [record?.group, record?.region, statusLabel(record?.status)]
+      .filter(Boolean)
+      .join(' · ') || null
+  );
+}
+
+// Plain English with `{name}` interpolation when no translator is injected.
+// This package carries no i18n: the application passes its `t`.
+const interpolate = (text, vars) =>
+  vars
+    ? text.replace(/\{(\w+)\}/g, (match, key) =>
+        vars[key] === undefined ? match : String(vars[key]),
+      )
+    : text;
+
+/** "Ship 2 of 3 here. Click again for the next." for a stacked selection. */
+export function fleetStackLine(index, count, t = interpolate) {
+  return t('Ship {index} of {count} here. Click again for the next.', {
+    index: index + 1,
+    count,
+  });
+}
+
+/**
+ * The card for the selected ship. When several ships share the spot it also
+ * says where in the stack the selection is and lists every ship, so a stack
+ * is never resolved silently. The card sits at the region CENTROID like the
+ * label: it describes the circle, it is not a ship marker.
+ * @param {object} args
+ * @param {object} args.record The selected ship's circle descriptor.
+ * @param {Array<object>} [args.stack] Every ship at the click, in cycle order.
+ * @param {Function} [args.t] Translator; plain English by default.
+ */
+export function createFleetTrackerCardEntry({
+  position,
+  record,
+  caveat,
+  stack = [],
+  t = interpolate,
+}) {
+  const stacked = stack.length > 1;
+  const index = stack.findIndex((item) => item.id === record.id);
+  const details = [fleetShipSummary(record)].filter(Boolean);
+  // The long source credit rides the panel; the card keeps the claim short.
+  const claim = String(caveat ?? '').split(' — ')[0];
+  if (claim) details.push(claim);
+  if (stacked && index >= 0) {
+    details.push(fleetStackLine(index, stack.length, t));
+    for (const item of stack)
+      details.push(
+        `${item.id === record.id ? '▶' : '○'} ${fleetShipTitle(item)}`,
+      );
+  }
+  return {
+    id: `card:${record.id}`,
+    position,
+    variant: 'selected',
+    title: fleetShipTitle(record),
+    details,
+    accent: statusColor(record.status).toCssColorString(),
+    selected: true,
+    protected: true,
+    // Clickable so stepping through a stack works even when the card extends
+    // past a smaller port circle at wide zoom.
+    interactive: true,
+    priority: Number.MAX_SAFE_INTEGER,
+    gapPx: 15,
+    verticalOnly: true,
+    placement: 'above',
+  };
+}
+
 /** Keep at-sea ships first, then stable name order, capped at the cohort limit. */
 export function selectFleetTrackerOverlayCohort(
   entries,

@@ -3898,5 +3898,6 @@
   "Land Character 2025": "Характер земель 2025",
   "Land Change 2017–2025": "Зміна земель 2017–2025",
   "County bird sightings and notable birds layer": "Спостереження птахів в окрузі та шар примітних птахів",
-  "NOT CONFIGURED": "НЕ НАЛАШТОВАНО"
+  "NOT CONFIGURED": "НЕ НАЛАШТОВАНО",
+  "Ship {index} of {count} here. Click again for the next.": "Корабель {index} з {count} тут. Натисніть ще раз, щоб перейти до наступного."
 }

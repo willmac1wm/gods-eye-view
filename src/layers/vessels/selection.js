@@ -61,11 +61,14 @@ export function createSelection({
       // selection and do not compete with its camera command.
       const siblingOwned =
         pickedId && isOwnedByOtherLayer('ais-live-vessels', pickedId);
-      // Cyclone geometry is ambient context behind painted cards. Its handler
-      // yields to the same foreground AIS hit. Keep moving-contact precedence
+      // Cyclone geometry and Fleet Tracker region circles are ambient context
+      // behind painted cards (the circles span whole seas). Their handlers
+      // yield to the same foreground AIS hit. Keep moving-contact precedence
       // unchanged: those handlers may issue their own camera command.
       const cycloneBackground =
-        siblingOwned && !isOwnedByOtherLayer('weather-cyclones', pickedId);
+        siblingOwned &&
+        (!isOwnedByOtherLayer('weather-cyclones', pickedId) ||
+          !isOwnedByOtherLayer('fleet-tracker', pickedId));
       if (siblingOwned && !cycloneBackground) return;
 
       // Cards are painted on a pointer-events:none canvas, so the scene pick is

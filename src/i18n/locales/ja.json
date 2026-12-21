@@ -3670,5 +3670,6 @@
   "Land Character 2025": "土地性状 2025",
   "Land Change 2017–2025": "土地の変化 2017–2025",
   "County bird sightings and notable birds layer": "郡内の野鳥目撃情報と注目の鳥類レイヤー",
-  "NOT CONFIGURED": "未設定"
+  "NOT CONFIGURED": "未設定",
+  "Ship {index} of {count} here. Click again for the next.": "この海域の艦艇 {index}/{count}。もう一度クリックすると次の艦艇を表示します。"
 }
