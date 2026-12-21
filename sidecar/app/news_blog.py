@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from email.utils import formatdate
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -465,6 +466,10 @@ header .sub { color:#8b98a5; font-size:.85rem; }
 .dek { color:#c9d4de; margin:0 0 8px; }
 .badge { display:inline-block; background:#f59e0b; color:#1c1005; font-size:.72rem; font-weight:700; border-radius:4px; padding:2px 6px; margin-left:8px; vertical-align:middle; }
 .thumb { width:100%; max-height:320px; object-fit:cover; border-radius:8px; margin:0 0 12px; }
+.map-card { display:flex; flex-direction:column; gap:4px; background:#091420; border:1px solid #21374d; border-radius:8px; padding:12px 14px; margin:0 0 12px; text-decoration:none; }
+.map-card:hover { background:#0d1d2e; border-color:#38bdf8; }
+.map-card-badge { color:#38bdf8; font-size:.78rem; font-weight:700; letter-spacing:.03em; text-transform:uppercase; }
+.map-card-caption { color:#c9d4de; font-size:.9rem; line-height:1.4; }
 .credit { color:#8b98a5; font-size:.78rem; margin:-6px 0 12px; }
 .body p { line-height:1.6; margin:0 0 14px; }
 .srcs { border-top:1px solid #212d3b; margin-top:18px; padding-top:12px; font-size:.88rem; }
@@ -486,13 +491,88 @@ def _page_shell(title: str, body: str) -> str:
 </div></body></html>"""
 
 
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif")
+_MAP_FRAGMENT_RE = re.compile(r"(?:^|&)v=\d+(?:&|$)")
+
+
+def is_map_url(url: Any) -> bool:
+    """True when URL is a Cape May Dispatch map deep-link (#v=2&lat=...&lon=...)."""
+    raw = str(url or "").strip()
+    if not raw:
+        return False
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = parsed.netloc.lower().removeprefix("www.")
+    if host != "capemaydispatch.com" and not host.endswith(".capemaydispatch.com"):
+        return False
+    frag = parsed.fragment or ""
+    return bool(_MAP_FRAGMENT_RE.search(frag)) or ("lat=" in frag and "lon=" in frag)
+
+
+def is_image_url(url: Any) -> bool:
+    """True only for http(s) URLs pointing to an actual image file.
+
+    Rejects app pages, HTML documents, API JSON endpoints, and #v=2 map
+    deep-links so no <img> on /news can ever carry a non-image src.
+    """
+    raw = str(url or "").strip()
+    if not raw or is_map_url(raw):
+        return False
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    return parsed.path.lower().endswith(IMAGE_EXTENSIONS)
+
+
+def _visual_html(
+    post: dict[str, Any],
+    *,
+    link_to_article: bool = False,
+    include_credit: bool = False,
+) -> str:
+    """Render a story's lead visual as an <img>, a map-link block, or nothing."""
+    raw_url = str(post.get("lead_image_url") or "").strip()
+    source_url = str(post.get("lead_image_source_url") or "").strip()
+
+    if is_image_url(raw_url):
+        alt = post.get("lead_image_alt") or post.get("headline") or ""
+        tag = f'<img class="thumb" src="{_esc(raw_url)}" alt="{_esc(alt)}">'
+        out = f'<a href="/news/{_esc(post["slug"])}">{tag}</a>' if link_to_article else tag
+        if include_credit and post.get("lead_image_credit"):
+            out += f'<p class="credit">{_esc(post["lead_image_credit"])}</p>'
+        return out
+
+    map_url = (
+        raw_url if is_map_url(raw_url)
+        else (source_url if is_map_url(source_url) else "")
+    )
+    if map_url:
+        caption = (
+            str(post.get("lead_image_alt") or "").strip()
+            or f"View {post.get('municipality') or 'Cape May County'} on the map"
+        )
+        out = (
+            f'<a class="map-card" href="{_esc(map_url)}">'
+            f'<span class="map-card-badge">View on map &rarr;</span>'
+            f'<span class="map-card-caption">{_esc(caption)}</span></a>'
+        )
+        if include_credit and post.get("lead_image_credit"):
+            out += f'<p class="credit">{_esc(post["lead_image_credit"])}</p>'
+        return out
+
+    return ""
+
+
 def _card_html(post: dict[str, Any]) -> str:
     badge = '<span class="badge">Updated</span>' if post.get("is_update") else ""
-    img = ""
-    if post.get("lead_image_url"):
-        img = (f'<a href="/news/{_esc(post["slug"])}">'
-               f'<img class="thumb" src="{_esc(post["lead_image_url"])}" '
-               f'alt="{_esc(post.get("lead_image_alt") or post["headline"])}"></a>')
+    img = _visual_html(post, link_to_article=True)
     return f"""<article class="card">{img}
 <h2><a href="/news/{_esc(post["slug"])}">{_esc(post["headline"])}{badge}</a></h2>
 <p class="meta">{_esc(post.get("dateline") or _fmt_date(post.get("published_at")))} · {_esc(post.get("category"))} · {_esc(post.get("municipality"))} · {len(post.get("sources") or [])} source(s)</p>
@@ -547,12 +627,7 @@ def render_article_html(
     updates: list[dict[str, Any]] | None = None,
 ) -> str:
     """Article page for one post. Pure function."""
-    img = ""
-    if post.get("lead_image_url"):
-        img = (f'<img class="thumb" src="{_esc(post["lead_image_url"])}" '
-               f'alt="{_esc(post.get("lead_image_alt") or post["headline"])}">')
-        if post.get("lead_image_credit"):
-            img += f'<p class="credit">{_esc(post["lead_image_credit"])}</p>'
+    img = _visual_html(post, include_credit=True)
     srcs = ""
     sources = post.get("sources") or []
     if sources:
