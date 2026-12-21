@@ -104,6 +104,7 @@ const MAX_NAME_CHARS = 120;
 const MAX_CONTACT_CHARS = 160;
 const MAX_ADDRESS_CHARS = 300;
 const MAX_DETAILS_CHARS = 4000;
+export const MAX_NOTIFICATION_DETAILS_CHARS = 500;
 const MAX_PORTFOLIO_ADDRESSES_CHARS = 4000;
 
 /** Sanitize multi-line text while preserving intentional line breaks. */
@@ -178,6 +179,33 @@ export function createIntakeStore({
   };
 }
 
+function formatNotificationDetails(details) {
+  const trimmed = String(details ?? '').trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= MAX_NOTIFICATION_DETAILS_CHARS) return trimmed;
+  return `${trimmed.slice(0, MAX_NOTIFICATION_DETAILS_CHARS)}…`;
+}
+
+export function buildIntakeNotificationText(record) {
+  const label = INTAKE_SERVICE_LABELS[record.service] || record.service;
+  const details = formatNotificationDetails(record.details);
+  const summaryLines = [
+    `New Cape May Dispatch intake (${label})`,
+    `Ref: ${record.id}`,
+    `Name: ${record.name}`,
+    `Contact: ${record.contact}`,
+    record.address ? `Address: ${record.address}` : null,
+    record.meta?.jobType ? `Job type: ${record.meta.jobType}` : null,
+    record.meta?.watchType ? `Watch type: ${record.meta.watchType}` : null,
+    record.meta?.propertyCount != null
+      ? `Properties: ${record.meta.propertyCount}`
+      : null,
+    record.photos?.length ? `Photos attached: ${record.photos.length}` : null,
+    details ? `Details: ${details}` : null,
+  ].filter(Boolean);
+  return summaryLines.join('\n');
+}
+
 /**
  * Build the default intake notifier.
  *
@@ -206,20 +234,7 @@ export function createIntakeNotifier({
     }
 
     const label = INTAKE_SERVICE_LABELS[record.service] || record.service;
-    const summaryLines = [
-      `New Cape May Dispatch intake (${label})`,
-      `Ref: ${record.id}`,
-      `Name: ${record.name}`,
-      `Contact: ${record.contact}`,
-      record.address ? `Address: ${record.address}` : null,
-      record.meta?.jobType ? `Job type: ${record.meta.jobType}` : null,
-      record.meta?.watchType ? `Watch type: ${record.meta.watchType}` : null,
-      record.meta?.propertyCount != null
-        ? `Properties: ${record.meta.propertyCount}`
-        : null,
-      record.photos?.length ? `Photos attached: ${record.photos.length}` : null,
-    ].filter(Boolean);
-    const text = summaryLines.join('\n');
+    const text = buildIntakeNotificationText(record);
 
     let slackSent = false;
     let emailSent = false;

@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import {
+  INTAKE_SERVICES,
+  MAX_NOTIFICATION_DETAILS_CHARS,
+  buildIntakeNotificationText,
   createIntakeHandler,
   createIntakeNotifier,
   createIntakeStore,
@@ -214,6 +217,156 @@ test('configured notifier posts to Slack webhook and calls injectable email tran
   assert.match(slackCalls[0].body.text, /Contractor Request/);
   assert.equal(emailCalls.length, 1);
   assert.equal(emailCalls[0].to, 'intake@example.com');
+});
+
+test('notification text appends Details last when present across all intake services', async () => {
+  const slackPayloads = [];
+  const emailPayloads = [];
+  const notifier = createIntakeNotifier({
+    env: {
+      GEV_INTAKE_SLACK_WEBHOOK_URL: 'https://hooks.slack.example/services/T/B/X',
+      GEV_INTAKE_NOTIFY_EMAIL: 'intake@example.com',
+    },
+    fetchImpl: async (_url, init) => {
+      slackPayloads.push(JSON.parse(init.body));
+      return { ok: true, status: 200 };
+    },
+    sendEmail: async (payload) => {
+      emailPayloads.push(payload);
+    },
+    log: () => {},
+  });
+
+  await notifier({
+    id: 'test-details-1',
+    service: 'contractor-request',
+    name: 'Alex',
+    contact: 'alex@example.com',
+    address: '4 Moore Rd',
+    meta: { jobType: 'storm-damage' },
+    photos: [{ file: 'photo-1.jpg' }],
+    details: '  Loose roof shingles above the front porch after the storm.  ',
+  });
+
+  assert.equal(slackPayloads.length, 1);
+  assert.equal(emailPayloads.length, 1);
+  const expectedLines = [
+    'New Cape May Dispatch intake (Contractor Request)',
+    'Ref: test-details-1',
+    'Name: Alex',
+    'Contact: alex@example.com',
+    'Address: 4 Moore Rd',
+    'Job type: storm-damage',
+    'Photos attached: 1',
+    'Details: Loose roof shingles above the front porch after the storm.',
+  ];
+  assert.equal(slackPayloads[0].text, expectedLines.join('\n'));
+  assert.equal(emailPayloads[0].text, expectedLines.join('\n'));
+
+  for (const service of INTAKE_SERVICES) {
+    const text = buildIntakeNotificationText({
+      id: `svc-${service}`,
+      service,
+      name: 'Casey',
+      contact: 'casey@example.com',
+      address: '100 Beach Ave',
+      details: `Request for ${service}`,
+    });
+    const lines = text.split('\n');
+    assert.equal(lines.at(-1), `Details: Request for ${service}`, service);
+  }
+});
+
+test('notification text omits Details line when details are missing, empty, or whitespace-only', async () => {
+  const slackPayloads = [];
+  const notifier = createIntakeNotifier({
+    env: {
+      GEV_INTAKE_SLACK_WEBHOOK_URL: 'https://hooks.slack.example/services/T/B/X',
+    },
+    fetchImpl: async (_url, init) => {
+      slackPayloads.push(JSON.parse(init.body));
+      return { ok: true, status: 200 };
+    },
+    log: () => {},
+  });
+
+  for (const details of [undefined, null, '', '   ', '\n\t  \n']) {
+    await notifier({
+      id: 'test-empty-details',
+      service: 'watchlist',
+      name: 'Sam',
+      contact: '609-555-0100',
+      address: '4 Moore Rd',
+      meta: { watchType: 'street' },
+      details,
+    });
+  }
+
+  assert.equal(slackPayloads.length, 5);
+  for (const payload of slackPayloads) {
+    assert.doesNotMatch(payload.text, /^Details:/m);
+    assert.equal(payload.text.split('\n').at(-1), 'Watch type: street');
+  }
+});
+
+test('notification text truncates details over 500 chars with ellipsis while preserving full stored details', async () => {
+  const exactCap = 'a'.repeat(MAX_NOTIFICATION_DETAILS_CHARS);
+  const exactText = buildIntakeNotificationText({
+    id: 'test-exact-500',
+    service: 'property-report-question',
+    name: 'Morgan',
+    contact: 'morgan@example.com',
+    details: exactCap,
+  });
+  assert.equal(exactText.split('\n').at(-1), `Details: ${exactCap}`);
+
+  const longDetails = `${'b'.repeat(MAX_NOTIFICATION_DETAILS_CHARS)}EXTRA_TAIL_TEXT`;
+  const storeDir = makeTempDir();
+  const store = createIntakeStore({ dir: storeDir });
+  const slackPayloads = [];
+  const notifier = createIntakeNotifier({
+    env: {
+      GEV_INTAKE_SLACK_WEBHOOK_URL: 'https://hooks.slack.example/services/T/B/X',
+    },
+    fetchImpl: async (_url, init) => {
+      slackPayloads.push(JSON.parse(init.body));
+      return { ok: true, status: 200 };
+    },
+    log: () => {},
+  });
+
+  const handle = createIntakeHandler({
+    store,
+    notifier,
+    lookupParcel: async () => null,
+  });
+
+  const r = makeRes();
+  await handle(
+    makeReq(
+      JSON.stringify({
+        service: 'property-report-question',
+        name: 'Morgan',
+        contact: 'morgan@example.com',
+        details: longDetails,
+      }),
+    ),
+    r,
+  );
+
+  assert.equal(r.status, 201);
+  assert.equal(slackPayloads.length, 1);
+  const detailsLine = slackPayloads[0].text.split('\n').at(-1);
+  assert.equal(
+    detailsLine,
+    `Details: ${'b'.repeat(MAX_NOTIFICATION_DETAILS_CHARS)}…`,
+  );
+  assert.doesNotMatch(slackPayloads[0].text, /EXTRA_TAIL_TEXT/);
+
+  // Stored submission keeps the full untrimmed-at-500 details text.
+  const saved = store.listAll();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].details, longDetails);
 });
 
 test('notification failure and parcel enrichment failure never lose or fail a submission', async () => {
