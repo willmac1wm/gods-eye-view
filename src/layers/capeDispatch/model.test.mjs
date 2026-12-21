@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COUNTY_CENTROIDS,
+  cadIncidentStyle,
   gaugeAccent,
   inCapeRegion,
   isCapeSourceFresh,
@@ -441,4 +442,98 @@ test('dispatch radio places one pin per scanner feed around Cape May', () => {
     assert.ok(Math.abs(record.lon - COUNTY_CENTROIDS['Cape May'][0]) < 0.05);
     assert.ok(Math.abs(record.lat - COUNTY_CENTROIDS['Cape May'][1]) < 0.05);
   }
+});
+
+test('mapCad maps /api/firewire/incidents with status-derived pin state', () => {
+  assert.deepEqual(cadIncidentStyle('reported'), {
+    accent: '#ff1493',
+    pixelSize: 11,
+  });
+  assert.deepEqual(cadIncidentStyle('reported', { major: true }), {
+    accent: '#ff1493',
+    pixelSize: 13,
+  });
+  assert.deepEqual(cadIncidentStyle('under_control'), {
+    accent: '#f59e0b',
+    pixelSize: 10,
+  });
+  assert.deepEqual(cadIncidentStyle('cleared'), {
+    accent: '#9ca3af',
+    pixelSize: 8,
+  });
+
+  const records = mapCad({
+    firewire: {
+      incidents: [
+        {
+          id: 'fw-1',
+          kind: 'firewire_incident',
+          title: 'Motor vehicle crash — Seaville',
+          municipality: 'Seaville',
+          location_public: 'Rt 9/St Katherine',
+          lat: 39.21495,
+          lon: -74.69601,
+          geocode_precision: 'intersection',
+          status: 'reported',
+          major: false,
+          verification: { status: 'corroborated', sources: ['nj511'] },
+          updated_at: '2026-12-20T15:10:00+00:00',
+          source: {
+            label: 'Fire Wire group — human-posted scanner report',
+            post_url: 'https://facebook.com/groups/example/permalink/1/',
+          },
+        },
+        {
+          id: 'fw-2',
+          kind: 'firewire_incident',
+          title: 'Commercial structure fire — Stone Harbor',
+          municipality: 'Stone Harbor',
+          location_public: '300 block of 83rd Street',
+          lat: 39.05,
+          lon: -74.76,
+          geocode_precision: 'block',
+          status: 'under_control',
+          major: true,
+          verification: { status: 'single_source', sources: [] },
+        },
+        {
+          id: 'fw-3',
+          kind: 'firewire_incident',
+          title: 'Brush fire — Erma',
+          municipality: 'Erma',
+          location_public: 'Rt 9',
+          lat: 38.9906,
+          lon: -74.8927,
+          geocode_precision: 'municipality',
+          status: 'cleared',
+        },
+        {
+          id: 'fw-unmapped',
+          kind: 'firewire_incident',
+          title: 'Unknown — Nowhere',
+          lat: null,
+          lon: null,
+          geocode_precision: 'none',
+          status: 'reported',
+        },
+      ],
+    },
+  });
+
+  assert.equal(records.length, 3);
+  const reported = records.find((r) => r.id === 'firewire:fw-1');
+  const underControl = records.find((r) => r.id === 'firewire:fw-2');
+  const cleared = records.find((r) => r.id === 'firewire:fw-3');
+  assert.equal(reported.accent, '#ff1493');
+  assert.equal(reported.pixelSize, 11);
+  assert.equal(
+    reported.linkUrl,
+    'https://facebook.com/groups/example/permalink/1/',
+  );
+  assert.match(reported.details.join(' '), /Corroborated \(nj511\)/);
+  assert.equal(underControl.accent, '#f59e0b');
+  assert.equal(underControl.pixelSize, 10);
+  assert.match(underControl.details.join(' '), /under control/);
+  assert.equal(cleared.accent, '#9ca3af');
+  assert.equal(cleared.pixelSize, 8);
 });

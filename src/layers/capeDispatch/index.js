@@ -470,8 +470,11 @@ export function installCapeDispatchOverlay(viewer) {
         );
       }),
       safe('CAD', async () => {
-        const incidents = await fetchOpsJson('/api/firewire-cad');
-        const mapped = mapCad({ incidents });
+        const [incidents, firewire] = await Promise.all([
+          fetchOpsJson('/api/firewire-cad'),
+          fetchOpsJson('/api/firewire/incidents'),
+        ]);
+        const mapped = mapCad({ incidents, firewire });
         setSection(
           'CAD',
           mapped.length ? `${mapped.length} on map` : 'quiet',
