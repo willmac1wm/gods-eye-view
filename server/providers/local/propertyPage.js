@@ -1,30 +1,553 @@
 /**
- * Property File page:
- *   GET / HEAD  /property        the light report page (no globe, no Cesium)
- *   GET         /property/app.js its client script (CSP: script-src 'self')
+ * Property File page and Stage 2 paywall routes:
+ *   GET / HEAD  /property                  light report page (SSR when ?pin= is set;
+ *                                          handles Stripe Checkout ?session_id= return)
+ *   GET / HEAD  /property/app.js           its client script (CSP: script-src 'self')
+ *   GET / HEAD  /api/property/report       sidecar report proxy with server-side
+ *                                          enrichment redaction for locked viewers
+ *   POST        /property/checkout         creates a $4.99 Stripe Checkout Session
+ *   POST        /api/property/checkout     JSON alias for checkout creation
  *
- * Search hits the sidecar through the /api/property proxy mount and the
- * report renders in the design contract layout: header (address, town,
- * block/lot, pin, "prepared from public records" + not-a-title-commitment
- * disclaimer) -> headline tiles -> section cards -> the "Still needed"
- * flag -> registry card with its standing labels -> ONE small-print
- * sources block at the bottom. Citations live in that block, not inline.
+ * Security rule: locked (unpaid) viewers NEVER receive County PRESS enrichment
+ * values anywhere in the served HTML or JSON. Withholding happens server-side
+ * via `redactReportEnrichment` AND inside `renderEnrichmentCardHtml`.
  *
  * Print is the download path: the print CSS below makes the browser's
  * Print / Save-as-PDF produce the clean sheet. There is no server PDF.
  */
 import { BROWSER_HEADERS } from '../../../build/vite.js';
+import { isPublicExposure } from '../../../src/publicExposure.mjs';
+import { makeRateLimiter } from '../../../src/sources/rateLimit.js';
+import { clientKey } from '../common/rate-limit.js';
+import { readRequestBodyCapped } from '../common/request.js';
+import { resolveSidecarUrl } from '../sidecar.js';
 import { LIGHTHOUSE_CSS, lighthouseMarkSvg } from './lighthouseMark.js';
+import {
+  ENRICHMENT_FIELD_SPECS,
+  PROPERTY_UNLOCK_PRICE_DISPLAY,
+  STRIPE_API_BASE,
+  buildUnlockSetCookieHeader,
+  createStripeCheckoutSession,
+  getPaywallConfig,
+  getUnlockedPinsFromRequest,
+  hasAnyAvailableEnrichmentField,
+  isPinUnlockedForRequest,
+  normalizePin,
+  readUnlockSecret,
+  redactReportEnrichment,
+  retrieveStripeCheckoutSession,
+  verifyPaidCheckoutSession,
+} from './propertyPaywall.js';
 
 export const PROPERTY_DISCLAIMER =
   'Prepared from public records. This is not a title commitment, survey, or flood certification.';
 export const STILL_NEEDED_HEADING =
   'Still needed from licensed professionals / official searches';
 
+const MAX_CHECKOUT_BODY_BYTES = 8 * 1024;
+const SAFE_HOST_RE = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    (c) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[c],
+  );
+}
+
+function formatMoney(value) {
+  if (value == null || value === '') return '—';
+  const num = Number(value);
+  if (!Number.isFinite(num)) return escapeHtml(value);
+  const hasCents = Math.abs(num % 1) > 1e-6;
+  return (
+    '$' +
+    num.toLocaleString('en-US', {
+      minimumFractionDigits: hasCents ? 2 : 0,
+      maximumFractionDigits: hasCents ? 2 : 0,
+    })
+  );
+}
+
+function formatSqft(value) {
+  if (value == null || value === '') return '—';
+  const num = Number(value);
+  return Number.isFinite(num)
+    ? `${num.toLocaleString('en-US')} sq ft`
+    : String(value);
+}
+
+function formatAcres(value) {
+  if (value == null || value === '') return '—';
+  const num = Number(value);
+  return Number.isFinite(num)
+    ? `${num.toLocaleString('en-US')} acres`
+    : String(value);
+}
+
+function formatValueHtml(v) {
+  if (v == null) return '—';
+  if (Array.isArray(v)) {
+    if (!v.length) return '—';
+    if (v.every((x) => x == null || typeof x !== 'object')) {
+      return v.map((x) => escapeHtml(x ?? '—')).join(', ');
+    }
+    return `<ul>${v.map((x) => `<li>${formatValueHtml(x)}</li>`).join('')}</ul>`;
+  }
+  if (typeof v === 'object') {
+    const parts = Object.entries(v)
+      .filter(([, x]) => x != null && x !== '')
+      .map(
+        ([k, x]) =>
+          `${escapeHtml(k.replaceAll('_', ' '))}: ${typeof x === 'object' ? formatValueHtml(x) : escapeHtml(x)}`,
+      );
+    return parts.length ? parts.join(' · ') : '—';
+  }
+  return escapeHtml(v);
+}
+
+function rowsHtml(obj) {
+  if (!obj || typeof obj !== 'object') return '';
+  return `<dl>${Object.entries(obj)
+    .map(
+      ([k, v]) =>
+        `<div><dt>${escapeHtml(k.replaceAll('_', ' '))}</dt><dd>${formatValueHtml(v)}</dd></div>`,
+    )
+    .join('')}</dl>`;
+}
+
+function tileHtml(label, value) {
+  return `<div class="tile"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
+}
+
+function cardHtml(title, body, extraClass = '') {
+  const cls = extraClass ? `card ${extraClass}` : 'card';
+  return `<section class="${cls}"><h2>${escapeHtml(title)}</h2>${body}</section>`;
+}
+
+function lockedPlaceholderHtml(
+  srLabel = 'Locked — unlock full report to view',
+) {
+  // Static fixed-width placeholder — NEVER derived from the real value or its length.
+  return `<span class="locked-blur" aria-hidden="true">████████████</span><span class="sr-only">${escapeHtml(srLabel)}</span>`;
+}
+
+function unavailableFieldHtml(key) {
+  const text =
+    key === 'tax_billed'
+      ? 'Not returned by PRESS — confirm with municipal tax office'
+      : 'Unavailable in PRESS';
+  return `<span class="field-unavailable">${escapeHtml(text)}</span>`;
+}
+
+function renderUnlockedAssessmentHtml(val) {
+  if (!val || typeof val !== 'object') return '—';
+  const summaryParts = [];
+  if (val.year != null) summaryParts.push(`Year ${val.year}`);
+  if (val.land != null) summaryParts.push(`Land ${formatMoney(val.land)}`);
+  if (val.improvements != null)
+    summaryParts.push(`Improvements ${formatMoney(val.improvements)}`);
+  if (val.total != null) summaryParts.push(`Total ${formatMoney(val.total)}`);
+  if (val.assessed != null && val.assessed !== val.total)
+    summaryParts.push(`Assessed ${formatMoney(val.assessed)}`);
+  if (val.exemption != null && Number(val.exemption) !== 0)
+    summaryParts.push(`Exemption ${formatMoney(val.exemption)}`);
+  const head = summaryParts.length
+    ? `<p class="enrichment-inline">${escapeHtml(summaryParts.join(' · '))}</p>`
+    : '';
+  const history = Array.isArray(val.history) ? val.history : [];
+  if (!history.length) return head || '—';
+  const items = history
+    .map((row) => {
+      const parts = [];
+      if (row.year != null) parts.push(String(row.year));
+      if (row.total != null) parts.push(`Total ${formatMoney(row.total)}`);
+      else if (row.assessed != null)
+        parts.push(`Assessed ${formatMoney(row.assessed)}`);
+      if (row.land != null && row.improvements != null) {
+        parts.push(
+          `(Land ${formatMoney(row.land)} / Imp ${formatMoney(row.improvements)})`,
+        );
+      }
+      if (row.owner_info || row.owner)
+        parts.push(String(row.owner_info || row.owner));
+      return `<li>${escapeHtml(parts.join(' · '))}</li>`;
+    })
+    .join('');
+  return `${head}<ul class="enrichment-sublist">${items}</ul>`;
+}
+
+function renderUnlockedDeedsHtml(deeds) {
+  if (!Array.isArray(deeds) || !deeds.length) return '—';
+  return `<ul class="deed-list">${deeds
+    .map((deed) => {
+      const lines = [];
+      if (deed.book || deed.page) {
+        const bp = [
+          deed.book ? `Book ${deed.book}` : null,
+          deed.page ? `Page ${deed.page}` : null,
+        ]
+          .filter(Boolean)
+          .join(', ');
+        lines.push(`<strong>${escapeHtml(bp)}</strong>`);
+      }
+      if (deed.type) lines.push(escapeHtml(deed.type));
+      if (deed.instrument_number)
+        lines.push(`Inst. #${escapeHtml(deed.instrument_number)}`);
+      if (deed.sale_date)
+        lines.push(`Sale date: ${escapeHtml(deed.sale_date)}`);
+      if (deed.recorded_date)
+        lines.push(`Recorded: ${escapeHtml(deed.recorded_date)}`);
+      if (deed.price != null)
+        lines.push(`Price: ${escapeHtml(formatMoney(deed.price))}`);
+      const detailRows = [];
+      if (deed.grantor)
+        detailRows.push(`<div>Grantor: ${escapeHtml(deed.grantor)}</div>`);
+      if (deed.grantee)
+        detailRows.push(`<div>Grantee: ${escapeHtml(deed.grantee)}</div>`);
+      return `<li class="deed-item"><div>${lines.join(' · ') || 'Recorded deed'}</div>${detailRows.join('')}</li>`;
+    })
+    .join('')}</ul>`;
+}
+
+function renderLockedDeedsPlaceholderHtml(entry) {
+  const rawList = Array.isArray(entry?.value) ? entry.value : null;
+  const count =
+    typeof entry?.count === 'number' && entry.count > 0
+      ? entry.count
+      : rawList
+        ? rawList.length
+        : 0;
+  const heading =
+    count > 0
+      ? `<p class="enrichment-inline">${escapeHtml(`${count} recorded deed reference${count === 1 ? '' : 's'} on file`)}</p>`
+      : '';
+  const hasBookPage = rawList
+    ? rawList.some((d) => Boolean(d?.book || d?.page))
+    : entry?.hasBookPage !== false;
+  const hasDates = rawList
+    ? rawList.some((d) => Boolean(d?.sale_date || d?.recorded_date))
+    : entry?.hasDates !== false;
+  const hasPrice = rawList
+    ? rawList.some((d) => d?.price != null)
+    : entry?.hasPrice !== false;
+  const hasGrantor = rawList
+    ? rawList.some((d) => Boolean(d?.grantor))
+    : entry?.hasGrantor !== false;
+  const hasGrantee = rawList
+    ? rawList.some((d) => Boolean(d?.grantee))
+    : entry?.hasGrantee !== false;
+  const subRow = (label, present, sr) =>
+    `<li class="deed-item">${label}: ${present ? lockedPlaceholderHtml(sr) : '<span class="field-unavailable">Unavailable in PRESS</span>'}</li>`;
+  // Labels visible, values strictly static blur placeholders — zero real data.
+  return (
+    heading +
+    '<ul class="deed-list">' +
+    subRow('Book / Page', hasBookPage, 'Book and page locked') +
+    subRow('Sale &amp; recorded dates', hasDates, 'Deed dates locked') +
+    subRow('Sale price', hasPrice, 'Deed price locked') +
+    subRow('Grantor', hasGrantor, 'Grantor locked') +
+    subRow('Grantee', hasGrantee, 'Grantee locked') +
+    '</ul>'
+  );
+}
+
+/**
+ * Server-side renderer for the County PRESS enrichment section.
+ *
+ * SECURITY: when `unlocked` is false, this function NEVER reads `.value` from
+ * any enrichment field (even if an unredacted model is passed directly).
+ */
+export function renderEnrichmentCardHtml(
+  enrichment,
+  {
+    pin = '',
+    unlocked = false,
+    checkoutAvailable = false,
+    checkoutCancelled = false,
+    checkoutError = null,
+    unlockJustCompleted = false,
+  } = {},
+) {
+  if (!enrichment || typeof enrichment !== 'object') return '';
+
+  // Stage 1 honest unavailable path — no blur, no unlock offer.
+  if (!hasAnyAvailableEnrichmentField(enrichment)) {
+    const label =
+      enrichment.label ||
+      'Cape May County PRESS enrichment is unavailable for this parcel — no supplemental fields are asserted here.';
+    return `<section class="card enrichment-card is-unavailable" data-enrichment-state="unavailable"><h2>County public records (PRESS)</h2><p class="field-unavailable">${escapeHtml(label)}</p></section>`;
+  }
+
+  const fields =
+    enrichment.fields && typeof enrichment.fields === 'object'
+      ? enrichment.fields
+      : {};
+  const isUnlocked = Boolean(unlocked);
+  const rows = [];
+
+  for (const spec of ENRICHMENT_FIELD_SPECS) {
+    const entry = fields[spec.key];
+    if (spec.optionalIfAbsent && !entry) continue;
+    const isAvail = Boolean(
+      entry && typeof entry === 'object' && entry.available === true,
+    );
+    let ddHtml;
+    if (!isAvail) {
+      ddHtml = unavailableFieldHtml(spec.key);
+    } else if (!isUnlocked) {
+      ddHtml =
+        spec.key === 'deeds'
+          ? renderLockedDeedsPlaceholderHtml(entry)
+          : lockedPlaceholderHtml(`${spec.label} locked`);
+    } else if (spec.kind === 'sqft') {
+      ddHtml = escapeHtml(formatSqft(entry.value));
+    } else if (spec.kind === 'acres') {
+      ddHtml = escapeHtml(formatAcres(entry.value));
+    } else if (spec.kind === 'money') {
+      ddHtml = escapeHtml(formatMoney(entry.value));
+    } else if (spec.kind === 'year') {
+      ddHtml = escapeHtml(String(entry.value));
+    } else if (spec.kind === 'assessment') {
+      ddHtml = renderUnlockedAssessmentHtml(entry.value);
+    } else if (spec.kind === 'deeds') {
+      ddHtml = renderUnlockedDeedsHtml(entry.value);
+    } else {
+      ddHtml = escapeHtml(entry.value);
+    }
+    rows.push(
+      `<div><dt>${escapeHtml(spec.label)}</dt><dd>${ddHtml}</dd></div>`,
+    );
+  }
+
+  if (isUnlocked) {
+    const okBanner = unlockJustCompleted
+      ? '<p class="paywall-ok" role="status">Full report unlocked for this parcel. Use your browser&rsquo;s Print &rarr; Save as PDF to keep a copy.</p>'
+      : '';
+    const sourceLine = `<p class="disclaimer">Source: ${escapeHtml(enrichment.source || 'Cape May County PRESS')}${enrichment.fetched_date ? ' · fetched ' + escapeHtml(enrichment.fetched_date) : ''}</p>`;
+    return `<section class="card enrichment-card is-unlocked" data-enrichment-state="unlocked"><h2>County public records (PRESS) <span class="enrichment-badge is-unlocked">Unlocked</span></h2>${okBanner}${sourceLine}<dl class="enrichment-fields">${rows.join('')}</dl></section>`;
+  }
+
+  const cancelledNote = checkoutCancelled
+    ? '<p class="paywall-note" role="status">Checkout was cancelled. You were not charged.</p>'
+    : '';
+  const errorNote = checkoutError
+    ? `<p class="paywall-err" role="alert">${escapeHtml(checkoutError)}</p>`
+    : '';
+
+  const ctaHtml = checkoutAvailable
+    ? `<div class="paywall-cta" data-paywall="locked">` +
+      `<p class="paywall-copy">Full county PRESS records are available for this parcel. Unlock once for ${PROPERTY_UNLOCK_PRICE_DISPLAY} — instant access via card or Apple Pay, no account required.</p>` +
+      `<form class="paywall-form" method="POST" action="/property/checkout">` +
+      `<input type="hidden" name="pin" value="${escapeHtml(pin)}">` +
+      `<button type="submit" class="paywall-btn" data-act="property-unlock" data-pin="${escapeHtml(pin)}">Unlock full report — ${PROPERTY_UNLOCK_PRICE_DISPLAY}</button>` +
+      `</form>` +
+      `<p class="paywall-err" role="alert" hidden></p>` +
+      `</div>`
+    : `<div class="paywall-cta is-unavailable" data-paywall="unconfigured">` +
+      `<p class="paywall-copy">Supplemental county PRESS records are available for this parcel, but checkout is not available yet.</p>` +
+      `<button type="button" class="paywall-btn" disabled aria-disabled="true">Unlock full report — ${PROPERTY_UNLOCK_PRICE_DISPLAY}</button>` +
+      `<p class="paywall-note">Online checkout is not configured on this server yet. No payment can be taken here.</p>` +
+      `</div>`;
+
+  return (
+    `<section class="card enrichment-card is-locked" data-enrichment-state="locked">` +
+    `<h2>County public records (PRESS) <span class="enrichment-badge is-locked">Locked</span></h2>` +
+    cancelledNote +
+    errorNote +
+    `<dl class="enrichment-fields">${rows.join('')}</dl>` +
+    ctaHtml +
+    `</section>`
+  );
+}
+
+/**
+ * Server-side renderer for a full Property File report model.
+ * Redacts locked enrichment before emitting any markup.
+ */
+export function renderPropertyReportMarkup(
+  report,
+  {
+    unlocked = false,
+    env = process.env,
+    checkoutAvailable,
+    checkoutCancelled = false,
+    checkoutError = null,
+    unlockJustCompleted = false,
+  } = {},
+) {
+  if (!report || typeof report !== 'object') return '';
+  if (report.ok === false) {
+    return `<p>${escapeHtml(report.note || report.error || 'Report unavailable.')}</p>`;
+  }
+
+  const safe = redactReportEnrichment(report, {
+    unlocked,
+    env,
+    checkoutAvailable,
+  });
+  const h = safe.headline || {};
+  const s = safe.sections || {};
+  const ls = h.last_sale || {};
+  const assess = h.assessment || {};
+  const flood = h.flood || s.flood || {};
+  const elev = h.elevation || s.elevation || {};
+  const land = h.land || s.land || {};
+  const lot = h.lot || {};
+  const bl = safe.block_lot || {};
+
+  const floodTile =
+    flood.status === 'live' || flood.status === 'stored'
+      ? `Zone ${flood.zone || '—'}${flood.sfha ? ' · SFHA' : ' · not SFHA'}`
+      : flood.status === 'no_polygon'
+        ? 'No NFHL polygon here — see Flood & elevation'
+        : flood.label || '—';
+  const lotTile =
+    lot.acres != null
+      ? `${lot.acres} acres${lot.land_desc ? ` (${lot.land_desc})` : ''}`
+      : lot.land_desc || '—';
+  const landTile = land.in_window
+    ? land.character_class || '—'
+    : land.label || '—';
+
+  const tiles = [
+    tileHtml('Flood', floodTile),
+    tileHtml('Assessment (total)', formatMoney(assess.total)),
+    tileHtml(
+      'Last sale',
+      ls.nominal
+        ? `Nominal transfer${ls.date ? ' · ' + ls.date : ''}`
+        : `${formatMoney(ls.price)}${ls.date ? ' · ' + ls.date : ''}`,
+    ),
+    tileHtml('Local records', 'Not in free feeds — see Still needed'),
+    tileHtml('Land character', landTile),
+    tileHtml(
+      'Tenure',
+      h.tenure_years == null ? '—' : `${h.tenure_years} years`,
+    ),
+    tileHtml('Lot', lotTile),
+  ].join('');
+
+  const enrichmentHtml = renderEnrichmentCardHtml(safe.enrichment, {
+    pin: safe.pin || '',
+    unlocked: Boolean(safe.paywall?.unlocked),
+    checkoutAvailable: Boolean(safe.paywall?.checkoutAvailable),
+    checkoutCancelled,
+    checkoutError,
+    unlockJustCompleted,
+  });
+
+  const nearbyHtml = s.nearby_sales
+    ? cardHtml(
+        s.nearby_sales.label || 'Nearby sales',
+        (s.nearby_sales.note
+          ? `<p>${escapeHtml(s.nearby_sales.note)}</p>`
+          : '') +
+          (Array.isArray(s.nearby_sales.sales) && s.nearby_sales.sales.length
+            ? `<ul>${s.nearby_sales.sales
+                .map(
+                  (x) =>
+                    `<li>${escapeHtml(x.address || '')}${x.town ? ` (${escapeHtml(x.town)})` : ''} — ${escapeHtml(formatMoney(x.price))}${x.date ? ` · ${escapeHtml(x.date)}` : ''}${x.distance_m != null ? ` · ${escapeHtml(x.distance_m)} m away` : ''}</li>`,
+                )
+                .join('')}</ul>`
+            : '<p>No arm&rsquo;s-length sales recorded nearby in the current extract.</p>'),
+      )
+    : '';
+
+  const sensitiveHtml = s.sensitive_places
+    ? cardHtml(
+        s.sensitive_places.label || 'No Second Amendment Zones',
+        (s.sensitive_places.within_place
+          ? `<p>This parcel is inside the mapped footprint of ${escapeHtml(s.sensitive_places.within_place)}.</p>`
+          : '') +
+          (s.sensitive_places.nearest
+            ? `<p>Nearest mapped place: ${escapeHtml(s.sensitive_places.nearest.name || '')}${s.sensitive_places.nearest.category ? ` (${escapeHtml(s.sensitive_places.nearest.category)})` : ''}${s.sensitive_places.nearest.distance_m != null ? ` — ${escapeHtml(s.sensitive_places.nearest.distance_m)} m away` : ''}</p>`
+            : '') +
+          `<p>${s.sensitive_places.in_drug_free_school_zone ? 'In a drug-free school zone (within 1,000 ft of a school) — N.J.S.A. 2C:35-7.' : 'Not in a mapped drug-free school zone.'}</p>` +
+          (s.sensitive_places.note
+            ? `<p>${escapeHtml(s.sensitive_places.note)}</p>`
+            : ''),
+      )
+    : '';
+
+  const registry = safe.registry
+    ? cardHtml(
+        'Registry check',
+        `<p>${escapeHtml(safe.registry.line || '')}</p><ul>${(safe.registry.labels || []).map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` +
+          `<p><a href="${escapeHtml(safe.registry.official_url || '')}">Official NJSP Megan&rsquo;s Law registry</a></p>`,
+      )
+    : '';
+
+  const band =
+    '<div class="report-band"><img src="/brand/cape-may-dispatch-badge.png" alt="Cape May Dispatch logo">' +
+    '<div><p class="rb-wm">CAPE MAY DISPATCH</p>' +
+    '<p class="rb-tag">Coastal Intelligence &amp; Dispatch</p></div></div>';
+
+  return (
+    band +
+    `<header class="report-head"><h1>${escapeHtml(safe.address || safe.pin || '')}</h1>` +
+    `<p>${escapeHtml(safe.town || '')} · Block ${escapeHtml(bl.block ?? '—')}, Lot ${escapeHtml(bl.lot ?? '—')} · PIN ${escapeHtml(safe.pin || '')}</p>` +
+    `<p class="disclaimer">${escapeHtml(safe.disclaimer || PROPERTY_DISCLAIMER)}</p></header>` +
+    `<div class="tiles">${tiles}</div>` +
+    enrichmentHtml +
+    cardHtml(
+      'Last sale',
+      rowsHtml({
+        price: formatMoney(ls.price),
+        date: ls.date,
+        sales_code: ls.sales_code,
+        note: ls.code_note,
+      }),
+    ) +
+    cardHtml(
+      'Assessment',
+      rowsHtml({
+        land: formatMoney(assess.land),
+        improvements: formatMoney(assess.improvements),
+        total: formatMoney(assess.total),
+      }),
+    ) +
+    cardHtml('Building', rowsHtml(s.building || {})) +
+    cardHtml('Land (Land Watch)', rowsHtml(land)) +
+    cardHtml('Flood & elevation', rowsHtml({ flood, elevation: elev })) +
+    cardHtml('Ownership', rowsHtml(s.ownership || {})) +
+    nearbyHtml +
+    cardHtml(
+      'Event history',
+      `<p>${escapeHtml(safe.event_history?.label || '')}</p>`,
+    ) +
+    (s.local_records
+      ? cardHtml('Local records', `<p>${escapeHtml(s.local_records)}</p>`)
+      : '') +
+    sensitiveHtml +
+    `<section class="card flag"><h2>${escapeHtml(STILL_NEEDED_HEADING)}</h2><p>${escapeHtml(safe.still_needed || '')}</p></section>` +
+    registry +
+    `<footer class="sources"><p>${escapeHtml(safe.sources || '')}</p>` +
+    `<div class="report-foot"><p class="rf-site">CAPE MAY DISPATCH</p>` +
+    `<p class="rf-url">Live report: https://capemaydispatch.com/property?pin=${escapeHtml(safe.pin || '')}</p>` +
+    `<p>To download this report, use your browser&rsquo;s Print &rarr; Save as PDF.</p></div></footer>`
+  );
+}
+
 const CLIENT_JS = `
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money = (v) => v == null ? '—' : '$' + Number(v).toLocaleString('en-US');
+const money = (v) => {
+  if (v == null || v === '') return '—';
+  const n = Number(v);
+  if (!Number.isFinite(n)) return esc(v);
+  const cents = Math.abs(n % 1) > 1e-6;
+  return '$' + n.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+};
+const ENRICHMENT_SPECS = ${JSON.stringify(ENRICHMENT_FIELD_SPECS)};
+const PRICE_DISPLAY = ${JSON.stringify(PROPERTY_UNLOCK_PRICE_DISPLAY)};
+
 async function search() {
   const q = $('#q').value.trim();
   if (!q) return;
@@ -64,6 +587,102 @@ function rows(obj) {
   return '<dl>' + Object.entries(obj).map(([k, v]) =>
     '<div><dt>' + esc(k.replaceAll('_', ' ')) + '</dt><dd>' + fmtVal(v) + '</dd></div>').join('') + '</dl>';
 }
+function lockedBlur(sr) {
+  return '<span class="locked-blur" aria-hidden="true">████████████</span><span class="sr-only">' + esc(sr) + '</span>';
+}
+function renderEnrichment(d) {
+  const e = d.enrichment;
+  if (!e || typeof e !== 'object') return '';
+  const pw = d.paywall || {};
+  if (!e.available || pw.state === 'unavailable') {
+    return '<section class="card enrichment-card is-unavailable" data-enrichment-state="unavailable"><h2>County public records (PRESS)</h2><p class="field-unavailable">' +
+      esc(e.label || 'Cape May County PRESS enrichment is unavailable for this parcel — no supplemental fields are asserted here.') + '</p></section>';
+  }
+  const fields = e.fields || {};
+  const unlocked = Boolean(pw.unlocked && !e.locked);
+  const dlRows = ENRICHMENT_SPECS.map((spec) => {
+    const entry = fields[spec.key];
+    if (spec.optionalIfAbsent && !entry) return '';
+    const avail = Boolean(entry && entry.available);
+    let dd = '';
+    if (!avail) {
+      dd = '<span class="field-unavailable">' + esc(spec.key === 'tax_billed' ? 'Not returned by PRESS — confirm with municipal tax office' : 'Unavailable in PRESS') + '</span>';
+    } else if (!unlocked) {
+      if (spec.key === 'deeds') {
+        const cnt = typeof entry.count === 'number' && entry.count > 0 ? '<p class="enrichment-inline">' + esc(entry.count + ' recorded deed reference' + (entry.count === 1 ? '' : 's') + ' on file') + '</p>' : '';
+        const sub = (lbl, ok, sr) => '<li class="deed-item">' + lbl + ': ' + (ok ? lockedBlur(sr) : '<span class="field-unavailable">Unavailable in PRESS</span>') + '</li>';
+        dd = cnt + '<ul class="deed-list">' +
+          sub('Book / Page', entry.hasBookPage !== false, 'Book and page locked') +
+          sub('Sale &amp; recorded dates', entry.hasDates !== false, 'Deed dates locked') +
+          sub('Sale price', entry.hasPrice !== false, 'Deed price locked') +
+          sub('Grantor', entry.hasGrantor !== false, 'Grantor locked') +
+          sub('Grantee', entry.hasGrantee !== false, 'Grantee locked') + '</ul>';
+      } else {
+        dd = lockedBlur(spec.label + ' locked');
+      }
+    } else if (spec.kind === 'sqft') {
+      dd = esc(Number(entry.value).toLocaleString('en-US') + ' sq ft');
+    } else if (spec.kind === 'acres') {
+      dd = esc(Number(entry.value).toLocaleString('en-US') + ' acres');
+    } else if (spec.kind === 'money') {
+      dd = esc(money(entry.value));
+    } else if (spec.kind === 'assessment') {
+      const a = entry.value || {};
+      const parts = [a.year ? 'Year ' + a.year : '', a.land != null ? 'Land ' + money(a.land) : '', a.improvements != null ? 'Improvements ' + money(a.improvements) : '', a.total != null ? 'Total ' + money(a.total) : ''].filter(Boolean);
+      const hist = Array.isArray(a.history) && a.history.length ? '<ul class="enrichment-sublist">' + a.history.map((r) => '<li>' + esc([r.year, r.total != null ? 'Total ' + money(r.total) : '', r.owner_info || r.owner || ''].filter(Boolean).join(' · ')) + '</li>').join('') + '</ul>' : '';
+      dd = (parts.length ? '<p class="enrichment-inline">' + esc(parts.join(' · ')) + '</p>' : '') + hist;
+    } else if (spec.kind === 'deeds') {
+      const list = Array.isArray(entry.value) ? entry.value : [];
+      dd = list.length ? '<ul class="deed-list">' + list.map((deed) => {
+        const bp = [deed.book ? 'Book ' + deed.book : '', deed.page ? 'Page ' + deed.page : ''].filter(Boolean).join(', ');
+        const top = [bp ? '<strong>' + esc(bp) + '</strong>' : '', deed.type ? esc(deed.type) : '', deed.instrument_number ? 'Inst. #' + esc(deed.instrument_number) : '', deed.sale_date ? 'Sale date: ' + esc(deed.sale_date) : '', deed.recorded_date ? 'Recorded: ' + esc(deed.recorded_date) : '', deed.price != null ? 'Price: ' + esc(money(deed.price)) : ''].filter(Boolean).join(' · ');
+        const parties = (deed.grantor ? '<div>Grantor: ' + esc(deed.grantor) + '</div>' : '') + (deed.grantee ? '<div>Grantee: ' + esc(deed.grantee) + '</div>' : '');
+        return '<li class="deed-item"><div>' + (top || 'Recorded deed') + '</div>' + parties + '</li>';
+      }).join('') + '</ul>' : '—';
+    } else {
+      dd = esc(entry.value);
+    }
+    return '<div><dt>' + esc(spec.label) + '</dt><dd>' + dd + '</dd></div>';
+  }).join('');
+  if (unlocked) {
+    return '<section class="card enrichment-card is-unlocked" data-enrichment-state="unlocked"><h2>County public records (PRESS) <span class="enrichment-badge is-unlocked">Unlocked</span></h2>' +
+      '<p class="disclaimer">Source: ' + esc(e.source || 'Cape May County PRESS') + (e.fetched_date ? ' · fetched ' + esc(e.fetched_date) : '') + '</p>' +
+      '<dl class="enrichment-fields">' + dlRows + '</dl></section>';
+  }
+  const cta = pw.checkoutAvailable
+    ? '<div class="paywall-cta" data-paywall="locked"><p class="paywall-copy">Full county PRESS records are available for this parcel. Unlock once for ' + esc(PRICE_DISPLAY) + ' — instant access via card or Apple Pay, no account required.</p>' +
+      '<form class="paywall-form" method="POST" action="/property/checkout"><input type="hidden" name="pin" value="' + esc(d.pin) + '">' +
+      '<button type="submit" class="paywall-btn" data-act="property-unlock" data-pin="' + esc(d.pin) + '">Unlock full report — ' + esc(PRICE_DISPLAY) + '</button></form><p class="paywall-err" role="alert" hidden></p></div>'
+    : '<div class="paywall-cta is-unavailable" data-paywall="unconfigured"><p class="paywall-copy">Supplemental county PRESS records are available for this parcel, but checkout is not available yet.</p>' +
+      '<button type="button" class="paywall-btn" disabled aria-disabled="true">Unlock full report — ' + esc(PRICE_DISPLAY) + '</button>' +
+      '<p class="paywall-note">Online checkout is not configured on this server yet. No payment can be taken here.</p></div>';
+  return '<section class="card enrichment-card is-locked" data-enrichment-state="locked"><h2>County public records (PRESS) <span class="enrichment-badge is-locked">Locked</span></h2>' +
+    '<dl class="enrichment-fields">' + dlRows + '</dl>' + cta + '</section>';
+}
+async function startCheckout(pin, btn, errEl) {
+  if (!pin) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Opening checkout…'; }
+  if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+  try {
+    const r = await fetch('/api/property/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ pin }),
+    });
+    const data = await r.json();
+    if (data && data.ok && data.url) {
+      window.location.assign(data.url);
+      return;
+    }
+    throw new Error((data && (data.note || data.error)) || 'Checkout is not available yet.');
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = String(err && err.message ? err.message : 'Unable to start checkout.');
+      errEl.hidden = false;
+    }
+    if (btn) { btn.disabled = false; btn.textContent = 'Unlock full report — ' + PRICE_DISPLAY; }
+  }
+}
 async function loadReport(pin) {
   $('#report').innerHTML = '<p>Loading report…</p>';
   const r = await fetch('/api/property/report?pin=' + encodeURIComponent(pin));
@@ -90,12 +709,14 @@ async function loadReport(pin) {
     '<div class="report-band"><img src="/brand/cape-may-dispatch-badge.png" alt="Cape May Dispatch logo">' +
     '<div><p class="rb-wm">CAPE MAY DISPATCH</p>' +
     '<p class="rb-tag">Coastal Intelligence &amp; Dispatch</p></div></div>';
+  $('#report').dataset.ssrPin = d.pin || '';
   $('#report').innerHTML =
     band +
     '<header class="report-head"><h1>' + esc(d.address) + '</h1>' +
     '<p>' + esc(d.town) + ' · Block ' + esc(d.block_lot.block) + ', Lot ' + esc(d.block_lot.lot) +
     ' · PIN ' + esc(d.pin) + '</p><p class="disclaimer">' + esc(d.disclaimer) + '</p></header>' +
     '<div class="tiles">' + tiles + '</div>' +
+    renderEnrichment(d) +
     card('Last sale', rows({ price: money(h.last_sale.price), date: h.last_sale.date, sales_code: h.last_sale.sales_code, note: h.last_sale.code_note })) +
     card('Assessment', rows({ land: money(h.assessment.land), improvements: money(h.assessment.improvements), total: money(h.assessment.total) })) +
     card('Building', rows(d.sections.building)) +
@@ -121,15 +742,51 @@ async function loadReport(pin) {
     '<p class="rf-url">Live report: https://capemaydispatch.com/property?pin=' + esc(d.pin) + '</p>' +
     '<p>To download this report, use your browser\\'s Print → Save as PDF.</p></div></footer>';
 }
+$('#report').addEventListener('submit', (e) => {
+  const form = e.target.closest('.paywall-form');
+  if (!form) return;
+  e.preventDefault();
+  const pinInput = form.querySelector('input[name="pin"]');
+  const btn = form.querySelector('button[type="submit"]');
+  const errEl = form.parentElement ? form.parentElement.querySelector('.paywall-err') : null;
+  void startCheckout(pinInput ? pinInput.value : '', btn, errEl);
+});
 $('#go').addEventListener('click', search);
 $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
 let typeTimer = 0;
 $('#q').addEventListener('input', () => { clearTimeout(typeTimer); if ($('#q').value.trim().length < 3) return; typeTimer = setTimeout(search, 200); });
 const startPin = new URLSearchParams(window.location.search).get('pin');
-if (startPin) loadReport(startPin);
+const ssrPin = $('#report') ? $('#report').dataset.ssrPin : '';
+if (startPin && ssrPin !== startPin) loadReport(startPin);
 `;
 
-export function renderPropertyHtml() {
+export function renderPropertyHtml({
+  report = null,
+  reportError = null,
+  unlocked = false,
+  env = process.env,
+  checkoutAvailable,
+  checkoutCancelled = false,
+  checkoutError = null,
+  unlockJustCompleted = false,
+} = {}) {
+  const ssrPinAttr =
+    report && report.ok !== false && report.pin
+      ? ` data-ssr-pin="${escapeHtml(report.pin)}"`
+      : '';
+  const reportBody = report
+    ? renderPropertyReportMarkup(report, {
+        unlocked,
+        env,
+        checkoutAvailable,
+        checkoutCancelled,
+        checkoutError,
+        unlockJustCompleted,
+      })
+    : reportError
+      ? `<p role="alert">${escapeHtml(reportError)}</p>`
+      : '';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -167,16 +824,35 @@ export function renderPropertyHtml() {
   .tile strong { display:block; margin-top:4px; font-size:1.02rem; }
   .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin:16px 0; }
   .card h2 { margin:0 0 10px; font-size:1.15rem; }
+  .enrichment-card { border-color:var(--accent); }
+  .enrichment-badge { display:inline-block; font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; padding:2px 8px; border-radius:999px; margin-left:8px; vertical-align:middle; }
+  .enrichment-badge.is-locked { background:#fef3c7; color:#78350f; }
+  .enrichment-badge.is-unlocked { background:#dcfce7; color:#14532d; }
+  .locked-blur { display:inline-block; min-width:11ch; padding:1px 8px; border-radius:4px; background:#cbd5e1; color:transparent; filter:blur(4px); user-select:none; -webkit-user-select:none; pointer-events:none; }
+  .field-unavailable { color:var(--muted); font-style:italic; }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+  .paywall-cta { margin-top:16px; padding:14px 16px; border-radius:10px; background:#f0f9ff; border:1px solid #bae6fd; }
+  .paywall-cta.is-unavailable { background:#f8fafc; border-color:var(--border); }
+  .paywall-copy { margin:0 0 10px; font-weight:600; }
+  .paywall-note { margin:8px 0 0; color:var(--muted); font-size:0.9rem; }
+  .paywall-err { margin:8px 0 0; color:#b91c1c; font-size:0.9rem; font-weight:600; }
+  .paywall-ok { margin:0 0 12px; padding:10px 12px; border-radius:8px; background:#dcfce7; color:#14532d; font-weight:600; }
+  .paywall-btn:disabled { background:#94a3b8; cursor:not-allowed; opacity:0.85; }
+  .enrichment-inline { margin:0 0 6px; }
+  .enrichment-sublist { margin:4px 0 0; padding-left:18px; }
+  .deed-list { list-style:none; padding:0; margin:4px 0 0; }
+  .deed-item { border-top:1px solid var(--border); padding:6px 0; }
+  .deed-item:first-child { border-top:0; padding-top:0; }
   .flag { background:var(--flag); }
   .disclaimer { color:var(--muted); }
   dl div { display:flex; gap:12px; padding:4px 0; }
-  dt { min-width:150px; color:var(--muted); text-transform:capitalize; }
-  dd { margin:0; }
+  dt { min-width:170px; color:var(--muted); text-transform:capitalize; }
+  dd { margin:0; flex:1; }
   .sources { color:var(--muted); font-size:0.78rem; margin-top:28px; border-top:1px solid var(--border); padding-top:12px; }
   ${LIGHTHOUSE_CSS}
   @media print {
     body { background:#fff; }
-    .search, header.site nav, #results { display:none; }
+    .search, header.site nav, #results, .paywall-form, .paywall-btn { display:none; }
     .card, .tile { break-inside:avoid; border-color:#999; }
     .wrap { max-width:none; padding:0; }
   }
@@ -196,7 +872,7 @@ export function renderPropertyHtml() {
         <button id="go" type="button">Search</button>
       </div>
       <div id="results" aria-live="polite"></div>
-      <div id="report" aria-live="polite"></div>
+      <div id="report" aria-live="polite"${ssrPinAttr}>${reportBody}</div>
       <p>To download a report, open it above and use your browser's Print → Save as PDF.</p>
     </main>
   </div>
@@ -209,20 +885,334 @@ export function renderPropertyJs() {
   return CLIENT_JS;
 }
 
-export function createPropertyPageHandler() {
-  return async function handlePropertyRequest(req, res) {
-    let pathname = '/';
+function isSecureRequest(req, env = process.env) {
+  const proto = String(req?.headers?.['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (proto === 'https') return true;
+  if (req?.socket?.encrypted) return true;
+  return isPublicExposure(env);
+}
+
+function resolvePublicOrigin(req, env = process.env) {
+  const explicit = String(env?.GEV_PUBLIC_ORIGIN || env?.PUBLIC_BASE_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (explicit) {
     try {
-      pathname =
-        new URL(req.url || '/', 'http://localhost').pathname.replace(
-          /\/+$/,
-          '',
-        ) || '/';
+      const u = new URL(explicit);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
+    } catch {
+      /* fall through */
+    }
+  }
+  const host = String(req?.headers?.host || '').trim();
+  const proto = isSecureRequest(req, env) ? 'https' : 'http';
+  if (host && SAFE_HOST_RE.test(host)) {
+    return `${proto}://${host}`;
+  }
+  return isPublicExposure(env)
+    ? 'https://capemaydispatch.com'
+    : 'http://localhost:4173';
+}
+
+function isCrossOriginPost(req) {
+  const origin = String(req?.headers?.origin || '').trim();
+  if (!origin) return false;
+  const host = String(req?.headers?.host || '').trim();
+  if (!host) return false;
+  try {
+    return new URL(origin).host.toLowerCase() !== host.toLowerCase();
+  } catch {
+    return true;
+  }
+}
+
+function wantsJsonResponse(req, pathname) {
+  if (pathname.startsWith('/api/')) return true;
+  const accept = String(req?.headers?.accept || '').toLowerCase();
+  const ct = String(req?.headers?.['content-type'] || '').toLowerCase();
+  return ct.includes('application/json') || accept.includes('application/json');
+}
+
+function sendJson(res, status, payload, extraHeaders = {}) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'private, no-store',
+    ...extraHeaders,
+  });
+  res.end(JSON.stringify(payload));
+}
+
+async function fetchSidecarReport(pin, { baseUrl, fetchImpl }) {
+  const url = `${baseUrl}/api/property/report?pin=${encodeURIComponent(pin)}`;
+  try {
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'gods-eye-view-property-page',
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await response.text();
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+    return { ok: response.ok, status: response.status, data, rawText: text };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 502,
+      data: {
+        ok: false,
+        error: 'sidecar_unavailable',
+        detail: String(error?.message || error),
+      },
+      rawText: '',
+    };
+  }
+}
+
+export function createPropertyPageHandler({
+  env = process.env,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  sidecarFetch = null,
+  stripeFetch = null,
+  sidecarUrl = null,
+  stripeApiBase = STRIPE_API_BASE,
+  now = Date.now,
+  allowCheckout = makeRateLimiter({
+    windowMs: 60_000,
+    max: 20,
+    globalMax: 200,
+  }),
+} = {}) {
+  const fetchSidecar = sidecarFetch || fetchImpl;
+  const fetchStripe = stripeFetch || fetchImpl;
+  const resolvedSidecar = resolveSidecarUrl(
+    sidecarUrl == null ? env : { SIDECAR_URL: sidecarUrl },
+  );
+
+  return async function handlePropertyRequest(req, res) {
+    let url;
+    try {
+      url = new URL(req.url || '/', 'http://localhost');
     } catch {
       return false;
     }
-    if (pathname !== '/property' && pathname !== '/property/app.js')
-      return false;
+    const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+    // 1. Static client script: GET/HEAD /property/app.js
+    if (pathname === '/property/app.js') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, {
+          ...BROWSER_HEADERS,
+          'Content-Type': 'text/plain; charset=utf-8',
+          Allow: 'GET, HEAD',
+        });
+        res.end('Method Not Allowed');
+        return true;
+      }
+      res.writeHead(200, {
+        ...BROWSER_HEADERS,
+        'Content-Type': 'text/javascript; charset=utf-8',
+        'Cache-Control': 'public, max-age=300',
+      });
+      res.end(req.method === 'HEAD' ? undefined : renderPropertyJs());
+      return true;
+    }
+
+    // 2. Public report JSON proxy with server-side redaction: GET/HEAD /api/property/report
+    if (pathname === '/api/property/report') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, {
+          'Content-Type': 'application/json; charset=utf-8',
+          Allow: 'GET, HEAD',
+          'Cache-Control': 'private, no-store',
+        });
+        res.end(JSON.stringify({ ok: false, error: 'method_not_allowed' }));
+        return true;
+      }
+      const rawPin = url.searchParams.get('pin') || '';
+      const pin = normalizePin(rawPin);
+      if (!pin) {
+        sendJson(res, 400, { ok: false, error: 'invalid_pin' });
+        return true;
+      }
+      const upstream = await fetchSidecarReport(pin, {
+        baseUrl: resolvedSidecar,
+        fetchImpl: fetchSidecar,
+      });
+      if (!upstream.ok || !upstream.data || typeof upstream.data !== 'object') {
+        const status = upstream.status || 502;
+        const payload = upstream.data || {
+          ok: false,
+          error: 'sidecar_unavailable',
+        };
+        res.writeHead(status, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'private, no-store',
+        });
+        res.end(req.method === 'HEAD' ? undefined : JSON.stringify(payload));
+        return true;
+      }
+      const reportPin = normalizePin(upstream.data.pin) || pin;
+      const unlocked = isPinUnlockedForRequest(req, reportPin, { env, now });
+      const redacted = redactReportEnrichment(upstream.data, { unlocked, env });
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'private, no-store',
+      });
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify(redacted));
+      return true;
+    }
+
+    // 3. Stripe Checkout creation: POST /property/checkout & /api/property/checkout
+    if (
+      pathname === '/property/checkout' ||
+      pathname === '/api/property/checkout'
+    ) {
+      if (req.method !== 'POST') {
+        res.writeHead(405, {
+          'Content-Type': 'application/json; charset=utf-8',
+          Allow: 'POST',
+          'Cache-Control': 'private, no-store',
+        });
+        res.end(JSON.stringify({ ok: false, error: 'method_not_allowed' }));
+        return true;
+      }
+      if (isCrossOriginPost(req)) {
+        sendJson(res, 403, { ok: false, error: 'cross_origin_forbidden' });
+        return true;
+      }
+      if (!allowCheckout(clientKey(req))) {
+        sendJson(
+          res,
+          429,
+          { ok: false, error: 'rate_limited' },
+          { 'Retry-After': '60' },
+        );
+        return true;
+      }
+      let rawBody;
+      try {
+        rawBody = (
+          await readRequestBodyCapped(req, MAX_CHECKOUT_BODY_BYTES)
+        ).toString('utf8');
+      } catch (err) {
+        const status = err?.code === 'BODY_TOO_LARGE' ? 413 : 400;
+        sendJson(res, status, { ok: false, error: 'invalid_request_body' });
+        return true;
+      }
+      const ct = String(req.headers?.['content-type'] || '').toLowerCase();
+      let pinInput = '';
+      if (ct.includes('application/json')) {
+        try {
+          pinInput = JSON.parse(rawBody || '{}')?.pin || '';
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'invalid_json' });
+          return true;
+        }
+      } else {
+        pinInput = new URLSearchParams(rawBody || '').get('pin') || '';
+      }
+      const pin = normalizePin(pinInput);
+      if (!pin) {
+        sendJson(res, 400, { ok: false, error: 'invalid_pin' });
+        return true;
+      }
+      const paywallCfg = getPaywallConfig(env);
+      if (!paywallCfg.configured) {
+        sendJson(res, 503, {
+          ok: false,
+          configured: false,
+          error: 'checkout_not_available',
+          note: 'Checkout is not available yet.',
+        });
+        return true;
+      }
+      if (isPinUnlockedForRequest(req, pin, { env, now })) {
+        const target = `/property?pin=${encodeURIComponent(pin)}`;
+        if (wantsJsonResponse(req, pathname)) {
+          sendJson(res, 200, { ok: true, alreadyUnlocked: true, url: target });
+        } else {
+          res.writeHead(303, {
+            ...BROWSER_HEADERS,
+            Location: target,
+            'Cache-Control': 'private, no-store',
+          });
+          res.end();
+        }
+        return true;
+      }
+      const upstream = await fetchSidecarReport(pin, {
+        baseUrl: resolvedSidecar,
+        fetchImpl: fetchSidecar,
+      });
+      if (!upstream.ok || !upstream.data || upstream.data.ok === false) {
+        sendJson(res, upstream.status === 404 ? 404 : 502, {
+          ok: false,
+          error:
+            upstream.status === 404
+              ? 'parcel_not_found'
+              : 'sidecar_unavailable',
+        });
+        return true;
+      }
+      if (!hasAnyAvailableEnrichmentField(upstream.data.enrichment)) {
+        sendJson(res, 409, {
+          ok: false,
+          error: 'enrichment_unavailable',
+          note: 'No supplemental PRESS records are available for this parcel.',
+        });
+        return true;
+      }
+      const origin = resolvePublicOrigin(req, env);
+      const encodedPin = encodeURIComponent(pin);
+      // Leave {CHECKOUT_SESSION_ID} unencoded so Stripe substitutes the live session ID.
+      const successUrl = `${origin}/property?pin=${encodedPin}&session_id={CHECKOUT_SESSION_ID}`;
+      const cancelUrl = `${origin}/property?pin=${encodedPin}&checkout=cancelled`;
+      const session = await createStripeCheckoutSession({
+        pin,
+        address: upstream.data.address || '',
+        successUrl,
+        cancelUrl,
+        env,
+        fetchImpl: fetchStripe,
+        apiBase: stripeApiBase,
+      });
+      if (!session.ok) {
+        sendJson(res, session.status === 503 ? 503 : 502, {
+          ok: false,
+          error: session.error,
+          note: 'Unable to start checkout right now. Please try again shortly.',
+        });
+        return true;
+      }
+      if (wantsJsonResponse(req, pathname)) {
+        sendJson(res, 200, {
+          ok: true,
+          sessionId: session.id,
+          url: session.url,
+        });
+      } else {
+        res.writeHead(303, {
+          ...BROWSER_HEADERS,
+          Location: session.url,
+          'Cache-Control': 'private, no-store',
+        });
+        res.end();
+      }
+      return true;
+    }
+
+    // 4. Property File page: GET/HEAD /property (empty search shell or SSR ?pin=...)
+    if (pathname !== '/property') return false;
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, {
         ...BROWSER_HEADERS,
@@ -232,21 +1222,115 @@ export function createPropertyPageHandler() {
       res.end('Method Not Allowed');
       return true;
     }
-    const isJs = pathname.endsWith('.js');
+
+    const rawPin = url.searchParams.get('pin');
+    if (rawPin == null || !String(rawPin).trim()) {
+      res.writeHead(200, {
+        ...BROWSER_HEADERS,
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'public, max-age=300',
+      });
+      res.end(req.method === 'HEAD' ? undefined : renderPropertyHtml());
+      return true;
+    }
+
+    const pin = normalizePin(rawPin);
+    if (!pin) {
+      res.writeHead(400, {
+        ...BROWSER_HEADERS,
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'private, no-store',
+      });
+      res.end(
+        req.method === 'HEAD'
+          ? undefined
+          : renderPropertyHtml({ reportError: 'Invalid parcel PIN.' }),
+      );
+      return true;
+    }
+
+    const sessionId = String(url.searchParams.get('session_id') || '').trim();
+    const checkoutCancelled = url.searchParams.get('checkout') === 'cancelled';
+    const unlockJustCompleted = url.searchParams.get('unlocked') === '1';
+    let checkoutError = null;
+
+    // Server-side Checkout Session confirmation before issuing any unlock cookie.
+    if (sessionId && req.method === 'GET') {
+      if (!readUnlockSecret(env)) {
+        checkoutError =
+          'Checkout confirmation is not available on this server yet.';
+      } else {
+        const lookup = await retrieveStripeCheckoutSession(sessionId, {
+          env,
+          fetchImpl: fetchStripe,
+          apiBase: stripeApiBase,
+        });
+        const verified = lookup.ok
+          ? verifyPaidCheckoutSession(lookup.session, pin)
+          : { ok: false, reason: lookup.error };
+        if (verified.ok) {
+          const existingPins = getUnlockedPinsFromRequest(req, { env, now });
+          existingPins.add(pin);
+          const setCookie = buildUnlockSetCookieHeader(existingPins, {
+            env,
+            now,
+            secure: isSecureRequest(req, env),
+          });
+          if (setCookie) {
+            res.writeHead(303, {
+              ...BROWSER_HEADERS,
+              'Set-Cookie': setCookie,
+              Location: `/property?pin=${encodeURIComponent(pin)}&unlocked=1`,
+              'Cache-Control': 'private, no-store',
+            });
+            res.end();
+            return true;
+          }
+        }
+        checkoutError =
+          'We could not verify payment for that checkout session. No unlock was granted.';
+      }
+    }
+
+    const upstream = await fetchSidecarReport(pin, {
+      baseUrl: resolvedSidecar,
+      fetchImpl: fetchSidecar,
+    });
+    if (!upstream.ok || !upstream.data || typeof upstream.data !== 'object') {
+      const status = upstream.status === 404 ? 404 : 502;
+      const msg =
+        status === 404
+          ? 'Parcel not found in the Cape May County property store.'
+          : 'Property store is temporarily unavailable. Please try again shortly.';
+      res.writeHead(status, {
+        ...BROWSER_HEADERS,
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'private, no-store',
+      });
+      res.end(
+        req.method === 'HEAD'
+          ? undefined
+          : renderPropertyHtml({ reportError: msg }),
+      );
+      return true;
+    }
+
+    const reportPin = normalizePin(upstream.data.pin) || pin;
+    const unlocked = isPinUnlockedForRequest(req, reportPin, { env, now });
+    const html = renderPropertyHtml({
+      report: upstream.data,
+      unlocked,
+      env,
+      checkoutCancelled,
+      checkoutError,
+      unlockJustCompleted: unlockJustCompleted && unlocked,
+    });
     res.writeHead(200, {
       ...BROWSER_HEADERS,
-      'Content-Type': isJs
-        ? 'text/javascript; charset=utf-8'
-        : 'text/html; charset=utf-8',
-      'Cache-Control': 'public, max-age=300',
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'private, no-store',
     });
-    res.end(
-      req.method === 'HEAD'
-        ? undefined
-        : isJs
-          ? renderPropertyJs()
-          : renderPropertyHtml(),
-    );
+    res.end(req.method === 'HEAD' ? undefined : html);
     return true;
   };
 }
