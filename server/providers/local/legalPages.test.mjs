@@ -119,8 +119,13 @@ test('/guide includes accurate Field Guide cards for the six merge-train layers 
   const fleet = cardHtml('fleet-tracker');
   assert.match(fleet, /USNI News Fleet and Marine Tracker/);
   assert.match(fleet, /operating-region circles|operating areas/i);
-  assert.match(fleet, /display-only on the map \(no click-for-details card\)/i);
-  assert.doesNotMatch(fleet, /click-to-select|tap a circle/i);
+  assert.match(fleet, /Click a circle to select that ship/i);
+  assert.match(fleet, /stack or overlap[\s\S]*cycles through them/i);
+  assert.match(fleet, /live ship list[\s\S]*fly to frame its region circle/i);
+  assert.doesNotMatch(
+    fleet,
+    /display-only|no click-for-details|read-only ship list/i,
+  );
 
   const sensors = cardHtml('air-quality-sensors');
   assert.match(sensors, /Sensor\.Community/);
