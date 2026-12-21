@@ -44,6 +44,9 @@ import {
   detectMediaType,
   parseMultipartForm,
 } from './mediaSubmission.js';
+import { AGENT_COMP_PATH, evaluateOwnerMatch } from './agentCompPage.js';
+import { fetchSidecarReport } from './propertyPage.js';
+import { normalizePin } from './propertyPaywall.js';
 import { escapeHtml, renderServicePageShell } from './servicePageShell.js';
 
 export const INTAKE_SERVICES = Object.freeze([
@@ -52,6 +55,7 @@ export const INTAKE_SERVICES = Object.freeze([
   'property-management',
   'watchlist',
   'incident-proof',
+  'agent-comp',
 ]);
 
 export const INTAKE_SERVICE_LABELS = Object.freeze({
@@ -60,6 +64,7 @@ export const INTAKE_SERVICE_LABELS = Object.freeze({
   'property-management': 'Property Management Sign-Up',
   watchlist: 'Emergency Watchlist Alerts',
   'incident-proof': 'Post-Storm Incident Proof',
+  'agent-comp': 'Local Agent Comp Request',
 });
 
 export const INTAKE_SERVICE_RETURN_PATHS = Object.freeze({
@@ -68,6 +73,7 @@ export const INTAKE_SERVICE_RETURN_PATHS = Object.freeze({
   'property-management': '/property-management',
   watchlist: '/emergency-preparedness',
   'incident-proof': '/emergency-preparedness#incident-proof',
+  'agent-comp': AGENT_COMP_PATH,
 });
 
 export const CONTRACTOR_JOB_TYPES = Object.freeze([
@@ -102,6 +108,8 @@ export const MAX_PHOTO_BYTES = MAX_FILE_BYTES; // 50 MB per photo (same cap as m
 const MAX_JSON_OR_FORM_BYTES = 128 * 1024;
 const MAX_NAME_CHARS = 120;
 const MAX_CONTACT_CHARS = 160;
+const MAX_EMAIL_CHARS = 160;
+const MAX_PHONE_CHARS = 40;
 const MAX_ADDRESS_CHARS = 300;
 const MAX_DETAILS_CHARS = 4000;
 export const MAX_NOTIFICATION_DETAILS_CHARS = 500;
@@ -121,13 +129,38 @@ function sanitizeMultilineText(value, maxChars) {
     .slice(0, maxChars);
 }
 
+/** Check whether a string looks like a valid email address. */
+export function isValidEmail(email) {
+  const value = String(email || '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
+}
+
+/** Check whether a string looks like a valid phone number (at least 7 digits). */
+export function isValidPhone(phone) {
+  const value = String(phone || '').trim();
+  return (value.match(/\d/g) || []).length >= 7;
+}
+
 /** Check whether a contact string looks like an email address or phone number. */
 export function isValidContact(contact) {
   const value = String(contact || '').trim();
   if (!value) return false;
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) return true;
-  if ((value.match(/\d/g) || []).length >= 7) return true;
+  if (isValidEmail(value)) return true;
+  if (isValidPhone(value)) return true;
   return false;
+}
+
+function isConsentGiven(value) {
+  if (value === true) return true;
+  const normalized = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  return (
+    normalized === 'true' ||
+    normalized === '1' ||
+    normalized === 'on' ||
+    normalized === 'yes'
+  );
 }
 
 /**
@@ -195,10 +228,15 @@ export function buildIntakeNotificationText(record) {
     `Name: ${record.name}`,
     `Contact: ${record.contact}`,
     record.address ? `Address: ${record.address}` : null,
+    record.meta?.pin ? `PIN: ${record.meta.pin}` : null,
     record.meta?.jobType ? `Job type: ${record.meta.jobType}` : null,
     record.meta?.watchType ? `Watch type: ${record.meta.watchType}` : null,
     record.meta?.propertyCount != null
       ? `Properties: ${record.meta.propertyCount}`
+      : null,
+    record.meta?.consent === true ? 'Consent: Yes (agent call OK)' : null,
+    record.meta?.owner_match !== undefined
+      ? `Owner match: ${String(record.meta.owner_match)}`
       : null,
     record.photos?.length ? `Photos attached: ${record.photos.length}` : null,
     details ? `Details: ${details}` : null,
@@ -346,6 +384,36 @@ export function createSidecarParcelLookup({
   };
 }
 
+/**
+ * Server-side owner-match lookup for `agent-comp` submissions.
+ *
+ * Reuses `fetchSidecarReport` from `propertyPage.js` to read the parcel's
+ * Stage 1 PRESS enrichment on the server, compares the visitor's entered
+ * name deterministically, and returns ONLY `true`, `false`, or `'unknown'`.
+ * The owner's name is NEVER returned, stored, notified, or logged.
+ */
+export function createSidecarOwnerMatchLookup({
+  env = process.env,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  sidecarUrl = null,
+} = {}) {
+  const baseUrl = resolveSidecarUrl(
+    sidecarUrl == null ? env : { SIDECAR_URL: sidecarUrl },
+  );
+  return async function lookupOwnerMatch({ pin, visitorName }) {
+    const cleanPin = normalizePin(pin);
+    if (!cleanPin) return 'unknown';
+    const upstream = await fetchSidecarReport(cleanPin, {
+      baseUrl,
+      fetchImpl,
+    });
+    if (!upstream.ok || !upstream.data || upstream.data.ok === false) {
+      return 'unknown';
+    }
+    return evaluateOwnerMatch(visitorName, upstream.data);
+  };
+}
+
 export function renderIntakeSuccessHtml({ id, service }) {
   const label = INTAKE_SERVICE_LABELS[service] || 'Service Request';
   const backHref = INTAKE_SERVICE_RETURN_PATHS[service] || '/home';
@@ -483,6 +551,7 @@ export function createIntakeHandler({
   }),
   notifier = createIntakeNotifier(),
   lookupParcel = createSidecarParcelLookup(),
+  lookupOwnerMatch = createSidecarOwnerMatchLookup(),
   log = (msg) => console.info(msg),
 } = {}) {
   const effectiveStoreDir = store.dir || storeDir;
@@ -582,7 +651,7 @@ export function createIntakeHandler({
     const rawContact =
       fields.contact ||
       [fields.email, fields.phone].filter(Boolean).join(' / ');
-    const contact = sanitizeReportText(rawContact).slice(0, MAX_CONTACT_CHARS);
+    let contact = sanitizeReportText(rawContact).slice(0, MAX_CONTACT_CHARS);
     let address = sanitizeReportText(fields.address).slice(
       0,
       MAX_ADDRESS_CHARS,
@@ -593,7 +662,7 @@ export function createIntakeHandler({
       json(res, 400, { error: 'Please enter your name.' });
       return true;
     }
-    if (!isValidContact(contact)) {
+    if (service !== 'agent-comp' && !isValidContact(contact)) {
       json(res, 400, {
         error: 'Please enter a valid email address or phone number.',
       });
@@ -658,6 +727,59 @@ export function createIntakeHandler({
         return true;
       }
       meta.watchType = watchType;
+    } else if (service === 'agent-comp') {
+      const email = sanitizeReportText(fields.email).slice(0, MAX_EMAIL_CHARS);
+      const phone = sanitizeReportText(fields.phone).slice(0, MAX_PHONE_CHARS);
+      if (!isValidEmail(email)) {
+        json(res, 400, { error: 'Please enter a valid email address.' });
+        return true;
+      }
+      if (!isValidPhone(phone)) {
+        json(res, 400, { error: 'Please enter a valid phone number.' });
+        return true;
+      }
+      if (!address) {
+        json(res, 400, { error: 'Please enter the property address.' });
+        return true;
+      }
+      const rawPin = String(fields.pin ?? '').trim();
+      let pin = null;
+      if (rawPin) {
+        pin = normalizePin(rawPin);
+        if (!pin) {
+          json(res, 400, { error: 'Invalid parcel PIN.' });
+          return true;
+        }
+      }
+      if (!isConsentGiven(fields.consent)) {
+        json(res, 400, {
+          error:
+            'Please confirm that you are OK with having one of our local agents call you.',
+        });
+        return true;
+      }
+      contact = `${email} / ${phone}`.slice(0, MAX_CONTACT_CHARS);
+
+      // Server-side owner check ONLY: produces true / false / 'unknown'.
+      // Never fails the lead, and never stores, logs, or returns the owner's name.
+      let ownerMatch = 'unknown';
+      if (pin && typeof lookupOwnerMatch === 'function') {
+        try {
+          const result = await lookupOwnerMatch({ pin, visitorName: name });
+          ownerMatch = result === true || result === false ? result : 'unknown';
+        } catch (error) {
+          log(
+            `[intake] owner-match check unavailable for pin ${pin}: ${error?.message || error}`,
+          );
+          ownerMatch = 'unknown';
+        }
+      }
+
+      meta.pin = pin;
+      meta.email = email;
+      meta.phone = phone;
+      meta.consent = true;
+      meta.owner_match = ownerMatch;
     }
 
     const photoCheck = validateAndNormalizePhotos(files, maxFileBytes);

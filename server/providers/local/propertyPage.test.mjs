@@ -1264,3 +1264,52 @@ test('Stage 3: client script /property/app.js renders estimates panel and honest
   assert.ok(js.includes('Third-party automated estimates'));
   assert.ok(js.includes('a statistic of the recorded sales set'));
 });
+
+// --- Stage 4: Local Agent Comp CTA on Property File report ----------------
+
+test('Stage 4 (e): report page contains agent-comp CTA linking to /agent-comp with address + PIN and NO owner data', async () => {
+  const fixture = makeFixtureReport({ pin: '0504_94_6' });
+
+  // Locked SSR report HTML
+  const lockedHtml = renderPropertyReportMarkup(fixture, {
+    unlocked: false,
+    env: CONFIGURED_ENV,
+  });
+  assert.ok(
+    lockedHtml.includes("Want a local agent's own comp for this property?"),
+  );
+  const ctaMatch = lockedHtml.match(
+    /<section class="card agent-comp-cta"[^>]*>([\s\S]*?)<\/section>/,
+  );
+  assert.ok(ctaMatch, 'expected agent-comp CTA section in SSR report');
+  const ctaBlock = ctaMatch[1];
+  const hrefMatch = ctaBlock.match(/href="([^"]+)"/);
+  assert.ok(hrefMatch, 'expected CTA link href');
+  const decodedHref = hrefMatch[1].replaceAll('&amp;', '&');
+  const parsedUrl = new URL(decodedHref, 'https://capemaydispatch.com');
+  assert.equal(parsedUrl.pathname, '/agent-comp');
+  assert.equal(parsedUrl.searchParams.get('pin'), '0504_94_6');
+  assert.equal(parsedUrl.searchParams.get('address'), '130 COUNTY RD');
+  assert.deepEqual([...parsedUrl.searchParams.keys()].sort(), [
+    'address',
+    'pin',
+  ]);
+  assert.doesNotMatch(ctaBlock, /MACOMBER|KERRI|PO BOX 412|3882/i);
+
+  // Even on an UNLOCKED report, the CTA link and CTA card NEVER carry owner/enrichment data.
+  const unlockedHtml = renderPropertyReportMarkup(fixture, {
+    unlocked: true,
+    env: CONFIGURED_ENV,
+  });
+  const unlockedCta = unlockedHtml.match(
+    /<section class="card agent-comp-cta"[^>]*>([\s\S]*?)<\/section>/,
+  );
+  assert.ok(unlockedCta);
+  assert.doesNotMatch(unlockedCta[1], /MACOMBER|KERRI|PO BOX 412|3882/i);
+
+  // Client script /property/app.js also renders the CTA with pin + address only.
+  const js = renderPropertyJs();
+  assert.ok(js.includes('renderAgentCompCta'));
+  assert.ok(js.includes("Want a local agent's own comp for this property?"));
+  assert.ok(js.includes('/agent-comp'));
+});

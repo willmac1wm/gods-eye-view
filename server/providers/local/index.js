@@ -42,7 +42,7 @@ import { telraam } from './telraam.js';
 import { predictedFloodingPlan, slrTile } from './predictedFlooding.js';
 import { installLegalRoutes } from './legalPages.js';
 import { installMediaSubmissionRoutes } from './mediaSubmission.js';
-import { installPropertyRoutes } from './propertyPage.js';
+import { fetchSidecarReport, installPropertyRoutes } from './propertyPage.js';
 import { installBroadcastRoutes } from './broadcastPage.js';
 import { installHomeRoutes } from './homePage.js';
 import { installIntakeRoutes } from './intake.js';
@@ -50,6 +50,7 @@ import { installPropertyReportRoutes } from './propertyReportPage.js';
 import { installContractorRequestRoutes } from './contractorRequestPage.js';
 import { installPropertyManagementRoutes } from './propertyManagementPage.js';
 import { installEmergencyPreparednessRoutes } from './emergencyPreparednessPage.js';
+import { installAgentCompRoutes } from './agentCompPage.js';
 import { installFeedbackRoutes } from './feedback.js';
 import { installAuthRoutes } from './auth.js';
 import { installWatchRoutes } from './watchList.js';
@@ -894,6 +895,15 @@ export function localAwarenessProxy() {
     installPropertyReportRoutes(server);
     installContractorRequestRoutes(server);
     installPropertyManagementRoutes(server);
+    installAgentCompRoutes(server, {
+      fetchReport: async (pin) => {
+        const res = await fetchSidecarReport(pin, {
+          baseUrl: resolveSidecarUrl(),
+          fetchImpl: (...args) => globalThis.fetch(...args),
+        });
+        return res.ok && res.data && res.data.ok !== false ? res.data : null;
+      },
+    });
     installEmergencyPreparednessRoutes(server, {
       getAlerts: fetchSidecarAlerts,
       getNews: fetchSidecarNews,

@@ -11,6 +11,7 @@ import {
   createIntakeHandler,
   createIntakeNotifier,
   createIntakeStore,
+  createSidecarOwnerMatchLookup,
   createSidecarParcelLookup,
 } from './intake.js';
 import { BROWSER_CSP } from '../../../build/vite.js';
@@ -138,7 +139,8 @@ test('hard ordering: durable write happens BEFORE notify, and parcel enrichment 
         jobType: 'handyman',
         name: 'Pat Neighbor',
         contact: 'pat@example.com',
-        address: 'Cape May County Courthouse, 4 Moore Rd, Cape May Court House, NJ 08210',
+        address:
+          'Cape May County Courthouse, 4 Moore Rd, Cape May Court House, NJ 08210',
         details: 'Front porch step needs repair.',
       }),
     ),
@@ -147,8 +149,17 @@ test('hard ordering: durable write happens BEFORE notify, and parcel enrichment 
 
   assert.equal(handled, true);
   assert.equal(r.status, 201);
-  assert.equal(onDiskDuringNotify, true, 'record must exist on disk before notifier runs');
-  assert.deepEqual(events, ['write', 'notify', 'parcel-lookup', 'parcel-persist']);
+  assert.equal(
+    onDiskDuringNotify,
+    true,
+    'record must exist on disk before notifier runs',
+  );
+  assert.deepEqual(events, [
+    'write',
+    'notify',
+    'parcel-lookup',
+    'parcel-persist',
+  ]);
 
   const saved = baseStore.listAll();
   assert.equal(saved.length, 1);
@@ -187,7 +198,8 @@ test('configured notifier posts to Slack webhook and calls injectable email tran
   const emailCalls = [];
   const notifier = createIntakeNotifier({
     env: {
-      GEV_INTAKE_SLACK_WEBHOOK_URL: 'https://hooks.slack.example/services/T/B/X',
+      GEV_INTAKE_SLACK_WEBHOOK_URL:
+        'https://hooks.slack.example/services/T/B/X',
       GEV_INTAKE_NOTIFY_EMAIL: 'intake@example.com',
     },
     fetchImpl: async (url, init) => {
@@ -224,7 +236,8 @@ test('notification text appends Details last when present across all intake serv
   const emailPayloads = [];
   const notifier = createIntakeNotifier({
     env: {
-      GEV_INTAKE_SLACK_WEBHOOK_URL: 'https://hooks.slack.example/services/T/B/X',
+      GEV_INTAKE_SLACK_WEBHOOK_URL:
+        'https://hooks.slack.example/services/T/B/X',
       GEV_INTAKE_NOTIFY_EMAIL: 'intake@example.com',
     },
     fetchImpl: async (_url, init) => {
@@ -281,7 +294,8 @@ test('notification text omits Details line when details are missing, empty, or w
   const slackPayloads = [];
   const notifier = createIntakeNotifier({
     env: {
-      GEV_INTAKE_SLACK_WEBHOOK_URL: 'https://hooks.slack.example/services/T/B/X',
+      GEV_INTAKE_SLACK_WEBHOOK_URL:
+        'https://hooks.slack.example/services/T/B/X',
     },
     fetchImpl: async (_url, init) => {
       slackPayloads.push(JSON.parse(init.body));
@@ -326,7 +340,8 @@ test('notification text truncates details over 500 chars with ellipsis while pre
   const slackPayloads = [];
   const notifier = createIntakeNotifier({
     env: {
-      GEV_INTAKE_SLACK_WEBHOOK_URL: 'https://hooks.slack.example/services/T/B/X',
+      GEV_INTAKE_SLACK_WEBHOOK_URL:
+        'https://hooks.slack.example/services/T/B/X',
     },
     fetchImpl: async (_url, init) => {
       slackPayloads.push(JSON.parse(init.body));
@@ -632,7 +647,11 @@ test('createSidecarParcelLookup maps sidecar /api/property/search response and d
           ok: true,
           match: 'normalized',
           results: [
-            { pin: '0506_12_3', address: '4 MOORE RD', town: 'Middle Township' },
+            {
+              pin: '0506_12_3',
+              address: '4 MOORE RD',
+              town: 'Middle Township',
+            },
           ],
         }),
       };
@@ -689,4 +708,318 @@ test('handler serves POST /intake and /api/intake and rejects GET with 405', asy
     await handle(makeReq(null, { url: '/other', method: 'GET' }), makeRes()),
     false,
   );
+});
+
+// --- Stage 4: agent-comp lead funnel tests ---------------------------------
+
+function makeAgentCompReportFixture({
+  pin = '0504_94_6',
+  ownerName = 'SAMPLE, JANE & JOHN',
+  enrichmentAvailable = true,
+} = {}) {
+  return {
+    ok: true,
+    pin,
+    address: '130 COUNTY RD',
+    town: 'DENNIS TWP',
+    enrichment: enrichmentAvailable
+      ? {
+          status: 'cached',
+          available: true,
+          source: 'Cape May County PRESS',
+          fields: {
+            owner_name: { value: ownerName, available: true },
+            mailing_address: {
+              value: 'PO BOX 999, PRIVATE RD, DENNISVILLE NJ 08214',
+              available: true,
+            },
+          },
+        }
+      : {
+          status: 'not_found',
+          available: false,
+          source: 'Cape May County PRESS',
+          fields: {
+            owner_name: { value: null, available: false },
+          },
+        },
+  };
+}
+
+test('Stage 4 (a): valid agent-comp submission is stored durable-first with address/PIN/visitor/consent/owner_match and notification NEVER leaks owner name', async () => {
+  const storeDir = makeTempDir();
+  const baseStore = createIntakeStore({ dir: storeDir });
+  const events = [];
+  let onDiskDuringNotify = false;
+  const slackPayloads = [];
+  const logs = [];
+
+  const store = {
+    ...baseStore,
+    addSubmission(record) {
+      events.push('write');
+      return baseStore.addSubmission(record);
+    },
+  };
+
+  const baseNotifier = createIntakeNotifier({
+    env: {
+      GEV_INTAKE_SLACK_WEBHOOK_URL:
+        'https://hooks.slack.example/services/T/B/X',
+    },
+    fetchImpl: async (_url, init) => {
+      slackPayloads.push(JSON.parse(init.body));
+      return { ok: true, status: 200 };
+    },
+    log: (line) => logs.push(line),
+  });
+
+  const notifier = async (record) => {
+    events.push('notify');
+    const raw = JSON.parse(fs.readFileSync(baseStore.file, 'utf8'));
+    onDiskDuringNotify = raw.submissions.some((s) => s.id === record.id);
+    return baseNotifier(record);
+  };
+
+  const fixtureOwner = 'HENDERSON, MARGARET & ARTHUR';
+  const lookupOwnerMatch = createSidecarOwnerMatchLookup({
+    env: { SIDECAR_URL: 'http://127.0.0.1:8120' },
+    fetchImpl: async (url) => {
+      assert.match(url, /\/api\/property\/report\?pin=0504_94_6/);
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify(
+            makeAgentCompReportFixture({ ownerName: fixtureOwner }),
+          ),
+      };
+    },
+  });
+
+  const handle = createIntakeHandler({
+    store,
+    notifier,
+    lookupOwnerMatch,
+    lookupParcel: async () => null,
+    log: (line) => logs.push(line),
+  });
+
+  const r = makeRes();
+  await handle(
+    makeReq(
+      JSON.stringify({
+        service: 'agent-comp',
+        address: '130 COUNTY RD',
+        pin: '0504_94_6',
+        name: 'Chris Buyer',
+        email: 'chris@example.com',
+        phone: '609-555-0142',
+        consent: 'yes',
+        details: 'Curious about current market value.',
+      }),
+    ),
+    r,
+  );
+
+  assert.equal(r.status, 201);
+  assert.equal(
+    onDiskDuringNotify,
+    true,
+    'record must be written before notify',
+  );
+  assert.deepEqual(events, ['write', 'notify']);
+
+  // Stored record contains address, PIN, visitor info, consent, and owner_match flag — NEVER owner name.
+  const saved = baseStore.listAll();
+  assert.equal(saved.length, 1);
+  const rec = saved[0];
+  assert.equal(rec.service, 'agent-comp');
+  assert.equal(rec.address, '130 COUNTY RD');
+  assert.equal(rec.name, 'Chris Buyer');
+  assert.equal(rec.contact, 'chris@example.com / 609-555-0142');
+  assert.equal(rec.meta.pin, '0504_94_6');
+  assert.equal(rec.meta.email, 'chris@example.com');
+  assert.equal(rec.meta.phone, '609-555-0142');
+  assert.equal(rec.meta.consent, true);
+  assert.equal(rec.meta.owner_match, false);
+  const serializedRecord = JSON.stringify(rec);
+  assert.doesNotMatch(serializedRecord, /HENDERSON/i);
+  assert.doesNotMatch(serializedRecord, /MARGARET/i);
+  assert.doesNotMatch(serializedRecord, /ARTHUR/i);
+
+  // HTTP 201 JSON response NEVER exposes owner_match or owner name to visitor.
+  const resBody = JSON.parse(r.body);
+  assert.equal(resBody.ok, true);
+  assert.equal('owner_match' in resBody, false);
+  assert.doesNotMatch(r.body, /HENDERSON|MARGARET|ARTHUR|owner_match/i);
+
+  // Slack notification contains visitor details, address, PIN, consent, match flag — NEVER owner name.
+  assert.equal(slackPayloads.length, 1);
+  const ping = slackPayloads[0].text;
+  assert.match(ping, /Local Agent Comp Request/);
+  assert.match(ping, /Name: Chris Buyer/);
+  assert.match(ping, /Contact: chris@example\.com \/ 609-555-0142/);
+  assert.match(ping, /Address: 130 COUNTY RD/);
+  assert.match(ping, /PIN: 0504_94_6/);
+  assert.match(ping, /Consent: Yes/);
+  assert.match(ping, /Owner match: false/);
+  assert.doesNotMatch(ping, /HENDERSON|MARGARET|ARTHUR/i);
+
+  // Logs NEVER contain owner name.
+  assert.doesNotMatch(logs.join('\n'), /HENDERSON|MARGARET|ARTHUR/i);
+});
+
+test('Stage 4 (b): agent-comp submission without consent or with invalid email/phone is rejected and nothing is stored', async () => {
+  const storeDir = makeTempDir();
+  const store = createIntakeStore({ dir: storeDir });
+  let notified = false;
+  let ownerLookupCalled = false;
+
+  const handle = createIntakeHandler({
+    store,
+    notifier: async () => {
+      notified = true;
+    },
+    lookupOwnerMatch: async () => {
+      ownerLookupCalled = true;
+      return false;
+    },
+    lookupParcel: async () => null,
+  });
+
+  const base = {
+    service: 'agent-comp',
+    address: '130 COUNTY RD',
+    pin: '0504_94_6',
+    name: 'Chris Buyer',
+    email: 'chris@example.com',
+    phone: '609-555-0142',
+  };
+
+  for (const consentValue of [undefined, false, 'false', '', '0', 'no']) {
+    const r = makeRes();
+    await handle(
+      makeReq(
+        JSON.stringify(
+          consentValue === undefined
+            ? base
+            : { ...base, consent: consentValue },
+        ),
+      ),
+      r,
+    );
+    assert.equal(r.status, 400, `consent=${String(consentValue)}`);
+    assert.match(
+      JSON.parse(r.body).error,
+      /OK with having one of our local agents call/i,
+    );
+  }
+
+  // Bad email and bad phone are also rejected.
+  const badEmailRes = makeRes();
+  await handle(
+    makeReq(JSON.stringify({ ...base, email: 'not-an-email', consent: true })),
+    badEmailRes,
+  );
+  assert.equal(badEmailRes.status, 400);
+
+  const badPhoneRes = makeRes();
+  await handle(
+    makeReq(JSON.stringify({ ...base, phone: '123', consent: true })),
+    badPhoneRes,
+  );
+  assert.equal(badPhoneRes.status, 400);
+
+  assert.equal(store.listAll().length, 0);
+  assert.equal(fs.existsSync(store.file), false);
+  assert.equal(notified, false);
+  assert.equal(ownerLookupCalled, false);
+});
+
+test('Stage 4 (c): owner_match is true on name/order/case match, false on mismatch, and "unknown" when enrichment is unavailable or fetch fails', async () => {
+  const fixtureOwner = 'SAMPLE, JANE & JOHN';
+
+  async function submitWith({ name, fetchImpl }) {
+    const store = createIntakeStore({ dir: makeTempDir() });
+    const lookupOwnerMatch = createSidecarOwnerMatchLookup({
+      env: { SIDECAR_URL: 'http://127.0.0.1:8120' },
+      fetchImpl,
+    });
+    const handle = createIntakeHandler({
+      store,
+      notifier: async () => {},
+      lookupOwnerMatch,
+      lookupParcel: async () => null,
+      log: () => {},
+    });
+    const r = makeRes();
+    await handle(
+      makeReq(
+        JSON.stringify({
+          service: 'agent-comp',
+          address: '130 COUNTY RD',
+          pin: '0504_94_6',
+          name,
+          email: 'visitor@example.com',
+          phone: '609-555-0199',
+          consent: true,
+        }),
+      ),
+      r,
+    );
+    assert.equal(r.status, 201);
+    return store.listAll()[0];
+  }
+
+  const enrichedFetch = async () => ({
+    ok: true,
+    status: 200,
+    text: async () =>
+      JSON.stringify(makeAgentCompReportFixture({ ownerName: fixtureOwner })),
+  });
+
+  // Matches: standard order, co-owner, lowercase, reversed "Last, First"
+  for (const variant of [
+    'Jane Sample',
+    'john sample',
+    'Sample, John',
+    'JANE M. SAMPLE',
+  ]) {
+    const rec = await submitWith({ name: variant, fetchImpl: enrichedFetch });
+    assert.equal(rec.meta.owner_match, true, `expected match for "${variant}"`);
+  }
+
+  // Non-matches and ambiguous inputs resolve to false
+  for (const nonMatch of ['Bob Sample', 'Jane Other', 'J. Sample', 'Sample']) {
+    const rec = await submitWith({ name: nonMatch, fetchImpl: enrichedFetch });
+    assert.equal(
+      rec.meta.owner_match,
+      false,
+      `expected no-match for "${nonMatch}"`,
+    );
+  }
+
+  // Unavailable enrichment -> 'unknown' (lead still accepted)
+  const unavailRec = await submitWith({
+    name: 'Jane Sample',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify(
+          makeAgentCompReportFixture({ enrichmentAvailable: false }),
+        ),
+    }),
+  });
+  assert.equal(unavailRec.meta.owner_match, 'unknown');
+
+  // Sidecar network error -> 'unknown' (lead still accepted)
+  const errorRec = await submitWith({
+    name: 'Jane Sample',
+    fetchImpl: async () => {
+      throw new Error('ECONNREFUSED');
+    },
+  });
+  assert.equal(errorRec.meta.owner_match, 'unknown');
 });

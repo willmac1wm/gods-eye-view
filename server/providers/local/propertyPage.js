@@ -23,6 +23,11 @@ import { readRequestBodyCapped } from '../common/request.js';
 import { resolveSidecarUrl } from '../sidecar.js';
 import { LIGHTHOUSE_CSS, lighthouseMarkSvg } from './lighthouseMark.js';
 import {
+  AGENT_COMP_CTA_TEXT,
+  AGENT_COMP_PATH,
+  buildAgentCompHref,
+} from './agentCompPage.js';
+import {
   ESTIMATES_HONESTY_NOTE,
   attachReportEstimates,
   computeNearbySalesEstimates,
@@ -477,6 +482,27 @@ export function renderEstimatesPanelHtml(
 }
 
 /**
+ * Server-side renderer for the Stage 4 Local Agent Comp CTA on a Property File report.
+ *
+ * PRIVACY: carries ONLY the public subject address and PAMS PIN from the report;
+ * never reads or embeds any enrichment value.
+ */
+export function renderAgentCompCtaHtml(report) {
+  if (!report || typeof report !== 'object') return '';
+  const href = buildAgentCompHref({
+    pin: report.pin || '',
+    address: report.address || '',
+  });
+  return (
+    `<section class="card agent-comp-cta" data-agent-comp-cta="true">` +
+    `<h2>${AGENT_COMP_CTA_TEXT}</h2>` +
+    `<p>Public records and automated sales statistics are not a valuation. Request a personal comparable market analysis from a local Cape May County agent.</p>` +
+    `<p><a class="agent-comp-btn" href="${escapeHtml(href)}">Request a local agent comp</a></p>` +
+    `</section>`
+  );
+}
+
+/**
  * Server-side renderer for a full Property File report model.
  * Redacts locked enrichment before emitting any markup.
  */
@@ -555,6 +581,7 @@ export function renderPropertyReportMarkup(
   const nearbyHtml = renderEstimatesPanelHtml(s.nearby_sales, {
     estimates: s.estimates,
   });
+  const agentCompCtaHtml = renderAgentCompCtaHtml(safe);
 
   const sensitiveHtml = s.sensitive_places
     ? cardHtml(
@@ -614,6 +641,7 @@ export function renderPropertyReportMarkup(
     cardHtml('Flood & elevation', rowsHtml({ flood, elevation: elev })) +
     cardHtml('Ownership', rowsHtml(s.ownership || {})) +
     nearbyHtml +
+    agentCompCtaHtml +
     cardHtml(
       'Event history',
       `<p>${escapeHtml(safe.event_history?.label || '')}</p>`,
@@ -644,6 +672,8 @@ const money = (v) => {
 const ENRICHMENT_SPECS = ${JSON.stringify(ENRICHMENT_FIELD_SPECS)};
 const PRICE_DISPLAY = ${JSON.stringify(PROPERTY_UNLOCK_PRICE_DISPLAY)};
 const ESTIMATES_HONESTY = ${JSON.stringify(ESTIMATES_HONESTY_NOTE)};
+const AGENT_COMP_PATH_CLIENT = ${JSON.stringify(AGENT_COMP_PATH)};
+const AGENT_COMP_CTA_CLIENT = ${JSON.stringify(AGENT_COMP_CTA_TEXT)};
 
 async function search() {
   const q = $('#q').value.trim();
@@ -850,6 +880,16 @@ function renderEstimatesPanel(d) {
     '<p class="estimates-honesty">' + esc(honesty) + '</p>' +
     figures + list + avmHtml + '</section>';
 }
+function renderAgentCompCta(d) {
+  if (!d || typeof d !== 'object') return '';
+  const qs = new URLSearchParams();
+  if (d.pin) qs.set('pin', String(d.pin).trim());
+  if (d.address) qs.set('address', String(d.address).trim());
+  const href = qs.toString() ? AGENT_COMP_PATH_CLIENT + '?' + qs.toString() : AGENT_COMP_PATH_CLIENT;
+  return '<section class="card agent-comp-cta" data-agent-comp-cta="true"><h2>' + esc(AGENT_COMP_CTA_CLIENT) + '</h2>' +
+    '<p>Public records and automated sales statistics are not a valuation. Request a personal comparable market analysis from a local Cape May County agent.</p>' +
+    '<p><a class="agent-comp-btn" href="' + esc(href) + '">Request a local agent comp</a></p></section>';
+}
 async function loadReport(pin) {
   $('#report').innerHTML = '<p>Loading report…</p>';
   const r = await fetch('/api/property/report?pin=' + encodeURIComponent(pin));
@@ -891,6 +931,7 @@ async function loadReport(pin) {
     card('Flood & elevation', rows({ flood: h.flood, elevation: h.elevation })) +
     card('Ownership', rows(d.sections.ownership)) +
     renderEstimatesPanel(d) +
+    renderAgentCompCta(d) +
     card('Event history', '<p>' + esc(d.event_history.label) + '</p>') +
     (d.sections.local_records ? card('Local records', '<p>' + esc(d.sections.local_records) + '</p>') : '') +
     (d.sections.sensitive_places ? card(d.sections.sensitive_places.label || 'No Second Amendment Zones',
@@ -1024,6 +1065,9 @@ export function renderPropertyHtml({
   .avm-row.is-unavailable { color:var(--muted); font-style:italic; }
   .avm-value { font-weight:700; }
   .avm-date { color:var(--muted); font-size:0.88rem; }
+  .agent-comp-cta { border-color:var(--accent); background:#f0f9ff; }
+  .agent-comp-btn { display:inline-block; background:var(--accent); color:#fff; font-weight:700; text-decoration:none; border-radius:8px; padding:11px 18px; font-size:0.98rem; }
+  .agent-comp-btn:hover { opacity:0.92; }
   .flag { background:var(--flag); }
   .disclaimer { color:var(--muted); }
   dl div { display:flex; gap:12px; padding:4px 0; }
@@ -1033,7 +1077,7 @@ export function renderPropertyHtml({
   ${LIGHTHOUSE_CSS}
   @media print {
     body { background:#fff; }
-    .search, header.site nav, #results, .paywall-form, .paywall-btn { display:none; }
+    .search, header.site nav, #results, .paywall-form, .paywall-btn, .agent-comp-cta { display:none; }
     .card, .tile { break-inside:avoid; border-color:#999; }
     .wrap { max-width:none; padding:0; }
   }
@@ -1126,7 +1170,7 @@ function sendJson(res, status, payload, extraHeaders = {}) {
   res.end(JSON.stringify(payload));
 }
 
-async function fetchSidecarReport(pin, { baseUrl, fetchImpl }) {
+export async function fetchSidecarReport(pin, { baseUrl, fetchImpl }) {
   const url = `${baseUrl}/api/property/report?pin=${encodeURIComponent(pin)}`;
   try {
     const response = await fetchImpl(url, {
