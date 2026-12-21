@@ -109,9 +109,14 @@ def init_posts_db(db_path: Any | None = None) -> None:
                 """CREATE TABLE IF NOT EXISTS news_post_sources (
                        post_id INTEGER REFERENCES news_posts(id),
                        guid TEXT,
+                       pub_ms INTEGER DEFAULT 0,
                        PRIMARY KEY (post_id, guid)
                    )"""
             )
+            try:
+                con.execute("ALTER TABLE news_post_sources ADD COLUMN pub_ms INTEGER DEFAULT 0")
+            except sqlite3.OperationalError:
+                pass
             con.commit()
         finally:
             con.close()
@@ -240,16 +245,76 @@ def get_post_by_slug(slug: str, db_path: Any | None = None) -> dict[str, Any] | 
         return None
 
 
+def _canonical_source_url(url: Any) -> str:
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        return raw.lower().rstrip("/")
+    host = parsed.netloc.lower().removeprefix("www.")
+    path = parsed.path.rstrip("/")
+    if not host:
+        return raw.lower().rstrip("/")
+    # Keep non-tracking query params so distinct articles on query-based URLs stay distinct.
+    q_parts = []
+    for part in (parsed.query or "").split("&"):
+        if not part:
+            continue
+        key = part.split("=", 1)[0].lower()
+        if key.startswith("utm_") or key in ("fbclid", "gclid", "oc", "ref", "guccounter", "mc_cid", "mc_eid"):
+            continue
+        q_parts.append(part)
+    q = ("?" + "&".join(sorted(q_parts))) if q_parts else ""
+    return f"{host}{path}{q}"
+
+
+def _merge_source_lists(
+    existing: list[dict[str, Any]], incoming: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Combine source dicts, deduplicating by canonical URL (or name when URL is empty)."""
+    merged: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    seen_names_no_url: set[str] = set()
+    for src in list(existing or []) + list(incoming or []):
+        if not isinstance(src, dict):
+            continue
+        name = str(src.get("name") or "").strip()
+        url = str(src.get("url") or "").strip()
+        if not name and not url:
+            continue
+        canon = _canonical_source_url(url)
+        if canon:
+            if canon in seen_urls:
+                continue
+            seen_urls.add(canon)
+        else:
+            key = name.lower()
+            if key in seen_names_no_url:
+                continue
+            seen_names_no_url.add(key)
+        merged.append({
+            "name": name or url,
+            "url": url,
+            "kind": str(src.get("kind") or "media"),
+        })
+    return merged
+
+
 def list_posts(
     *,
     status: str | None = "published",
     category: str | None = None,
     municipality: str | None = None,
     limit: int = 20,
+    collapse_updates: bool = False,
     db_path: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Posts newest first. Public lists pass status='published'.
-    Never raises."""
+    When collapse_updates=True, threaded UPDATE posts collapse with their
+    parent into ONE card carrying the latest update and the combined
+    unique source list. Never raises."""
     if not _db(db_path).exists():
         return []
     init_posts_db(db_path)
@@ -270,19 +335,47 @@ def list_posts(
     sql = "SELECT * FROM news_posts"
     if where:
         sql += " WHERE " + " AND ".join(where)
+    fetch_limit = min(limit * 4, 200) if collapse_updates else limit
     sql += " ORDER BY COALESCE(published_at, updated_at) DESC, id DESC LIMIT ?"
-    params.append(limit)
+    params.append(fetch_limit)
     try:
         con = sqlite3.connect(_db(db_path), timeout=10)
         try:
             con.row_factory = sqlite3.Row
             rows = con.execute(sql, params).fetchall()
-            return [_row_to_post(r) for r in rows]
+            posts = [_row_to_post(r) for r in rows]
         finally:
             con.close()
     except Exception as exc:
         log.warning("news_blog list_posts error: %s", exc)
         return []
+    if not collapse_updates:
+        return posts
+    # Collapse parent + child updates into one card per story thread,
+    # keeping the newest post in the thread and combining unique sources.
+    by_root: dict[int, list[dict[str, Any]]] = {}
+    order: list[int] = []
+    for p in posts:
+        root_id = int(p.get("parent_id") or p["id"])
+        if root_id not in by_root:
+            by_root[root_id] = []
+            order.append(root_id)
+        by_root[root_id].append(p)
+    collapsed: list[dict[str, Any]] = []
+    for root_id in order:
+        thread = by_root[root_id]
+        head = dict(thread[0])  # newest first from SQL ORDER BY
+        combined_sources: list[dict[str, Any]] = []
+        for member in reversed(thread):
+            combined_sources = _merge_source_lists(
+                combined_sources, member.get("sources") or []
+            )
+        if combined_sources:
+            head["sources"] = combined_sources
+        collapsed.append(head)
+        if len(collapsed) >= limit:
+            break
+    return collapsed
 
 
 def list_review_queue(db_path: Any | None = None) -> list[dict[str, Any]]:
@@ -360,18 +453,29 @@ def get_updates(post_id: int, db_path: Any | None = None) -> list[dict[str, Any]
         return []
 
 
-def attach_sources(post_id: int, guids: list[str], db_path: Any | None = None) -> None:
-    """Link source-item guids to a post. Never raises."""
+def attach_sources(
+    post_id: int,
+    guids: list[str],
+    db_path: Any | None = None,
+    pub_ms_by_guid: dict[str, int] | None = None,
+) -> None:
+    """Link source-item guids (and optional pub_ms) to a post. Never raises."""
     if not guids:
         return
     init_posts_db(db_path)
+    pub_map = pub_ms_by_guid or {}
     try:
         con = sqlite3.connect(_db(db_path), timeout=10)
         try:
             for g in guids:
+                sg = str(g)
+                pms = int(pub_map.get(sg) or 0)
                 con.execute(
-                    "INSERT OR IGNORE INTO news_post_sources (post_id, guid) VALUES (?, ?)",
-                    (int(post_id), str(g)),
+                    """INSERT INTO news_post_sources (post_id, guid, pub_ms)
+                       VALUES (?, ?, ?)
+                       ON CONFLICT(post_id, guid) DO UPDATE SET
+                       pub_ms = MAX(COALESCE(news_post_sources.pub_ms, 0), excluded.pub_ms)""",
+                    (int(post_id), sg, pms),
                 )
             con.commit()
         finally:
@@ -398,6 +502,132 @@ def get_post_sources(post_id: int, db_path: Any | None = None) -> list[str]:
     except Exception as exc:
         log.warning("news_blog get_post_sources error: %s", exc)
         return []
+
+
+def get_post_source_records(
+    post_id: int, db_path: Any | None = None,
+) -> dict[str, int]:
+    """Map of {guid: max_pub_ms} attached to a post and its published updates.
+    Never raises."""
+    if not _db(db_path).exists():
+        return {}
+    init_posts_db(db_path)
+    try:
+        con = sqlite3.connect(_db(db_path), timeout=10)
+        try:
+            rows = con.execute(
+                """SELECT nps.guid, COALESCE(nps.pub_ms, 0)
+                   FROM news_post_sources nps
+                   LEFT JOIN news_posts np ON np.id = nps.post_id
+                   WHERE nps.post_id = ?
+                      OR (np.parent_id = ? AND np.status = 'published')""",
+                (int(post_id), int(post_id)),
+            ).fetchall()
+            out: dict[str, int] = {}
+            for guid, pms in rows:
+                g = str(guid)
+                v = int(pms or 0)
+                if g not in out or v > out[g]:
+                    out[g] = v
+            return out
+        finally:
+            con.close()
+    except Exception as exc:
+        log.warning("news_blog get_post_source_records error: %s", exc)
+        return {}
+
+
+def find_post_by_source_guids(
+    guids: list[str], db_path: Any | None = None,
+) -> dict[str, Any] | None:
+    """Return the root published post already linked to any of `guids`.
+    Never raises."""
+    clean = [str(g) for g in (guids or []) if g]
+    if not clean or not _db(db_path).exists():
+        return None
+    init_posts_db(db_path)
+    placeholders = ",".join("?" for _ in clean)
+    try:
+        con = sqlite3.connect(_db(db_path), timeout=10)
+        try:
+            con.row_factory = sqlite3.Row
+            row = con.execute(
+                f"""SELECT np.* FROM news_post_sources nps
+                    JOIN news_posts np ON np.id = nps.post_id
+                    WHERE nps.guid IN ({placeholders}) AND np.status = 'published'
+                    ORDER BY COALESCE(np.published_at, np.updated_at) DESC, np.id DESC
+                    LIMIT 1""",
+                clean,
+            ).fetchone()
+            if not row:
+                return None
+            post = _row_to_post(row)
+            if post.get("parent_id"):
+                parent = con.execute(
+                    "SELECT * FROM news_posts WHERE id = ? AND status = 'published'",
+                    (int(post["parent_id"]),),
+                ).fetchone()
+                if parent:
+                    return _row_to_post(parent)
+            return post
+        finally:
+            con.close()
+    except Exception as exc:
+        log.warning("news_blog find_post_by_source_guids error: %s", exc)
+        return None
+
+
+def merge_post_sources(
+    post_id: int,
+    new_sources: list[dict[str, Any]],
+    guids: list[str] | None = None,
+    pub_ms_by_guid: dict[str, int] | None = None,
+    db_path: Any | None = None,
+) -> dict[str, Any] | None:
+    """Merge corroborating sources into an existing post without creating
+    a duplicate card. Returns the updated post dict, or None if not found."""
+    if not _db(db_path).exists():
+        return None
+    init_posts_db(db_path)
+    now = int(time.time())
+    try:
+        con = sqlite3.connect(_db(db_path), timeout=10)
+        try:
+            con.row_factory = sqlite3.Row
+            row = con.execute(
+                "SELECT * FROM news_posts WHERE id = ?", (int(post_id),)
+            ).fetchone()
+            if not row:
+                return None
+            post = _row_to_post(row)
+            merged = _merge_source_lists(post.get("sources") or [], new_sources or [])
+            con.execute(
+                "UPDATE news_posts SET sources_json = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(merged), now, int(post_id)),
+            )
+            pub_map = pub_ms_by_guid or {}
+            for g in guids or []:
+                if not g:
+                    continue
+                sg = str(g)
+                pms = int(pub_map.get(sg) or 0)
+                con.execute(
+                    """INSERT INTO news_post_sources (post_id, guid, pub_ms)
+                       VALUES (?, ?, ?)
+                       ON CONFLICT(post_id, guid) DO UPDATE SET
+                       pub_ms = MAX(COALESCE(news_post_sources.pub_ms, 0), excluded.pub_ms)""",
+                    (int(post_id), sg, pms),
+                )
+            con.commit()
+            updated = con.execute(
+                "SELECT * FROM news_posts WHERE id = ?", (int(post_id),)
+            ).fetchone()
+            return _row_to_post(updated) if updated else None
+        finally:
+            con.close()
+    except Exception as exc:
+        log.warning("news_blog merge_post_sources error: %s", exc)
+        return None
 
 
 def set_post_status(
@@ -571,10 +801,9 @@ def _visual_html(
 
 
 def _card_html(post: dict[str, Any]) -> str:
-    badge = '<span class="badge">Updated</span>' if post.get("is_update") else ""
     img = _visual_html(post, link_to_article=True)
     return f"""<article class="card">{img}
-<h2><a href="/news/{_esc(post["slug"])}">{_esc(post["headline"])}{badge}</a></h2>
+<h2><a href="/news/{_esc(post["slug"])}">{_esc(post["headline"])}</a></h2>
 <p class="meta">{_esc(post.get("dateline") or _fmt_date(post.get("published_at")))} · {_esc(post.get("category"))} · {_esc(post.get("municipality"))} · {len(post.get("sources") or [])} source(s)</p>
 <p class="dek">{_esc(post.get("dek"))}</p>
 </article>"""
@@ -604,7 +833,7 @@ def _body_html(body_md: str) -> str:
     """Minimal Markdown → HTML for writer output: paragraphs only.
     Dateline line is bolded; everything is escaped first."""
     _dateline = re.compile(
-        r"^[A-Z][A-Z .']+, (Jan\.|Feb\.|Mar\.|Apr\.|May|Jun\.|Jul\.|Aug\.|Sep\.|Sept\.|Oct\.|Nov\.|Dec\.) \d{1,2}, \d{4} —"
+        r"^[A-Z][A-Z .'-]+(?:,\s*[A-Z][A-Za-z. ]+)?, (Jan\.|Feb\.|Mar\.|Apr\.|May|Jun\.|Jul\.|Aug\.|Sep\.|Sept\.|Oct\.|Nov\.|Dec\.) \d{1,2}, \d{4} —"
     )
     out: list[str] = []
     for para in re.split(r"\n\s*\n", (body_md or "").strip()):
@@ -694,7 +923,8 @@ def render_rss(posts: list[dict[str, Any]], *, base_url: str = "https://capemayd
 @router.get("/news", response_class=HTMLResponse)
 def news_list(category: str | None = None, municipality: str | None = None):
     posts = list_posts(status="published", category=category,
-                       municipality=municipality, limit=20)
+                       municipality=municipality, limit=20,
+                       collapse_updates=True)
     return HTMLResponse(render_list_html(posts, category=category,
                                          municipality=municipality, title="News"))
 
