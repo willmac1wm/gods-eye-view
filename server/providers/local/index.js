@@ -45,6 +45,11 @@ import { installMediaSubmissionRoutes } from './mediaSubmission.js';
 import { installPropertyRoutes } from './propertyPage.js';
 import { installBroadcastRoutes } from './broadcastPage.js';
 import { installHomeRoutes } from './homePage.js';
+import { installIntakeRoutes } from './intake.js';
+import { installPropertyReportRoutes } from './propertyReportPage.js';
+import { installContractorRequestRoutes } from './contractorRequestPage.js';
+import { installPropertyManagementRoutes } from './propertyManagementPage.js';
+import { installEmergencyPreparednessRoutes } from './emergencyPreparednessPage.js';
 import { installFeedbackRoutes } from './feedback.js';
 import { installAuthRoutes } from './auth.js';
 import { installWatchRoutes } from './watchList.js';
@@ -879,9 +884,28 @@ export function localAwarenessProxy() {
     // completed AI pattern pass (8 AM / 8 PM); the install also runs
     // the composer tick that publishes new editions.
     installBroadcastRoutes(server);
-    // Home (/home): the explainer front door — AM/PM report cards,
-    // sign-in, and the link onward to the live map.
+    // Home (/home): the landing front door — live-map hero, AM/PM report cards,
+    // five service summaries, and member sign-in.
     installHomeRoutes(server);
+    // Shared intake spine (/intake, /api/intake) and the four standalone
+    // service pages (/property-report, /contractor-request,
+    // /property-management, /emergency-preparedness).
+    installIntakeRoutes(server);
+    installPropertyReportRoutes(server);
+    installContractorRequestRoutes(server);
+    installPropertyManagementRoutes(server);
+    installEmergencyPreparednessRoutes(server, {
+      getAlerts: fetchSidecarAlerts,
+      getNews: fetchSidecarNews,
+      getNwsAlerts: async () => {
+        try {
+          const env = await LOCAL_SOURCES['nws-alerts'].get();
+          return Array.isArray(env?.features) ? env.features : [];
+        } catch {
+          return [];
+        }
+      },
+    });
     // Public feedback & votes board (/feedback) — reviewed-before-public.
     installFeedbackRoutes(server);
     installAuthRoutes(server);

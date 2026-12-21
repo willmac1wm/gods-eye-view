@@ -5,7 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { createBroadcastStore } from './dailyBroadcast.js';
-import { createHomePageHandler, renderHomeHtml } from './homePage.js';
+import {
+  HOME_CLIENT_JS,
+  createHomePageHandler,
+  renderHomeHtml,
+} from './homePage.js';
 import { lighthouseMarkSvg } from './lighthouseMark.js';
 
 const MORNING = {
@@ -18,6 +22,19 @@ const MORNING = {
   recap: [],
   ahead: [],
   provenance: { model: 'gemini-3.5-flash-lite', notes: 2, costUsd: 0.01 },
+  label: 'AI label',
+};
+
+const EVENING = {
+  id: 'bcast-2',
+  kind: 'evening',
+  passAt: '2026-12-16T01:00:00.000Z',
+  generatedAt: '2026-12-16T01:05:00.000Z',
+  headline: 'Quiet evening along the barrier islands',
+  deck: 'Light winds and normal tides through dusk.',
+  recap: [],
+  ahead: [],
+  provenance: { model: 'gemini-3.5-flash-lite', notes: 1, costUsd: 0.01 },
   label: 'AI label',
 };
 
@@ -56,29 +73,50 @@ test('the lighthouse mark has rotating beams and a reduced-motion stop', () => {
   assert.match(svg, /lh-lamp/);
 });
 
-test('home renders the explainer, sign-in and the map link', () => {
+test('home renders the live-map hero, five service summaries, sign-in and AM/PM cards', () => {
   const html = renderHomeHtml({ editions: [] });
   assert.match(html, /Cape May County, live\./);
   assert.match(html, /Open the Live Map/);
+  assert.match(html, /id="hero-incident-count"[^>]*hidden/);
+  assert.match(html, /id="hero-happening-now"/);
   assert.match(html, /href="\/login"/);
   assert.match(html, /AM Report/);
   assert.match(html, /PM Report/);
   // No editions yet: both cards say when the first one lands.
   assert.match(html, /No morning edition yet/);
   assert.match(html, /No evening edition yet/);
-  // The brand in the top left goes home, beams included.
+  // All five service summaries link to their full service pages.
+  assert.match(html, /href="\/dispatch"/);
+  assert.match(html, /href="\/property-report"/);
+  assert.match(html, /href="\/contractor-request"/);
+  assert.match(html, /href="\/property-management"/);
+  assert.match(html, /href="\/emergency-preparedness"/);
+  // Light page: no Cesium or Leaflet embedded.
+  assert.doesNotMatch(html, /cesium|leaflet/i);
+  // Artwork slots and lighthouse mark.
+  assert.match(html, /ARTWORK SLOT: home-hero/);
   assert.match(html, /<a class="brand" href="\/home">/);
   assert.match(html, /lh-beams/);
   assert.match(html, /@keyframes lh-spin/);
   assert.match(html, /prefers-reduced-motion/);
 });
 
-test('home shows the latest morning edition and links its broadcast', () => {
-  const html = renderHomeHtml({ editions: [MORNING] });
+test('home shows the latest morning edition and links recent recap editions in Daily Brief', () => {
+  const html = renderHomeHtml({ editions: [MORNING, EVENING] });
   assert.match(html, /Bay breeze held the coast warmer overnight/);
+  assert.match(html, /Quiet evening along the barrier islands/);
   assert.match(html, /\/dispatch\?edition=bcast-1/);
+  assert.match(html, /\/dispatch\?edition=bcast-2/);
   assert.doesNotMatch(html, /No morning edition yet/);
-  assert.match(html, /No evening edition yet/);
+  assert.doesNotMatch(html, /No evening edition yet/);
+});
+
+test('home client script fetches /api/auth/me and /api/firewire/incidents and filters out cleared incidents', () => {
+  assert.match(HOME_CLIENT_JS, /\/api\/auth\/me/);
+  assert.match(HOME_CLIENT_JS, /\/api\/firewire\/incidents/);
+  assert.match(HOME_CLIENT_JS, /cleared/);
+  assert.match(HOME_CLIENT_JS, /hero-incident-count/);
+  assert.match(HOME_CLIENT_JS, /hero-happening-now/);
 });
 
 test('the handler serves /home and /home/app.js only', async () => {
@@ -92,6 +130,7 @@ test('the handler serves /home and /home/app.js only', async () => {
   const js = res();
   assert.equal(await handler(req('/home/app.js'), js), true);
   assert.match(js.body, /\/api\/auth\/me/);
+  assert.match(js.body, /\/api\/firewire\/incidents/);
   assert.equal(await handler(req('/broadcast'), res()), false);
   const post = res();
   assert.equal(await handler(req('/home', { method: 'POST' }), post), true);
