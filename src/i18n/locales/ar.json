@@ -4050,5 +4050,6 @@
   "Land Character 2025": "طابع الأرض 2025",
   "Land Change 2017–2025": "تغيير الأرض 2017–2025",
   "County bird sightings and notable birds layer": "مشاهدات الطيور في المقاطعة وطبقة الطيور البارزة",
-  "NOT CONFIGURED": "غير مُهيّأ"
+  "NOT CONFIGURED": "غير مُهيّأ",
+  "Ship {index} of {count} here. Click again for the next.": "السفينة {index} من {count} هنا. انقر مرة أخرى للانتقال إلى التالية."
 }

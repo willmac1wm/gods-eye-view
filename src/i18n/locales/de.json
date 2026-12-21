@@ -3746,5 +3746,6 @@
   "Land Character 2025": "Landcharakter 2025",
   "Land Change 2017–2025": "Landänderung 2017–2025",
   "County bird sightings and notable birds layer": "Vogelsichtungen im Landkreis und Ebene für besondere Vogelarten",
-  "NOT CONFIGURED": "NICHT KONFIGURIERT"
+  "NOT CONFIGURED": "NICHT KONFIGURIERT",
+  "Ship {index} of {count} here. Click again for the next.": "Schiff {index} von {count} hier. Erneut klicken für das nächste."
 }

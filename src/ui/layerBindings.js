@@ -196,6 +196,16 @@ export class LayerBindings {
       });
       this._weatherShellModules.push(layer);
     }
+    // Fleet Tracker: a ship picked in its list frames its circle through the
+    // same navigation authority.
+    const fleet = this._dataManager?.layers?.get('fleet-tracker')?.module;
+    if (typeof fleet?.attachShellServices === 'function') {
+      fleet.attachShellServices({
+        runNavigation: (navigate) =>
+          this.runImmediateNavigation('vessel', navigate),
+      });
+      this._weatherShellModules.push(fleet);
+    }
     // Active Fires drapes its far-zoom heatmap on the same imagery host.
     const fires = this._dataManager?.layers?.get('local-firms')?.module;
     if (typeof fires?.attachShellServices === 'function') {

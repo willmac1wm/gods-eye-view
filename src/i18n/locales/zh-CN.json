@@ -3670,5 +3670,6 @@
   "Land Character 2025": "土地特征 2025",
   "Land Change 2017–2025": "土地变化 2017–2025",
   "County bird sightings and notable birds layer": "县内观鸟记录及值得关注的鸟类图层",
-  "NOT CONFIGURED": "未配置"
+  "NOT CONFIGURED": "未配置",
+  "Ship {index} of {count} here. Click again for the next.": "此处第 {index} 艘，共 {count} 艘。再次点击查看下一艘。"
 }

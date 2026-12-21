@@ -3822,5 +3822,6 @@
   "Land Character 2025": "Carácter del suelo 2025",
   "Land Change 2017–2025": "Cambio del suelo 2017–2025",
   "County bird sightings and notable birds layer": "Avistamientos de aves del condado y capa de aves destacadas",
-  "NOT CONFIGURED": "NO CONFIGURADO"
+  "NOT CONFIGURED": "NO CONFIGURADO",
+  "Ship {index} of {count} here. Click again for the next.": "Buque {index} de {count} aquí. Haz clic de nuevo para ver el siguiente."
 }
