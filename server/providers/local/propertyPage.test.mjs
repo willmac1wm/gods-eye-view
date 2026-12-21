@@ -6,6 +6,7 @@ import {
   STILL_NEEDED_HEADING,
   createPropertyPageHandler,
   renderEnrichmentCardHtml,
+  renderEstimatesPanelHtml,
   renderPropertyHtml,
   renderPropertyJs,
   renderPropertyReportMarkup,
@@ -986,4 +987,280 @@ test('createStripeCheckoutSession rejects missing Stripe key without making any 
   assert.equal(result.ok, false);
   assert.equal(result.error, 'stripe_not_configured');
   assert.equal(called, false);
+});
+
+// --- Stage 3 estimates panel: SSR HTML, JSON, empty set, small sample, AVM -
+
+const SAMPLE_COMP_SALES = [
+  {
+    pin: '0504_94_1',
+    address: '102 COUNTY RD',
+    town: 'DENNIS TWP',
+    prop_class: '2',
+    price: 260_000,
+    date: '2022-04-10',
+    distance_m: 110,
+  },
+  {
+    pin: '0504_94_2',
+    address: '118 COUNTY RD',
+    town: 'DENNIS TWP',
+    prop_class: '2',
+    price: 340_000,
+    date: '2023-08-19',
+    distance_m: 240,
+  },
+  {
+    pin: '0504_94_3',
+    address: '144 COUNTY RD',
+    town: 'DENNIS TWP',
+    prop_class: '2',
+    price: 390_000,
+    date: '2024-03-02',
+    distance_m: 410,
+  },
+  {
+    pin: '0504_94_4',
+    address: '160 COUNTY RD',
+    town: 'DENNIS TWP',
+    prop_class: '2',
+    price: 510_000,
+    date: '2025-07-22',
+    distance_m: 690,
+  },
+];
+
+test('Stage 3 (c): rendered panel HTML contains both figures with names, plain-English formulas, honesty language, and comp listings directly beneath', () => {
+  // Prices: [260k, 340k, 390k, 510k] -> median = (340k+390k)/2 = 365k; mean = 1,500k/4 = 375k
+  const fixture = makeFixtureReport({ pin: '0504_94_6' });
+  fixture.sections.nearby_sales = {
+    label: 'Verified comparable sales \u2014 the set, not a valuation',
+    note: "Arm's-length sales recorded in the same MOD-IV extract, nearest first; nominal transfers ($100 or less) are excluded. A set of nearby sales is evidence to weigh, not an appraisal of this parcel.",
+    radius_m: 1200,
+    nominal_price_max: 100,
+    sales: SAMPLE_COMP_SALES,
+  };
+
+  const html = renderPropertyReportMarkup(fixture, {
+    unlocked: false,
+    env: CONFIGURED_ENV,
+  });
+
+  // Existing label and stance preserved.
+  assert.ok(
+    html.includes('Verified comparable sales \u2014 the set, not a valuation'),
+  );
+  // Honesty language covers the whole panel including the new figures.
+  assert.match(html, /a statistic of the recorded sales set/i);
+  assert.match(html, /not an appraisal or valuation/i);
+
+  // Both figures rendered with their names and computed values.
+  assert.ok(html.includes('Median sale price'));
+  assert.ok(html.includes('data-estimate-stat="median">$365,000</strong>'));
+  assert.ok(html.includes('Average (mean) sale price'));
+  assert.ok(html.includes('data-estimate-stat="mean">$375,000</strong>'));
+
+  // Plain-English formulas reflect actual N=4 and radius 1,200 m.
+  assert.ok(
+    html.includes(
+      'Median of the 4 arm&#39;s-length sales within 1,200 m shown below; nominal transfers ($100 or less) excluded.',
+    ),
+  );
+  assert.ok(
+    html.includes(
+      'Average (mean) of the 4 arm&#39;s-length sales within 1,200 m shown below; nominal transfers ($100 or less) excluded.',
+    ),
+  );
+
+  // Comp listings sit directly beneath the figures so the math is auditable.
+  const figuresEndIdx = html.indexOf('data-estimate-stat="mean"');
+  const compListIdx = html.indexOf('class="comp-sales-list"');
+  const avmSectionIdx = html.indexOf('data-avm-section="true"');
+  assert.ok(figuresEndIdx > 0 && compListIdx > figuresEndIdx);
+  assert.ok(avmSectionIdx > compListIdx);
+  for (const comp of SAMPLE_COMP_SALES) {
+    assert.ok(
+      html.includes(comp.address),
+      `comp listing missing ${comp.address}`,
+    );
+  }
+
+  // Default Redfin row appears as labeled unavailable with no fabricated value.
+  assert.ok(html.includes('Redfin estimate \u2014 not available'));
+
+  // Stage 2 paywall guarantee remains intact on locked view.
+  assert.ok(!html.includes('MACOMBER'));
+  assert.ok(!html.includes('3882'));
+});
+
+test('Stage 3 (d): empty comp set renders NO figure and an honest insufficient-sales note', () => {
+  const html = renderEstimatesPanelHtml({
+    label: 'Verified comparable sales \u2014 the set, not a valuation',
+    note: '',
+    radius_m: 1200,
+    nominal_price_max: 100,
+    sales: [],
+  });
+
+  assert.ok(html.includes('data-estimates-state="empty"'));
+  assert.match(html, /Not enough recorded nearby sales within 1,200 m/i);
+  assert.ok(!html.includes('data-estimate-stat="median"'));
+  assert.ok(!html.includes('data-estimate-stat="mean"'));
+  assert.ok(!html.includes('Median sale price'));
+  assert.ok(!html.includes('Average (mean) sale price'));
+  // Ensure the empty-set callout itself contains no dollar amounts.
+  const emptyMatch = html.match(
+    /<div class="estimates-empty"[^>]*>([\s\S]*?)<\/div>/,
+  );
+  assert.ok(emptyMatch, 'expected .estimates-empty block');
+  assert.ok(
+    !/\$/.test(emptyMatch[1]),
+    'empty-set panel block must not contain a dollar figure',
+  );
+  // Honesty language still covers the panel.
+  assert.match(html, /a statistic of the recorded sales set/i);
+});
+
+test('Stage 3: 1-2 comp sales render computed figures with a plain small-sample caveat', () => {
+  const oneSaleHtml = renderEstimatesPanelHtml({
+    label: 'Verified comparable sales \u2014 the set, not a valuation',
+    radius_m: 1200,
+    nominal_price_max: 100,
+    sales: [SAMPLE_COMP_SALES[0]],
+  });
+  assert.ok(oneSaleHtml.includes('data-estimates-state="small-sample"'));
+  assert.ok(
+    oneSaleHtml.includes('data-estimate-stat="median">$260,000</strong>'),
+  );
+  assert.ok(
+    oneSaleHtml.includes('data-estimate-stat="mean">$260,000</strong>'),
+  );
+  assert.match(oneSaleHtml, /Small-sample caveat: only 1 recorded/);
+
+  const twoSaleHtml = renderEstimatesPanelHtml({
+    label: 'Verified comparable sales \u2014 the set, not a valuation',
+    radius_m: 1200,
+    nominal_price_max: 100,
+    sales: SAMPLE_COMP_SALES.slice(0, 2),
+  });
+  assert.ok(twoSaleHtml.includes('data-estimates-state="small-sample"'));
+  assert.ok(
+    twoSaleHtml.includes('data-estimate-stat="median">$300,000</strong>'),
+  );
+  assert.ok(
+    twoSaleHtml.includes('data-estimate-stat="mean">$300,000</strong>'),
+  );
+  assert.match(twoSaleHtml, /Small-sample caveat: only 2 recorded/);
+});
+
+test('Stage 3 (e): HTTP handler renders permitted mocked AVM row with source + retrieval date and blocked/terms-denied rows as labeled unavailable', async () => {
+  const fixture = makeFixtureReport({ pin: '0504_94_6' });
+  fixture.sections.nearby_sales = {
+    label: 'Verified comparable sales \u2014 the set, not a valuation',
+    note: '',
+    radius_m: 1200,
+    nominal_price_max: 100,
+    sales: SAMPLE_COMP_SALES,
+  };
+
+  let permittedCalls = 0;
+  const adapters = [
+    {
+      id: 'permitted_avm',
+      name: 'Civic AVM',
+      accessPermitted: true,
+      async fetchEstimate(parcel, { fetchImpl }) {
+        permittedCalls += 1;
+        const r = await fetchImpl(
+          `https://civic-avm.example.test/${parcel.pin}`,
+        );
+        const body = await r.json();
+        return { value: body.value };
+      },
+    },
+    {
+      id: 'blocked_avm',
+      name: 'BlockedAVM',
+      accessPermitted: true,
+      async fetchEstimate() {
+        const err = new Error('HTTP 403');
+        err.status = 403;
+        throw err;
+      },
+    },
+    {
+      id: 'redfin',
+      name: 'Redfin',
+      accessPermitted: false,
+      unavailableReason: 'Prohibited by Terms of Use and robots.txt',
+      async fetchEstimate() {
+        throw new Error('Must never be invoked for terms-denied source');
+      },
+    },
+  ];
+
+  const fixedNow = () => Date.parse('2026-12-21T18:00:00Z');
+  const handle = createPropertyPageHandler({
+    env: CONFIGURED_ENV,
+    now: fixedNow,
+    sidecarFetch: async () => jsonResponse(fixture),
+    avmAdapters: adapters,
+    avmFetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ value: 412_500 }),
+    }),
+  });
+
+  // SSR HTML check
+  const pageRes = res();
+  assert.equal(await handle(req('/property?pin=0504_94_6'), pageRes), true);
+  assert.equal(pageRes.status, 200);
+  assert.equal(permittedCalls, 1);
+
+  assert.ok(pageRes.body.includes('Civic AVM estimate'));
+  assert.ok(pageRes.body.includes('$412,500'));
+  assert.ok(pageRes.body.includes('Retrieved 2026-12-21'));
+  assert.ok(pageRes.body.includes('BlockedAVM estimate \u2014 not available'));
+  assert.ok(pageRes.body.includes('Redfin estimate \u2014 not available'));
+  assert.ok(
+    pageRes.body.includes(
+      'data-avm-source="blocked_avm" data-avm-status="blocked"',
+    ),
+  );
+  assert.ok(
+    pageRes.body.includes(
+      'data-avm-source="redfin" data-avm-status="terms_denied"',
+    ),
+  );
+
+  // API JSON check hits the polite single-parcel cache (still 1 fetch call).
+  const apiRes = res();
+  assert.equal(
+    await handle(req('/api/property/report?pin=0504_94_6'), apiRes),
+    true,
+  );
+  assert.equal(apiRes.status, 200);
+  assert.equal(permittedCalls, 1);
+  const parsed = JSON.parse(apiRes.body);
+  assert.equal(parsed.sections.estimates.our_figures.median, 365_000);
+  assert.equal(parsed.sections.estimates.our_figures.mean, 375_000);
+  assert.equal(parsed.sections.estimates.third_party[0].value, 412_500);
+  assert.equal(
+    parsed.sections.estimates.third_party[0].retrievedDate,
+    '2026-12-21',
+  );
+  assert.equal(parsed.sections.estimates.third_party[1].value, null);
+  assert.equal(parsed.sections.estimates.third_party[1].status, 'blocked');
+  assert.equal(parsed.sections.estimates.third_party[2].value, null);
+  assert.equal(parsed.sections.estimates.third_party[2].status, 'terms_denied');
+});
+
+test('Stage 3: client script /property/app.js renders estimates panel and honesty language', () => {
+  const js = renderPropertyJs();
+  assert.ok(js.includes('renderEstimatesPanel'));
+  assert.ok(js.includes('Median sale price'));
+  assert.ok(js.includes('Average (mean) sale price'));
+  assert.ok(js.includes('Third-party automated estimates'));
+  assert.ok(js.includes('a statistic of the recorded sales set'));
 });

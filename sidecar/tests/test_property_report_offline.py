@@ -414,7 +414,10 @@ def test_report_nearby_sales_excludes_nominal_and_far(tmp_path, monkeypatch):
     ]
     _fixture_flood(tmp_path, monkeypatch, rows)
     a = pr.report("0504_1_1", fetch_json=lambda url: {"features": []})
-    sales = a["sections"]["nearby_sales"]["sales"]
+    nearby = a["sections"]["nearby_sales"]
+    assert nearby["radius_m"] == 1200
+    assert nearby["nominal_price_max"] == 100
+    sales = nearby["sales"]
     assert [s["address"] for s in sales] == ["3 TARGET ST"]
     assert sales[0]["price"] == 320000
     assert sales[0]["date"] == "2015-06-30"

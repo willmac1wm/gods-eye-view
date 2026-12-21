@@ -236,11 +236,15 @@ def lot_acres(row: dict[str, Any]) -> tuple[float | None, str | None]:
     return None, None
 
 
+NEARBY_SALES_LIMIT = 8
+NEARBY_SALES_RADIUS_M = 1200.0
+
+
 def _nearby_sales(
     con: sqlite3.Connection,
     row: dict[str, Any],
-    limit: int = 8,
-    radius_m: float = 1200.0,
+    limit: int = NEARBY_SALES_LIMIT,
+    radius_m: float = NEARBY_SALES_RADIUS_M,
 ) -> list[dict[str, Any]]:
     """Arm's-length sales near a parcel, from the same store extract.
 
@@ -1018,6 +1022,8 @@ def report(
                     "less) are excluded. A set of nearby sales is "
                     "evidence to weigh, not an appraisal of this parcel."
                 ),
+                "radius_m": int(NEARBY_SALES_RADIUS_M),
+                "nominal_price_max": int(NOMINAL_PRICE_MAX),
                 "sales": sales,
             },
             "sensitive_places": _sensitive_places(lat, lon),
