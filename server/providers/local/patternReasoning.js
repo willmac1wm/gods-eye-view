@@ -49,21 +49,26 @@
  * every test still passes. NO live Gemini call happens unless a pass is
  * due, enabled, keyed and under every cap.
  *
- * Self-repair (Dec 18, 2026): a scheduled pass that is REFUSED by
- * Gemini (HTTP 429/503 — the Dec 17, 2026 evening slot died on a
- * single 429 when the configured model's per-day free-tier bucket
- * was empty, and a one-shot manual retry 2.5 h later hit the same
- * wall) no longer ends the slot. The scheduler retries the primary
+ * Self-repair (Dec 18, 2026; parse failures added Dec 21, 2026):
+ * a scheduled pass that is REFUSED by Gemini (HTTP 429/503 — the
+ * Dec 17, 2026 evening slot died on a single 429 when the configured
+ * model's per-day free-tier bucket was empty, and a one-shot manual
+ * retry 2.5 h later hit the same wall) OR whose completed reply
+ * cannot be parsed as JSON ("reply was not JSON" — the Dec 18, 2026
+ * 8:00 AM slot spent $0.1051 and dropped its reply as non-JSON,
+ * leaving no Morning edition until a manual pass succeeded 30 min
+ * later) no longer ends the slot. The scheduler retries the primary
  * model with backoff inside a bounded window after the slot, then
  * makes ONE attempt on a fallback model (GEMINI_PATTERN_FALLBACK_
  * MODEL — quotas are per model, so one model's empty bucket is
- * usually not the other's), and only when every attempt is refused
- * posts one flag to the Dispatch Slack channel (inert unless a bot
- * token is configured) and lets the /dispatch failure notice stand.
- * Every attempt is recorded in the pattern store with the model it
- * used. The daily dollar cap binds across all attempts combined —
+ * usually not the other's), and only when every attempt fails posts
+ * one flag to the Dispatch Slack channel (inert unless a bot token
+ * is configured) and lets the /dispatch failure notice stand. Every
+ * attempt is recorded in the pattern store with the model it used.
+ * A pass that parses fine and legitimately yields 0 notes is NOT
+ * retried. The daily dollar cap binds across all attempts combined —
  * each attempt re-checks the same metering the first one did, and a
- * budget refusal stops the ladder like any non-refusal outcome.
+ * budget refusal stops the ladder like any non-retryable outcome.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -93,6 +98,9 @@ function parseRetryDelaysMs(raw) {
     : [...PATTERN_RETRY_DELAYS_MS_DEFAULT];
 }
 
+export const PATTERN_PARSE_FAILURE_REASON = 'reply-not-json';
+const PARSE_FAILURE_DROP_REASON = 'reply was not JSON';
+
 /**
  * Is this pass result a Gemini refusal the self-repair ladder may
  * retry? Only the two transient/quota statuses: 429 (rate limit /
@@ -102,6 +110,32 @@ function parseRetryDelaysMs(raw) {
  */
 export function isRetryableRefusal(result) {
   return /^gemini-http-(429|503)$/.test(String(result?.reason || ''));
+}
+
+/**
+ * Did a completed pass fail because the model's reply could not be
+ * parsed as JSON ("reply was not JSON")? A pass that parsed fine and
+ * legitimately yielded 0 notes — or whose notes were dropped for
+ * citation/weekday validation — is NOT a parse failure.
+ */
+export function isParseFailure(result) {
+  if (!result || typeof result !== 'object') return false;
+  if (result.reason === PATTERN_PARSE_FAILURE_REASON) return true;
+  if (Array.isArray(result.notes) && result.notes.length > 0) return false;
+  const dropped = Array.isArray(result.dropped) ? result.dropped : [];
+  return dropped.some((d) => d?.reason === PARSE_FAILURE_DROP_REASON);
+}
+
+/**
+ * Should the scheduled-pass self-repair ladder retry this outcome?
+ * Covers both transient Gemini refusals (HTTP 429/503) and completed
+ * passes whose model reply failed JSON parsing ("reply was not JSON").
+ * Everything else — a valid-JSON pass (including 0 notes), the daily
+ * cap, the shared LLM budget, a config refusal, a timeout, or any
+ * other HTTP/runtime failure — ends the ladder immediately.
+ */
+export function isRetryablePassFailure(result) {
+  return isRetryableRefusal(result) || isParseFailure(result);
 }
 
 export const PATTERN_MODEL_DEFAULT = 'gemini-4-carbon';
@@ -1588,7 +1622,7 @@ export function parsePatternNotes(text, evidence, { now = null } = {}) {
         .replace(/\s*```$/, ''),
     );
   } catch {
-    return { notes: [], dropped: [{ reason: 'reply was not JSON' }] };
+    return { notes: [], dropped: [{ reason: PARSE_FAILURE_DROP_REASON }] };
   }
   const rawNotes = Array.isArray(parsed?.notes) ? parsed.notes : [];
   const notes = [];
@@ -2000,9 +2034,13 @@ export async function postSlackPassFailure({
   const channel =
     String(env.GEV_PATTERN_SLACK_CHANNEL || '').trim() ||
     PATTERN_SLACK_CHANNEL_DEFAULT;
+  const outcome =
+    reason === PATTERN_PARSE_FAILURE_REASON
+      ? `returned unparseable output (${reason})`
+      : `was refused by the AI service (${reason})`;
   const text =
     `Cape May Dispatch: the ${slackSlotFormat.format(new Date(slotMs))} ET pattern pass ` +
-    `was refused by the AI service (${reason}) after ${attempts} attempt${attempts === 1 ? '' : 's'}` +
+    `${outcome} after ${attempts} attempt${attempts === 1 ? '' : 's'}` +
     (fallbackModel
       ? `, including one on the fallback model ${fallbackModel}`
       : '') +
@@ -2172,20 +2210,29 @@ export function createPatternReasoning({
           timer.unref?.();
         }),
       ]);
+      const parseFailed = isParseFailure(result);
+      const attemptRan = Boolean(result?.ran) && !parseFailed;
+      const attemptReason = attemptRan
+        ? null
+        : parseFailed
+          ? PATTERN_PARSE_FAILURE_REASON
+          : result?.reason || 'unknown';
       const attempt = store.recordAttempt({
         at: forSlot ?? now,
-        ran: Boolean(result?.ran),
-        reason: result?.ran ? null : result?.reason || 'unknown',
+        ran: attemptRan,
+        reason: attemptReason,
         error: result?.error || null,
         notes: Array.isArray(result?.notes) ? result.notes.length : null,
         model: model || patternConfig(env).model,
       });
-      if (!result?.ran)
+      if (!attemptRan)
         console.warn(
-          `[PatternReasoning] scheduled pass did not run: ${attempt.reason}` +
+          `[PatternReasoning] scheduled pass ${parseFailed ? 'failed to parse' : 'did not run'}: ${attempt.reason}` +
             (attempt.error ? ` (${attempt.error})` : ''),
         );
-      return result;
+      return parseFailed
+        ? { ...result, reason: PATTERN_PARSE_FAILURE_REASON }
+        : result;
     } catch (error) {
       // runPatternPass never throws by contract; this is the belt to
       // its braces — a scheduler-level failure is recorded too.
@@ -2214,17 +2261,19 @@ export function createPatternReasoning({
     });
 
   /**
-   * One scheduled slot, self-repairing (Dec 18, 2026). The first
-   * attempt runs on the primary model; while the outcome is a
-   * retryable refusal (Gemini 429/503) the ladder retries the
-   * primary on the configured backoff, then makes ONE attempt on
-   * the fallback model, and only when the ladder is exhausted
-   * posts the Slack flag and returns the refusal — the /dispatch
-   * failure notice the composer derives from the attempt record
-   * stands. Any other outcome (a completed pass, the daily cap,
-   * the shared budget, a timeout, a config refusal) ends the
-   * ladder immediately: those are not refusals a retry can cure,
-   * and the budget ones must stop the slot, not spend around it.
+   * One scheduled slot, self-repairing (Dec 18, 2026; parse failures
+   * added Dec 21, 2026). The first attempt runs on the primary model;
+   * while the outcome is a retryable failure (Gemini 429/503 refusal
+   * or a completed pass whose reply was not valid JSON) the ladder
+   * retries the primary on the configured backoff, then makes ONE
+   * attempt on the fallback model, and only when the ladder is
+   * exhausted posts the Slack flag and returns the last outcome —
+   * the /dispatch failure notice derived from the store stands. Any
+   * other outcome (a completed pass with valid JSON, including 0
+   * notes; the daily cap; the shared budget; a timeout; a config
+   * refusal; a non-retryable HTTP error) ends the ladder immediately:
+   * those are not failures a retry can cure, and the budget ones must
+   * stop the slot, not spend around it.
    *
    * Every attempt goes through runScheduledPass, so every attempt
    * is recorded against the SLOT (forSlot) with the model it used,
@@ -2242,14 +2291,14 @@ export function createPatternReasoning({
     let attempts = 0;
     let result = await runScheduledPass(firstNow, { forSlot: slotMs });
     attempts += 1;
-    if (result?.ran || !isRetryableRefusal(result)) return result;
+    if (!isRetryablePassFailure(result)) return result;
     for (const delay of config.retryDelaysMs) {
       if (Date.now() + delay >= nextSlot) return result;
       await retrySleep(delay);
       if (Date.now() >= nextSlot) return result;
       result = await runScheduledPass(Date.now(), { forSlot: slotMs });
       attempts += 1;
-      if (result?.ran || !isRetryableRefusal(result)) return result;
+      if (!isRetryablePassFailure(result)) return result;
     }
     let fallbackTried = false;
     if (config.fallbackModel && config.fallbackModel !== config.model) {
@@ -2260,23 +2309,30 @@ export function createPatternReasoning({
         model: config.fallbackModel,
       });
       attempts += 1;
-      if (result?.ran || !isRetryableRefusal(result)) return result;
+      if (!isRetryablePassFailure(result)) return result;
     }
+    const failureReason = isParseFailure(result)
+      ? PATTERN_PARSE_FAILURE_REASON
+      : result?.reason || 'unknown';
     const flag = await postSlackPassFailure({
       env,
       fetchImpl: state.deps.slackFetch,
       slotMs,
-      reason: result?.reason || 'unknown',
+      reason: failureReason,
       attempts,
       fallbackModel: fallbackTried ? config.fallbackModel : null,
     });
+    const outcomeWord =
+      failureReason === PATTERN_PARSE_FAILURE_REASON
+        ? 'unparseable'
+        : 'refused';
     if (flag.posted)
       console.warn(
-        `[PatternReasoning] slot ${new Date(slotMs).toISOString()} refused on all ${attempts} attempt(s); flagged in Slack (${flag.channel}).`,
+        `[PatternReasoning] slot ${new Date(slotMs).toISOString()} ${outcomeWord} on all ${attempts} attempt(s); flagged in Slack (${flag.channel}).`,
       );
     else
       console.warn(
-        `[PatternReasoning] slot ${new Date(slotMs).toISOString()} refused on all ${attempts} attempt(s); Slack flag not posted (${flag.reason}).`,
+        `[PatternReasoning] slot ${new Date(slotMs).toISOString()} ${outcomeWord} on all ${attempts} attempt(s); Slack flag not posted (${flag.reason}).`,
       );
     return result;
   }
