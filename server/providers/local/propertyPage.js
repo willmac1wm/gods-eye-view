@@ -23,6 +23,14 @@ import { readRequestBodyCapped } from '../common/request.js';
 import { resolveSidecarUrl } from '../sidecar.js';
 import { LIGHTHOUSE_CSS, lighthouseMarkSvg } from './lighthouseMark.js';
 import {
+  ESTIMATES_HONESTY_NOTE,
+  attachReportEstimates,
+  computeNearbySalesEstimates,
+  createAvmResolver,
+  defaultAvmAdapters,
+  defaultUnavailableAvmRows,
+} from './propertyEstimates.js';
+import {
   ENRICHMENT_FIELD_SPECS,
   PROPERTY_UNLOCK_PRICE_DISPLAY,
   STRIPE_API_BASE,
@@ -368,6 +376,107 @@ export function renderEnrichmentCardHtml(
 }
 
 /**
+ * Server-side renderer for the Stage 3 Estimates & Verified Comparable Sales panel.
+ *
+ * Always computes median and average (mean) directly from `nearbySales.sales`
+ * so the displayed statistics are guaranteed auditable against the comp
+ * listings rendered immediately beneath them.
+ */
+export function renderEstimatesPanelHtml(
+  nearbySales,
+  { estimates = null } = {},
+) {
+  if (!nearbySales || typeof nearbySales !== 'object') return '';
+
+  const our = computeNearbySalesEstimates(nearbySales);
+  const thirdParty = Array.isArray(estimates?.third_party)
+    ? estimates.third_party
+    : defaultUnavailableAvmRows();
+  const honestyNote = estimates?.honesty_note || ESTIMATES_HONESTY_NOTE;
+  const heading =
+    nearbySales.label ||
+    'Verified comparable sales \u2014 the set, not a valuation';
+  const baseNote = nearbySales.note
+    ? `<p>${escapeHtml(nearbySales.note)}</p>`
+    : '';
+  const honestyHtml = `<p class="estimates-honesty">${escapeHtml(honestyNote)}</p>`;
+
+  let figuresHtml;
+  if (!our.sufficient) {
+    figuresHtml = `<div class="estimates-empty" data-estimates-state="empty"><p>${escapeHtml(our.empty_note)}</p></div>`;
+  } else {
+    const state = our.small_sample ? 'small-sample' : 'computed';
+    const caveatHtml =
+      our.small_sample && our.small_sample_caveat
+        ? `<p class="estimate-caveat" role="note">${escapeHtml(our.small_sample_caveat)}</p>`
+        : '';
+    figuresHtml =
+      `<div class="estimates-grid" data-estimates-state="${state}">` +
+      `<div class="estimate-stat">` +
+      `<span class="estimate-name">Median sale price</span>` +
+      `<strong class="estimate-value" data-estimate-stat="median">${escapeHtml(formatMoney(our.median))}</strong>` +
+      `<p class="estimate-formula">${escapeHtml(our.median_formula)}</p>` +
+      `</div>` +
+      `<div class="estimate-stat">` +
+      `<span class="estimate-name">Average (mean) sale price</span>` +
+      `<strong class="estimate-value" data-estimate-stat="mean">${escapeHtml(formatMoney(our.mean))}</strong>` +
+      `<p class="estimate-formula">${escapeHtml(our.mean_formula)}</p>` +
+      `</div>` +
+      `</div>` +
+      caveatHtml;
+  }
+
+  const rawSales = Array.isArray(nearbySales.sales) ? nearbySales.sales : [];
+  const salesListHtml =
+    `<h3 class="estimates-subhead">Recorded comparable sales (${our.count})</h3>` +
+    (rawSales.length
+      ? `<ul class="comp-sales-list">${rawSales
+          .map(
+            (x) =>
+              `<li>${escapeHtml(x.address || '')}${x.town ? ` (${escapeHtml(x.town)})` : ''} \u2014 ${escapeHtml(formatMoney(x.price))}${x.date ? ` · ${escapeHtml(x.date)}` : ''}${x.distance_m != null ? ` · ${escapeHtml(x.distance_m)} m away` : ''}</li>`,
+          )
+          .join('')}</ul>`
+      : '<p class="field-unavailable">No arm&rsquo;s-length sales recorded nearby in the current extract.</p>');
+
+  const avmItems = thirdParty
+    .map((row) => {
+      const sourceId = escapeHtml(row?.sourceId || '');
+      if (row?.available === true && Number.isFinite(Number(row.value))) {
+        const label = row.label || `${row.source || 'Third-party'} estimate`;
+        const datePart = row.retrievedDate
+          ? ` <span class="avm-date">· Retrieved ${escapeHtml(row.retrievedDate)}</span>`
+          : '';
+        return `<li class="avm-row is-available" data-avm-source="${sourceId}" data-avm-status="available"><strong>${escapeHtml(label)}</strong>: <span class="avm-value">${escapeHtml(formatMoney(row.value))}</span>${datePart}</li>`;
+      }
+      const unavailLabel =
+        row?.label ||
+        `${row?.source || 'Third-party'} estimate \u2014 not available`;
+      const status = escapeHtml(row?.status || 'unavailable');
+      return `<li class="avm-row is-unavailable" data-avm-source="${sourceId}" data-avm-status="${status}"><span>${escapeHtml(unavailLabel)}</span></li>`;
+    })
+    .join('');
+
+  const avmHtml = thirdParty.length
+    ? `<div class="avm-section" data-avm-section="true">` +
+      `<h3 class="estimates-subhead">Third-party automated estimates</h3>` +
+      `<p class="disclaimer">External automated references where source terms permit \u2014 not an appraisal or valuation.</p>` +
+      `<ul class="avm-list">${avmItems}</ul>` +
+      `</div>`
+    : '';
+
+  return (
+    `<section class="card estimates-panel" data-estimates-panel="true">` +
+    `<h2>${escapeHtml(heading)}</h2>` +
+    baseNote +
+    honestyHtml +
+    figuresHtml +
+    salesListHtml +
+    avmHtml +
+    `</section>`
+  );
+}
+
+/**
  * Server-side renderer for a full Property File report model.
  * Redacts locked enrichment before emitting any markup.
  */
@@ -443,22 +552,9 @@ export function renderPropertyReportMarkup(
     unlockJustCompleted,
   });
 
-  const nearbyHtml = s.nearby_sales
-    ? cardHtml(
-        s.nearby_sales.label || 'Nearby sales',
-        (s.nearby_sales.note
-          ? `<p>${escapeHtml(s.nearby_sales.note)}</p>`
-          : '') +
-          (Array.isArray(s.nearby_sales.sales) && s.nearby_sales.sales.length
-            ? `<ul>${s.nearby_sales.sales
-                .map(
-                  (x) =>
-                    `<li>${escapeHtml(x.address || '')}${x.town ? ` (${escapeHtml(x.town)})` : ''} — ${escapeHtml(formatMoney(x.price))}${x.date ? ` · ${escapeHtml(x.date)}` : ''}${x.distance_m != null ? ` · ${escapeHtml(x.distance_m)} m away` : ''}</li>`,
-                )
-                .join('')}</ul>`
-            : '<p>No arm&rsquo;s-length sales recorded nearby in the current extract.</p>'),
-      )
-    : '';
+  const nearbyHtml = renderEstimatesPanelHtml(s.nearby_sales, {
+    estimates: s.estimates,
+  });
 
   const sensitiveHtml = s.sensitive_places
     ? cardHtml(
@@ -547,6 +643,7 @@ const money = (v) => {
 };
 const ENRICHMENT_SPECS = ${JSON.stringify(ENRICHMENT_FIELD_SPECS)};
 const PRICE_DISPLAY = ${JSON.stringify(PROPERTY_UNLOCK_PRICE_DISPLAY)};
+const ESTIMATES_HONESTY = ${JSON.stringify(ESTIMATES_HONESTY_NOTE)};
 
 async function search() {
   const q = $('#q').value.trim();
@@ -683,6 +780,76 @@ async function startCheckout(pin, btn, errEl) {
     if (btn) { btn.disabled = false; btn.textContent = 'Unlock full report — ' + PRICE_DISPLAY; }
   }
 }
+function computeClientCompStats(ns) {
+  const raw = Array.isArray(ns && ns.sales) ? ns.sales : [];
+  const radiusM = Number(ns && ns.radius_m) > 0 ? Number(ns.radius_m) : 1200;
+  const nomMax = Number(ns && ns.nominal_price_max) >= 0 ? Number(ns.nominal_price_max) : 100;
+  const prices = raw.map((x) => Number(x && x.price)).filter((p) => Number.isFinite(p) && p > 0);
+  const rLbl = Math.round(radiusM).toLocaleString('en-US') + ' m';
+  const nLbl = '$' + Math.round(nomMax).toLocaleString('en-US');
+  if (!prices.length) {
+    return {
+      count: 0, sufficient: false, small_sample: false, small_sample_caveat: null,
+      median: null, mean: null, median_formula: null, mean_formula: null,
+      empty_note: 'Not enough recorded nearby sales within ' + rLbl + ' to compute a median or average sale price (0 arm\\u2019s-length sales in the current extract; nominal transfers excluded). No figure is computed or fabricated.',
+    };
+  }
+  const sorted = prices.slice().sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const mean = sorted.reduce((a, b) => a + b, 0) / sorted.length;
+  const w = sorted.length === 1 ? "arm's-length sale" : "arm's-length sales";
+  const tail = 'of the ' + sorted.length + ' ' + w + ' within ' + rLbl + ' shown below; nominal transfers (' + nLbl + ' or less) excluded.';
+  return {
+    count: sorted.length, sufficient: true, small_sample: sorted.length <= 2,
+    small_sample_caveat: sorted.length === 1
+      ? "Small-sample caveat: only 1 recorded arm's-length sale was found within " + rLbl + '. A single nearby sale is too small a sample to read as a market trend.'
+      : sorted.length === 2
+        ? "Small-sample caveat: only 2 recorded arm's-length sales were found within " + rLbl + '. A two-sale sample is very small and sensitive to outliers.'
+        : null,
+    median, mean,
+    median_formula: 'Median ' + tail,
+    mean_formula: 'Average (mean) ' + tail,
+    empty_note: null,
+  };
+}
+function renderEstimatesPanel(d) {
+  const ns = d && d.sections && d.sections.nearby_sales;
+  if (!ns || typeof ns !== 'object') return '';
+  const est = (d.sections && d.sections.estimates) || null;
+  const our = (est && est.our_figures) || computeClientCompStats(ns);
+  const avm = (est && Array.isArray(est.third_party)) ? est.third_party : [];
+  const honesty = (est && est.honesty_note) || ESTIMATES_HONESTY;
+  let figures = '';
+  if (!our.sufficient) {
+    figures = '<div class="estimates-empty" data-estimates-state="empty"><p>' + esc(our.empty_note || '') + '</p></div>';
+  } else {
+    figures = '<div class="estimates-grid" data-estimates-state="' + (our.small_sample ? 'small-sample' : 'computed') + '">' +
+      '<div class="estimate-stat"><span class="estimate-name">Median sale price</span><strong class="estimate-value" data-estimate-stat="median">' + esc(money(our.median)) + '</strong><p class="estimate-formula">' + esc(our.median_formula || '') + '</p></div>' +
+      '<div class="estimate-stat"><span class="estimate-name">Average (mean) sale price</span><strong class="estimate-value" data-estimate-stat="mean">' + esc(money(our.mean)) + '</strong><p class="estimate-formula">' + esc(our.mean_formula || '') + '</p></div>' +
+      '</div>' +
+      (our.small_sample && our.small_sample_caveat ? '<p class="estimate-caveat" role="note">' + esc(our.small_sample_caveat) + '</p>' : '');
+  }
+  const sales = Array.isArray(ns.sales) ? ns.sales : [];
+  const list = '<h3 class="estimates-subhead">Recorded comparable sales (' + esc(our.count) + ')</h3>' +
+    (sales.length
+      ? '<ul class="comp-sales-list">' + sales.map((x) => '<li>' + esc(x.address || '') + (x.town ? ' (' + esc(x.town) + ')' : '') + ' — ' + money(x.price) + (x.date ? ' · ' + esc(x.date) : '') + (x.distance_m != null ? ' · ' + esc(x.distance_m) + ' m away' : '') + '</li>').join('') + '</ul>'
+      : '<p class="field-unavailable">No arm\\u2019s-length sales recorded nearby in the current extract.</p>');
+  const avmHtml = avm.length
+    ? '<div class="avm-section" data-avm-section="true"><h3 class="estimates-subhead">Third-party automated estimates</h3>' +
+      '<p class="disclaimer">External automated references where source terms permit — not an appraisal or valuation.</p>' +
+      '<ul class="avm-list">' + avm.map((row) => {
+        if (row && row.available && Number.isFinite(Number(row.value))) {
+          return '<li class="avm-row is-available" data-avm-source="' + esc(row.sourceId || '') + '" data-avm-status="available"><strong>' + esc(row.label || (row.source + ' estimate')) + '</strong>: <span class="avm-value">' + esc(money(row.value)) + '</span>' + (row.retrievedDate ? ' <span class="avm-date">· Retrieved ' + esc(row.retrievedDate) + '</span>' : '') + '</li>';
+        }
+        return '<li class="avm-row is-unavailable" data-avm-source="' + esc((row && row.sourceId) || '') + '" data-avm-status="' + esc((row && row.status) || 'unavailable') + '"><span>' + esc((row && row.label) || ((row && row.source ? row.source : 'Third-party') + ' estimate — not available')) + '</span></li>';
+      }).join('') + '</ul></div>'
+    : '';
+  return '<section class="card estimates-panel" data-estimates-panel="true"><h2>' + esc(ns.label || 'Verified comparable sales — the set, not a valuation') + '</h2>' +
+    (ns.note ? '<p>' + esc(ns.note) + '</p>' : '') +
+    '<p class="estimates-honesty">' + esc(honesty) + '</p>' +
+    figures + list + avmHtml + '</section>';
+}
 async function loadReport(pin) {
   $('#report').innerHTML = '<p>Loading report…</p>';
   const r = await fetch('/api/property/report?pin=' + encodeURIComponent(pin));
@@ -723,11 +890,7 @@ async function loadReport(pin) {
     card('Land (Land Watch)', rows(h.land)) +
     card('Flood & elevation', rows({ flood: h.flood, elevation: h.elevation })) +
     card('Ownership', rows(d.sections.ownership)) +
-    (d.sections.nearby_sales ? card(d.sections.nearby_sales.label || 'Nearby sales',
-      (d.sections.nearby_sales.note ? '<p>' + esc(d.sections.nearby_sales.note) + '</p>' : '') +
-      (Array.isArray(d.sections.nearby_sales.sales) && d.sections.nearby_sales.sales.length
-        ? '<ul>' + d.sections.nearby_sales.sales.map((x) => '<li>' + esc(x.address || '') + (x.town ? ' (' + esc(x.town) + ')' : '') + ' — ' + money(x.price) + (x.date ? ' · ' + esc(x.date) : '') + (x.distance_m != null ? ' · ' + esc(x.distance_m) + ' m away' : '') + '</li>').join('') + '</ul>'
-        : '<p>No arm\u2019s-length sales recorded nearby in the current extract.</p>')) : '') +
+    renderEstimatesPanel(d) +
     card('Event history', '<p>' + esc(d.event_history.label) + '</p>') +
     (d.sections.local_records ? card('Local records', '<p>' + esc(d.sections.local_records) + '</p>') : '') +
     (d.sections.sensitive_places ? card(d.sections.sensitive_places.label || 'No Second Amendment Zones',
@@ -843,6 +1006,24 @@ export function renderPropertyHtml({
   .deed-list { list-style:none; padding:0; margin:4px 0 0; }
   .deed-item { border-top:1px solid var(--border); padding:6px 0; }
   .deed-item:first-child { border-top:0; padding-top:0; }
+  .estimates-honesty { margin:0 0 12px; color:var(--muted); font-size:0.92rem; }
+  .estimates-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; margin:12px 0; }
+  .estimate-stat { background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+  .estimate-name { display:block; color:var(--muted); font-size:0.8rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; }
+  .estimate-value { display:block; margin-top:4px; font-size:1.35rem; color:var(--text); }
+  .estimate-formula { margin:6px 0 0; font-size:0.86rem; color:var(--muted); line-height:1.45; }
+  .estimate-caveat { margin:10px 0 12px; padding:10px 12px; border-radius:8px; background:var(--flag); border:1px solid #f59e0b; font-size:0.92rem; }
+  .estimates-empty { margin:10px 0 12px; padding:12px 14px; border-radius:8px; background:#f8fafc; border:1px solid var(--border); color:var(--muted); }
+  .estimates-empty p { margin:0; }
+  .estimates-subhead { margin:16px 0 6px; font-size:0.96rem; color:var(--text); }
+  .comp-sales-list { margin:6px 0 0; padding-left:20px; }
+  .avm-section { margin-top:16px; padding-top:12px; border-top:1px solid var(--border); }
+  .avm-list { list-style:none; padding:0; margin:6px 0 0; }
+  .avm-row { padding:6px 0; border-top:1px solid #ede9df; }
+  .avm-row:first-child { border-top:0; padding-top:0; }
+  .avm-row.is-unavailable { color:var(--muted); font-style:italic; }
+  .avm-value { font-weight:700; }
+  .avm-date { color:var(--muted); font-size:0.88rem; }
   .flag { background:var(--flag); }
   .disclaimer { color:var(--muted); }
   dl div { display:flex; gap:12px; padding:4px 0; }
@@ -983,6 +1164,11 @@ export function createPropertyPageHandler({
   fetchImpl = (...args) => globalThis.fetch(...args),
   sidecarFetch = null,
   stripeFetch = null,
+  avmFetch = null,
+  avmAdapters = null,
+  avmCache = null,
+  avmTimeoutMs = undefined,
+  avmResolver = null,
   sidecarUrl = null,
   stripeApiBase = STRIPE_API_BASE,
   now = Date.now,
@@ -994,6 +1180,16 @@ export function createPropertyPageHandler({
 } = {}) {
   const fetchSidecar = sidecarFetch || fetchImpl;
   const fetchStripe = stripeFetch || fetchImpl;
+  const resolvedAvmResolver =
+    typeof avmResolver === 'function'
+      ? avmResolver
+      : createAvmResolver({
+          adapters: avmAdapters || defaultAvmAdapters(),
+          fetchImpl: avmFetch || fetchImpl,
+          ...(avmCache ? { cache: avmCache } : {}),
+          ...(avmTimeoutMs !== undefined ? { timeoutMs: avmTimeoutMs } : {}),
+          now,
+        });
   const resolvedSidecar = resolveSidecarUrl(
     sidecarUrl == null ? env : { SIDECAR_URL: sidecarUrl },
   );
@@ -1063,7 +1259,10 @@ export function createPropertyPageHandler({
       }
       const reportPin = normalizePin(upstream.data.pin) || pin;
       const unlocked = isPinUnlockedForRequest(req, reportPin, { env, now });
-      const redacted = redactReportEnrichment(upstream.data, { unlocked, env });
+      const withEstimates = await attachReportEstimates(upstream.data, {
+        avmResolver: resolvedAvmResolver,
+      });
+      const redacted = redactReportEnrichment(withEstimates, { unlocked, env });
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'private, no-store',
@@ -1317,8 +1516,11 @@ export function createPropertyPageHandler({
 
     const reportPin = normalizePin(upstream.data.pin) || pin;
     const unlocked = isPinUnlockedForRequest(req, reportPin, { env, now });
+    const withEstimates = await attachReportEstimates(upstream.data, {
+      avmResolver: resolvedAvmResolver,
+    });
     const html = renderPropertyHtml({
-      report: upstream.data,
+      report: withEstimates,
       unlocked,
       env,
       checkoutCancelled,
