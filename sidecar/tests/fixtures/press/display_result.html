@@ -1,0 +1,463 @@
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1995/xhtml">
+<head id="ctl00_Head1"><title>
+	Public Records Electronic Search System
+</title><link href="../includes/style/basestyle.css" type="text/css" rel="Stylesheet" /><link href="../nodestyle.css" rel="stylesheet" type="text/css" />
+    <!--[if IE ]>
+  <link href="../nodestyleIE.css" rel="stylesheet" type="text/css" />
+    <![endif]-->
+
+    <script language="javascript" type="text/javascript" src="../includes/jsDate.js"></script>
+
+    <script language="javascript" type="text/javascript">
+        function popUpTermsofuse(URL) {
+            day = new Date();
+            id = day.getTime();
+            eval("page" + id + " = window.open(URL, '" + id + "', 'toolbar=0,scrollbars=1,location=0,statusbar=0,menubar=0,resizable=0,width=700,height=400,left = 50,top = 100');");
+        }
+
+        function popUpFAQ(URL) {
+            day = new Date();
+            id = day.getTime();
+            eval("page" + id + " = window.open(URL, '" + id + "', 'toolbar=0,scrollbars=1,location=0,statusbar=0,menubar=0,resizable=1,width=700,height=400,left = 50,top = 100');");
+        }
+
+        function removespace(s) {
+            var nonChar = new RegExp("\\s", "g");
+            var str = s.replace(nonChar, "");
+            return str;
+        }
+
+        function donothing() {
+        }
+
+        function jump(url) {
+            window.location = url;
+        }
+
+        function jumpParent(url) {
+            parent.window.location = url;
+        }
+        function mypopup() {
+            var leftspc = screen.availWidth - 350;
+            var topspc = screen.availHeight - (screen.availHeight - 200);
+            mywindow = window.open("../contactus.html", "mywindow", "left=" + leftspc + ",top=" + topspc + ",location=0,status=0,scrollbars=0,width=400,height=100");
+
+        }
+        function CheckCart() {
+            if (document.getElementById('ctl00_lblMasterCart') != null) {
+                var labelval = document.getElementById('ctl00_lblMasterCart').innerHTML;
+                if (labelval == '') {
+
+                    return true;
+                }
+                else {
+                    return confirm('There are items in Checkout Cart, which would be lost on SignOut. Do you still want to SignOut?');
+                }
+            }
+
+        }
+    </script>
+
+<link href="../App_Themes/CapeMay_Theme/Style.css" type="text/css" rel="stylesheet" /></head>
+<body>
+    <form name="aspnetForm" method="post" action="DisplayResult.aspx?strMunic=Dennis&amp;dblBkl=94&amp;dblLot=" id="aspnetForm" style="height: 100%; margin: 0;">
+<div>
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="FIXTURE_VIEWSTATE_MULTIHIT" />
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['aspnetForm'];
+if (!theForm) {
+    theForm = document.aspnetForm;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<script src="/ProdPRESS/WebResource.axd?d=-4U5PFQFT-8kd03RV_u4_JfgVQ7gst--D-_bP6OVcYZW4tx37OCPmJAd3A_dM7eq94K09PHKa7ZjHzyhRCgxjynNork1&amp;t=639319876880000000" type="text/javascript"></script>
+
+<script language=JavaScript>								function CheckAll( checkAllBox )							{																var frm = document.forms[0];									var ChkState=checkAllBox.checked;							for(i=0;i< frm.length;i++)									{																e=frm.elements[i];									        if(e.type=='checkbox' && e.name.indexOf('chkSelect') != -1)            e.checked= ChkState ;								if(ChkState)                        						    document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value	=eval(document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value)+1;		  else                      						    document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value	=eval(document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value)-1;		}														}															 </script>													<script language=JavaScript>								function CheckChanged(cc)										{																var ChkState=cc.checked;							if(ChkState)                        						    document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value	=eval(document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value)+1;		  else                      						    document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value	=eval(document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value)-1;	  var frm = document.forms[0];									  var boolAllChecked;										  boolAllChecked=true;										  for(i=0;i< frm.length;i++)								  {															    e=frm.elements[i];											if ( e.type=='checkbox' && e.name.indexOf('chkSelect') != -1 )       if(e.checked== false)									      {																boolAllChecked=false;										break;												      }														  }															  for(i=0;i< frm.length;i++)								  {															    e=frm.elements[i];										    if ( e.type=='checkbox' && e.name.indexOf('chkAll') != -1 )    {														      if( boolAllChecked==false)							      {																 e.checked= false ;									      }																 else												      {																 e.checked= true;									    document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value	=eval(document.getElementById('ctl00_ContentPlaceHolder1_hdnCount').value)+1;	      }														      break;												    }														   }														 }															 </script>													
+<script src="/ProdPRESS/ScriptResource.axd?d=Tz7DHVayV7YTb-96qB6gcJiK9mHcBiTwfDiZ7Bdt9B4aldgGn003qiRbCktG2lEc_kvtBYomhMDj9qsgW47hZ5-HgGjj0T1G_2hoq_-e7IIY0xxhfSAGBlvX74gUywFM0_HflhRbnCfU6KIr42FHenC-_cZjo_Ds3bVTxRFIhRAYf7fg0&amp;t=ffffffff9bc22534" type="text/javascript"></script>
+<script type="text/javascript">
+//<![CDATA[
+if (typeof(Sys) === 'undefined') throw new Error('ASP.NET Ajax client-side framework failed to load.');
+//]]>
+</script>
+
+<script src="/ProdPRESS/ScriptResource.axd?d=tbiAxs9J6ikC8ZTcjL16LYhMvbvyuZlcUYdXsSkbJ16YTzFYAwG_0kv34gDUOSnIxtKjskWObGs1-opciPH6r6IT7eq8Zg9kAq0bd35V9Ey17n0_hkI3Urf8I4TLC7kENKFkC8LEHtSK1cKHPNlsPEihJMWUHBy8s-ea2Uvzo7EPYyR70&amp;t=ffffffff9bc22534" type="text/javascript"></script>
+<div>
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="C37166B2" />
+</div>
+    <table width="99%" border="0" align="center" cellpadding="0" class="tblht96" cellspacing="0">
+        <tr>
+            <td style="width: 8px">
+                <div id="TopLeftCornerBg"></div>
+            </td>
+            <td>
+                <div id="TopCenterBg"></div>
+            </td>
+            <td style="width: 8px">
+                <div id="TopRightCornerBg"></div>
+            </td>
+        </tr>
+        <tr>
+            <td background="/ProdPRESS/App_Themes/CapeMay_Theme/Images/MainLeftBg.jpg">
+            </td>
+            <td bgcolor="#ffffff" valign="top" style="height: 100%" class="MainTableBorder">
+                <table width="100%" border="0" height="100%" cellspacing="0" align="center" cellpadding="0">
+                    <tr>
+                        <td valign="top" style="height: 100%">
+                            <table width="100%" class="tblht91" border="0" align="center" cellpadding="0" cellspacing="0">
+                                <tr>
+                                    <td valign="top" height="29" class="mainHeaderBack">
+                                        <table style="width: 100%" cellspacing="0" cellpadding="0"  border="0">
+                                            <tr>
+                                                <td style="width: 50%; height: 70px; vertical-align: top; background-color: #f1f5f8">
+                                                    <table width="100%" cellspacing="0" cellpadding="0" border="0">
+                                                        <tr>
+                                                            <td style="height: 30px">
+                                                                &nbsp;
+                                                            </td>
+                                                            <td>
+                                                                <img alt="" src="/ProdPRESS/App_Themes/CapeMay_Theme/Images/CMCPressHeader2.jpg" />
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                                <td style="width: 50%; vertical-align: top; background-color: #f1f5f8">
+                                                    <table width="100%" cellspacing="0" cellpadding="0" border="0">
+                                                        <tr>
+                                                            <td class="SloganText" style="text-align: right; padding: 5px">
+                                                                Public Records Electronic Search System(PRESS)
+                                                                
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td align="right" class="white">
+                                                                <a href="/ProdPRESS/Index.aspx" class="TopMenuLink">Home&nbsp;</a>
+                                                                <a href="javascript:void(0);"  onclick="popUpFAQ('/ProdPRESS/includes/pressfaqs.pdf');" class="TopMenuLink">|&nbsp;FAQs&nbsp;</a>
+                                                                <a href="#" onclick="mypopup()" class="TopMenuLink">|&nbsp;Contact Us&nbsp;</a>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td style="height: 5px">
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>
+                                                                <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                                                                    <tr>
+                                                                        <td align="right" style="padding-right: 10px">
+                                                                            &nbsp;
+                                                                            
+                                                                        </td>
+                                                                        
+                                                                    </tr>
+                                                                </table>
+                                                            </td>
+                                                        </tr>                                                       
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td height="20px" align="center" style="background-color: #f1f5f8">
+                                        <table style="height: 20px" cellpadding="0" cellspacing="0" border="0">
+                                            <tr>
+                                                <td style="padding: 0px 15px 0px 15px; vertical-align: bottom">
+                                                    <span id="ctl00_spnTitle" class="LabelStyle2"></span>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="height: 100%; vertical-align: top">
+                                        <table border="0" style="height: 95%; width: 100%" cellspacing="0" cellpadding="0">
+                                            <tr>
+                                                <td style="height: 28px">
+                                                    <table style="width: 100%; background-color: #50e4f2" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td style="width: 60%" class="bgcolor01"><span Class="fontboldblack">&nbsp;Consolidated Records Search</span>
+                                                                
+                                                            </td>
+                                                            <td align="right" style="width: 40%" class="bordertop1">
+                                                                <table style="width: 100%; height: 28px" cellpadding="0" cellspacing="0" border="0">
+                                                                    <tr>
+                                                                        <td style="width: 24px">
+                                                                            <img alt="" src="/ProdPRESS/App_Themes/CapeMay_Theme/Images/OceanBlueCorner.jpg" />
+                                                                        </td>
+                                                                        <td style="height: 28px" align="right">
+                                                                            <table cellpadding="0" cellspacing="0" border="0" align="right">
+                                                                                <tr>
+                                                                                    <td style="text-align: right; padding-right: 5px">
+                                                                                        <a class="HyperLink1" href="/ProdPRESS/Clerk/ClerkHome.aspx?op=basic" style="display:none;">Records Search</a>
+                                                                                    </td>
+                                                                                    <td>
+                                                                                        
+                                                                                    </td>
+                                                                                    <td>
+                                                                                        
+                                                                                    </td>
+                                                                                    <td>
+                                                                                        
+                                                                                    </td>
+                                                                                </tr>
+                                                                            </table>
+                                                                            
+                                                                        </td>
+                                                                    </tr>
+                                                                </table>
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2">
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="height: 100%; vertical-align: top" colspan="2">
+                                                    <table width="100%" align="center" style="height: 100%" border="0" cellpadding="0"
+                                                        cellspacing="0">
+                                                        <tr>
+                                                            <td valign="top" style="height: 100%" align="center">
+                                                                
+  <script type="text/javascript" language="javascript">
+ 
+// function CheckSelection()
+// {
+//    var chked=false;
+//    
+//    document.getElementById("hdnNext").value="1";
+//    
+//    for(i=0;i<document.getElementById("form1").length;i++)
+//    {
+//        if(document.getElementById("form1").elements[i].type=="checkbox" && i!=3 )
+//        {
+//            if(document.getElementById("form1").elements[i].checked==true)
+//            {
+//                chked=true;
+//            }
+//        }
+//    }
+//    if(!chked)
+//    {
+//        alert("Please select at least one checkbox.");
+//        return false;
+//    }
+//}
+
+function CheckSelection()
+{
+   var chked=false;
+   document.getElementById("hdnNext").value="1";	
+   if (document.getElementById("ctl00_ContentPlaceHolder1_hdnCount").value>0)
+   {
+   chked=true;   
+   }
+   if(!chked)
+   {
+       alert("Please select at least one checkbox.");
+       return false;
+   }
+return true;
+}
+
+//This is being done to resolve the bug No.-10584 in Bug Track Tool.
+function refresh()
+{
+    if (document.getElementById("hdnNext").value!="")
+    {
+        document.getElementById("hdnNext").value=="";
+        location.reload();        
+    }
+}
+function PageLoad()
+{
+var chkd=false;refresh();
+}
+</script>
+
+    <table id="ctl00_ContentPlaceHolder1_tblSearchLinks" cellpadding="0" width="100%" cellspacing="0" border="0">
+	<tr>
+		<td style="height: 20px;" class="back" align="right">
+                <a id="ctl00_ContentPlaceHolder1_hypBasic" class="black" href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$hypBasic','')">New Search</a>&nbsp;&nbsp;&nbsp;&nbsp;<span id="ctl00_ContentPlaceHolder1_spnsep1">|</span>&nbsp;&nbsp;&nbsp;&nbsp;
+                <a id="ctl00_ContentPlaceHolder1_hypResults" class="redtitle" href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$hypResults','')">Search Results</a>&nbsp;&nbsp;&nbsp;&nbsp;<span id="ctl00_ContentPlaceHolder1_spnsep2">|</span>&nbsp;&nbsp;&nbsp;&nbsp;
+                <a id="ctl00_ContentPlaceHolder1_hypImg" disabled="disabled" class="black">Map & Property Info</a>&nbsp;&nbsp;
+            </td>
+	</tr>
+</table>
+
+    <script type="text/javascript">
+//<![CDATA[
+Sys.WebForms.PageRequestManager._initialize('ctl00$ContentPlaceHolder1$ScriptManager1', document.getElementById('aspnetForm'));
+Sys.WebForms.PageRequestManager.getInstance()._updateControls(['tctl00$ContentPlaceHolder1$UpdatePanel1'], ['ctl00$ContentPlaceHolder1$btnSubmit'], [], 90);
+//]]>
+</script>
+
+    <div class="divLodingStyleDispRes">
+        <div id="ctl00_ContentPlaceHolder1_progress1" style="display:none;">
+	
+                <img id="load" src="images/loading2.gif" alt="Loading" />Please wait.... 
+            
+</div>
+    </div>
+    <br />
+    <table width="100%" cellpadding="0"  cellspacing="0" border="0">
+        <tr>
+            <td align="center">
+                <div>
+                    <div id="ctl00_ContentPlaceHolder1_UpdatePanel1">
+	
+                                               
+                            <input name="ctl00$ContentPlaceHolder1$hdnCount" type="hidden" id="ctl00_ContentPlaceHolder1_hdnCount" value="0" />
+                            
+                           
+                            <span id="ctl00_ContentPlaceHolder1_spnRecs" class="inputLabelSmall" style="color: #0085d7;">Showing 1 to 7 of 7 records</span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span id="ctl00_ContentPlaceHolder1_spnInput" class="searchParamHeader"><b>Search Parameters: </b>&nbsp;<b>Town:</b>&nbsp;Dennis&nbsp;&nbsp;&nbsp;<b>Block:</b>&nbsp;94&nbsp;&nbsp;&nbsp;<b>Lot:</b>&nbsp;&nbsp;&nbsp;&nbsp;<b>Qualifier:</b>&nbsp;</span>
+                            
+                            <div>
+		<table cellspacing="0" cellpadding="3" rules="all" border="1" id="ctl00_ContentPlaceHolder1_gvAddrs" style="border-color:#C1C1C1;font-family:Verdana;font-size:Small;width:90%;border-collapse:collapse;">
+			<tr class="headerstyle">
+				<th scope="col">
+                                        <input name="ctl00$ContentPlaceHolder1$gvAddrs$ctl02$chkAll" type="checkbox" id="ctl00_ContentPlaceHolder1_gvAddrs_ctl02_chkAll" OnClick="CheckAll(this);" />      
+                                    </th><th scope="col"><a href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$gvAddrs','Sort$Address')">Address</a></th><th scope="col"><a href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$gvAddrs','Sort$Owner\'s Name')">Owner's Name</a></th><th scope="col"><a href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$gvAddrs','Sort$Block')">Block</a></th><th scope="col"><a href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$gvAddrs','Sort$Lot')">Lot</a></th><th scope="col"><a href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$gvAddrs','Sort$Qualifier')">Qualifier</a></th>
+			</tr><tr class="itemstyle">
+				<td>
+                                       <input id="ctl00_ContentPlaceHolder1_gvAddrs_ctl03_chkSelect" type="checkbox" name="ctl00$ContentPlaceHolder1$gvAddrs$ctl03$chkSelect" onclick="CheckChanged(this);" />
+                                    </td><td align="left">10 PINE AVE</td><td align="left">NEIGHBOR, CHRIS &amp; PAT</td><td align="right">94</td><td align="right">1</td><td align="right">&nbsp;</td>
+			</tr><tr class="altitemstyle">
+				<td>
+                                       <input id="ctl00_ContentPlaceHolder1_gvAddrs_ctl04_chkSelect" type="checkbox" name="ctl00$ContentPlaceHolder1$gvAddrs$ctl04$chkSelect" onclick="CheckChanged(this);" />
+                                    </td><td align="left">164 BAYSHORE RD</td><td align="left">NEIGHBOR, TAYLOR</td><td align="right">94</td><td align="right">2</td><td align="right">&nbsp;</td>
+			</tr><tr class="itemstyle">
+				<td>
+                                       <input id="ctl00_ContentPlaceHolder1_gvAddrs_ctl05_chkSelect" type="checkbox" name="ctl00$ContentPlaceHolder1$gvAddrs$ctl05$chkSelect" onclick="CheckChanged(this);" />
+                                    </td><td align="left">144 BAYSHORE RD</td><td align="left">NEIGHBOR, JORDAN &amp; CASEY</td><td align="right">94</td><td align="right">4</td><td align="right">&nbsp;</td>
+			</tr><tr class="altitemstyle">
+				<td>
+                                       <input id="ctl00_ContentPlaceHolder1_gvAddrs_ctl06_chkSelect" type="checkbox" name="ctl00$ContentPlaceHolder1$gvAddrs$ctl06$chkSelect" onclick="CheckChanged(this);" />
+                                    </td><td align="left">140 BAYSHORE RD</td><td align="left">NEIGHBOR, RILEY &amp; DREW</td><td align="right">94</td><td align="right">5</td><td align="right">&nbsp;</td>
+			</tr><tr class="itemstyle">
+				<td>
+                                       <input id="ctl00_ContentPlaceHolder1_gvAddrs_ctl07_chkSelect" type="checkbox" name="ctl00$ContentPlaceHolder1$gvAddrs$ctl07$chkSelect" onclick="CheckChanged(this);" />
+                                    </td><td align="left">100 BAYSHORE RD</td><td align="left">SAMPLE, JANE &amp; JOHN</td><td align="right">94</td><td align="right">6</td><td align="right">&nbsp;</td>
+			</tr><tr class="altitemstyle">
+				<td>
+                                       <input id="ctl00_ContentPlaceHolder1_gvAddrs_ctl08_chkSelect" type="checkbox" name="ctl00$ContentPlaceHolder1$gvAddrs$ctl08$chkSelect" onclick="CheckChanged(this);" />
+                                    </td><td align="left">124 BAYSHORE RD</td><td align="left">NEIGHBOR, QUINN &amp; AVERY</td><td align="right">94</td><td align="right">7</td><td align="right">&nbsp;</td>
+			</tr><tr class="itemstyle">
+				<td>
+                                       <input id="ctl00_ContentPlaceHolder1_gvAddrs_ctl09_chkSelect" type="checkbox" name="ctl00$ContentPlaceHolder1$gvAddrs$ctl09$chkSelect" onclick="CheckChanged(this);" />
+                                    </td><td align="left">120 BAYSHORE RD</td><td align="left">COASTAL LOTS LLC</td><td align="right">94</td><td align="right">8</td><td align="right">&nbsp;</td>
+			</tr>
+		</table>
+	</div>
+                            <center>
+                                <span id="ctl00_ContentPlaceHolder1_lblErrMsg" style="color:Red;"></span>
+                            </center>
+                        
+</div>
+                    <table width="80%">
+                        <tr>
+                            <td colspan="2">
+                                &nbsp;
+                            </td>
+                        </tr>
+                        <tr>
+                            <td align="left">
+                                <input class="ButtonStyle" type="button" name="btnSearch" style="cursor: hand;" 
+                                    value="Search" onclick="javascript:location.replace('Default.aspx')" />
+                            </td>
+                            <td align="center">
+                                <input type="submit" name="ctl00$ContentPlaceHolder1$btnSubmit" value="View Selected" onclick="javascript:return CheckSelection();" id="ctl00_ContentPlaceHolder1_btnSubmit" class="ButtonStyle" style="cursor: hand;" />
+                                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+                                
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </td>
+        </tr>
+    </table>
+    <input type="hidden" name="hdnNext" id="hdnNext" />
+    <input name="ctl00$ContentPlaceHolder1$hdnChecklst" type="hidden" id="ctl00_ContentPlaceHolder1_hdnChecklst" />
+    <input name="ctl00$ContentPlaceHolder1$hdnFlag" type="hidden" id="ctl00_ContentPlaceHolder1_hdnFlag" />
+
+    <script language="javascript">var chkd = false; refresh();</script>
+
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr class="FooterBg">
+                                    <td>
+                                        <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                                            <tr>
+                                                <td style="text-align: left; padding-left: 10px; width: 15%" class="white">
+                                                    <a href="javascript:popUpTermsofuse('../TermsOfUse.aspx')" class="white">Terms of Use</a>
+                                                </td>
+                                                <td style="text-align: center; width: 70%" class="white">
+                                                    Site compatible with Edge, Internet Explorer, Chrome, Firefox (CMC-RIM-OPRS)
+                                                </td>
+                                                <td class="white" style="width: 15%; text-align: right; padding-right: 10px">
+                                                    Rel 2018-1.0
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+            <td background="/ProdPRESS/App_Themes/CapeMay_Theme/Images/MainRightBg.jpg">
+            </td>
+        </tr>
+        <tr>
+            <td style="width: 8px">
+                <div id="BottomLeftCornerBg"></div>
+            </td>
+            <td>
+                <div id="BottomTopCenterBg"></div>
+            </td>
+            <td style="width: 8px">
+                <div id="BottomTopRightCornerBg"></div>
+            </td>
+        </tr>
+    </table>
+    
+
+<script type="text/javascript">
+//<![CDATA[
+Sys.Application.initialize();
+Sys.Application.add_init(function() {
+    $create(Sys.UI._UpdateProgress, {"associatedUpdatePanelId":"ctl00_ContentPlaceHolder1_UpdatePanel1","displayAfter":0,"dynamicLayout":true}, null, null, $get("ctl00_ContentPlaceHolder1_progress1"));
+});
+//]]>
+</script>
+</form>
+</body>
+</html>

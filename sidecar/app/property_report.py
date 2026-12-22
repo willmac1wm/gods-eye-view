@@ -826,7 +826,45 @@ def fetch_elevation(lat: float, lon: float, fetch_json=None) -> dict[str, Any]:
         return {"status": "unavailable", "label": HONEST["elevation_unavailable"]}
 
 
-def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, Any] | None:
+def fetch_press_enrichment(
+    pin: str,
+    *,
+    press_fetch=None,
+    press_cache_dir: Path | None = None,
+    cache_only: bool = False,
+) -> dict[str, Any]:
+    """Cape May County PRESS parcel enrichment (cache-first). Any failure -> honest label."""
+    from app import press_driver
+
+    try:
+        raw = press_driver.lookup(
+            pin,
+            fetch=press_fetch,
+            cache_dir=press_cache_dir,
+            use_cache=True,
+            cache_only=cache_only,
+        )
+        return press_driver.format_enrichment_section(raw)
+    except Exception as exc:
+        return press_driver.format_enrichment_section(
+            {
+                "pin": pin,
+                "status": "unavailable",
+                "source": press_driver.SOURCE_NAME,
+                "source_url": press_driver.SOURCE_URL,
+                "reason": f"PRESS enrichment error: {exc}",
+            }
+        )
+
+
+def report(
+    pin: str,
+    fetch_json=None,
+    today: date | None = None,
+    press_fetch=None,
+    press_cache_dir: Path | None = None,
+    press_cache_only: bool | None = None,
+) -> dict[str, Any] | None:
     """Full report model for one pin. None when the pin is unknown."""
     if not store_available():
         return _not_configured()
@@ -885,6 +923,17 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
         if lat is not None and lon is not None
         else {"status": "unavailable", "label": HONEST["elevation_unavailable"]}
     )
+    effective_cache_only = (
+        bool(press_cache_only)
+        if press_cache_only is not None
+        else (fetch_json is not None and press_fetch is None)
+    )
+    enrichment = fetch_press_enrichment(
+        r["pin"],
+        press_fetch=press_fetch,
+        press_cache_dir=press_cache_dir,
+        cache_only=effective_cache_only,
+    )
 
     return {
         "ok": True,
@@ -928,6 +977,7 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
             "flood": flood,
             "elevation": elevation,
         },
+        "enrichment": enrichment,
         "sections": {
             "ownership": {
                 "deed_date": deed_iso,
@@ -949,6 +999,7 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
             "land": land,
             "flood": flood,
             "elevation": elevation,
+            "enrichment": enrichment,
             "local_records": (
                 "Zoning, permits, violations/liens, sewer/septic, the "
                 "tax-billed amount, living area, owner name, deed "
@@ -996,7 +1047,8 @@ def report(pin: str, fetch_json=None, today: date | None = None) -> dict[str, An
             "fields); parcel polygons (NJOGIS parcels); Land Watch "
             "satellite land-character + 2017-2025 change (local rasters); "
             "FEMA NFHL flood zone baked into the store at build time "
-            "(live point query as fallback); USGS EPQS live elevation. "
+            "(live point query as fallback); USGS EPQS live elevation; "
+            "Cape May County PRESS (cached on-demand parcel enrichment). "
             "Honesty register: property-file/SOURCES.md."
         ),
     }

@@ -1,0 +1,880 @@
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1995/xhtml">
+<head id="ctl00_Head1"><title>
+	Public Records Electronic Search System
+</title><link href="../includes/style/basestyle.css" type="text/css" rel="Stylesheet" /><link href="../nodestyle.css" rel="stylesheet" type="text/css" />
+    <!--[if IE ]>
+  <link href="../nodestyleIE.css" rel="stylesheet" type="text/css" />
+    <![endif]-->
+
+    <script language="javascript" type="text/javascript" src="../includes/jsDate.js"></script>
+
+    <script language="javascript" type="text/javascript">
+        function popUpTermsofuse(URL) {
+            day = new Date();
+            id = day.getTime();
+            eval("page" + id + " = window.open(URL, '" + id + "', 'toolbar=0,scrollbars=1,location=0,statusbar=0,menubar=0,resizable=0,width=700,height=400,left = 50,top = 100');");
+        }
+
+        function popUpFAQ(URL) {
+            day = new Date();
+            id = day.getTime();
+            eval("page" + id + " = window.open(URL, '" + id + "', 'toolbar=0,scrollbars=1,location=0,statusbar=0,menubar=0,resizable=1,width=700,height=400,left = 50,top = 100');");
+        }
+
+        function removespace(s) {
+            var nonChar = new RegExp("\\s", "g");
+            var str = s.replace(nonChar, "");
+            return str;
+        }
+
+        function donothing() {
+        }
+
+        function jump(url) {
+            window.location = url;
+        }
+
+        function jumpParent(url) {
+            parent.window.location = url;
+        }
+        function mypopup() {
+            var leftspc = screen.availWidth - 350;
+            var topspc = screen.availHeight - (screen.availHeight - 200);
+            mywindow = window.open("../contactus.html", "mywindow", "left=" + leftspc + ",top=" + topspc + ",location=0,status=0,scrollbars=0,width=400,height=100");
+
+        }
+        function CheckCart() {
+            if (document.getElementById('ctl00_lblMasterCart') != null) {
+                var labelval = document.getElementById('ctl00_lblMasterCart').innerHTML;
+                if (labelval == '') {
+
+                    return true;
+                }
+                else {
+                    return confirm('There are items in Checkout Cart, which would be lost on SignOut. Do you still want to SignOut?');
+                }
+            }
+
+        }
+    </script>
+
+<link href="../App_Themes/CapeMay_Theme/Style.css" type="text/css" rel="stylesheet" /></head>
+<body>
+    <form name="aspnetForm" method="post" action="Default.aspx" id="aspnetForm" style="height: 100%; margin: 0;">
+<div>
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="FIXTURE_VIEWSTATE_DEFAULT" />
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['aspnetForm'];
+if (!theForm) {
+    theForm = document.aspnetForm;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<script src="/ProdPRESS/WebResource.axd?d=-4U5PFQFT-8kd03RV_u4_JfgVQ7gst--D-_bP6OVcYZW4tx37OCPmJAd3A_dM7eq94K09PHKa7ZjHzyhRCgxjynNork1&amp;t=639319876880000000" type="text/javascript"></script>
+
+
+<script src="/ProdPRESS/ScriptResource.axd?d=Tz7DHVayV7YTb-96qB6gcJiK9mHcBiTwfDiZ7Bdt9B4aldgGn003qiRbCktG2lEc_kvtBYomhMDj9qsgW47hZ5-HgGjj0T1G_2hoq_-e7IIY0xxhfSAGBlvX74gUywFM0_HflhRbnCfU6KIr42FHenC-_cZjo_Ds3bVTxRFIhRAYf7fg0&amp;t=ffffffff9bc22534" type="text/javascript"></script>
+<script type="text/javascript">
+//<![CDATA[
+if (typeof(Sys) === 'undefined') throw new Error('ASP.NET Ajax client-side framework failed to load.');
+//]]>
+</script>
+
+<script src="/ProdPRESS/ScriptResource.axd?d=tbiAxs9J6ikC8ZTcjL16LYhMvbvyuZlcUYdXsSkbJ16YTzFYAwG_0kv34gDUOSnIxtKjskWObGs1-opciPH6r6IT7eq8Zg9kAq0bd35V9Ey17n0_hkI3Urf8I4TLC7kENKFkC8LEHtSK1cKHPNlsPEihJMWUHBy8s-ea2Uvzo7EPYyR70&amp;t=ffffffff9bc22534" type="text/javascript"></script>
+<div>
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="C8F10E00" />
+	<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="FIXTURE_EVENTVALIDATION_DEFAULT" />
+</div>
+    <table width="99%" border="0" align="center" cellpadding="0" class="tblht96" cellspacing="0">
+        <tr>
+            <td style="width: 8px">
+                <div id="TopLeftCornerBg"></div>
+            </td>
+            <td>
+                <div id="TopCenterBg"></div>
+            </td>
+            <td style="width: 8px">
+                <div id="TopRightCornerBg"></div>
+            </td>
+        </tr>
+        <tr>
+            <td background="/ProdPRESS/App_Themes/CapeMay_Theme/Images/MainLeftBg.jpg">
+            </td>
+            <td bgcolor="#ffffff" valign="top" style="height: 100%" class="MainTableBorder">
+                <table width="100%" border="0" height="100%" cellspacing="0" align="center" cellpadding="0">
+                    <tr>
+                        <td valign="top" style="height: 100%">
+                            <table width="100%" class="tblht91" border="0" align="center" cellpadding="0" cellspacing="0">
+                                <tr>
+                                    <td valign="top" height="29" class="mainHeaderBack">
+                                        <table style="width: 100%" cellspacing="0" cellpadding="0"  border="0">
+                                            <tr>
+                                                <td style="width: 50%; height: 70px; vertical-align: top; background-color: #f1f5f8">
+                                                    <table width="100%" cellspacing="0" cellpadding="0" border="0">
+                                                        <tr>
+                                                            <td style="height: 30px">
+                                                                &nbsp;
+                                                            </td>
+                                                            <td>
+                                                                <img alt="" src="/ProdPRESS/App_Themes/CapeMay_Theme/Images/CMCPressHeader2.jpg" />
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                                <td style="width: 50%; vertical-align: top; background-color: #f1f5f8">
+                                                    <table width="100%" cellspacing="0" cellpadding="0" border="0">
+                                                        <tr>
+                                                            <td class="SloganText" style="text-align: right; padding: 5px">
+                                                                Public Records Electronic Search System(PRESS)
+                                                                
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td align="right" class="white">
+                                                                <a href="/ProdPRESS/Index.aspx" class="TopMenuLink">Home&nbsp;</a>
+                                                                <a href="javascript:void(0);"  onclick="popUpFAQ('/ProdPRESS/includes/pressfaqs.pdf');" class="TopMenuLink">|&nbsp;FAQs&nbsp;</a>
+                                                                <a href="#" onclick="mypopup()" class="TopMenuLink">|&nbsp;Contact Us&nbsp;</a>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td style="height: 5px">
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>
+                                                                <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                                                                    <tr>
+                                                                        <td align="right" style="padding-right: 10px">
+                                                                            &nbsp;
+                                                                            
+                                                                        </td>
+                                                                        
+                                                                    </tr>
+                                                                </table>
+                                                            </td>
+                                                        </tr>                                                       
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td height="20px" align="center" style="background-color: #f1f5f8">
+                                        <table style="height: 20px" cellpadding="0" cellspacing="0" border="0">
+                                            <tr>
+                                                <td style="padding: 0px 15px 0px 15px; vertical-align: bottom">
+                                                    <span id="ctl00_spnTitle" class="LabelStyle2"></span>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="height: 100%; vertical-align: top">
+                                        <table border="0" style="height: 95%; width: 100%" cellspacing="0" cellpadding="0">
+                                            <tr>
+                                                <td style="height: 28px">
+                                                    <table style="width: 100%; background-color: #50e4f2" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td style="width: 60%" class="bgcolor01"><span Class="fontboldblack">&nbsp;Consolidated Records Search</span>
+                                                                
+                                                            </td>
+                                                            <td align="right" style="width: 40%" class="bordertop1">
+                                                                <table style="width: 100%; height: 28px" cellpadding="0" cellspacing="0" border="0">
+                                                                    <tr>
+                                                                        <td style="width: 24px">
+                                                                            <img alt="" src="/ProdPRESS/App_Themes/CapeMay_Theme/Images/OceanBlueCorner.jpg" />
+                                                                        </td>
+                                                                        <td style="height: 28px" align="right">
+                                                                            <table cellpadding="0" cellspacing="0" border="0" align="right">
+                                                                                <tr>
+                                                                                    <td style="text-align: right; padding-right: 5px">
+                                                                                        <a class="HyperLink1" href="/ProdPRESS/Clerk/ClerkHome.aspx?op=basic" style="display:none;">Records Search</a>
+                                                                                    </td>
+                                                                                    <td>
+                                                                                        
+                                                                                    </td>
+                                                                                    <td>
+                                                                                        
+                                                                                    </td>
+                                                                                    <td>
+                                                                                        
+                                                                                    </td>
+                                                                                </tr>
+                                                                            </table>
+                                                                            
+                                                                        </td>
+                                                                    </tr>
+                                                                </table>
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2">
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="height: 100%; vertical-align: top" colspan="2">
+                                                    <table width="100%" align="center" style="height: 100%" border="0" cellpadding="0"
+                                                        cellspacing="0">
+                                                        <tr>
+                                                            <td valign="top" style="height: 100%" align="center">
+                                                                   
+           <script type="text/javascript" language="javascript">
+       /*function CheckType(){
+            if(document.getElementById("ctl00_ContentPlaceHolder1_rdbSrcblklot").checked==true){
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").disabled=true;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").disabled=false;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").disabled=false;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").style.backgroundColor='#D6E0FE';
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").style.backgroundColor='#D6E0FE';
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").style.backgroundColor='#E4E4E4';
+            }
+            
+            if(document.getElementById("ctl00_ContentPlaceHolder1_rdbAddr").checked==true){
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").disabled=false;            
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").disabled=true;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").disabled=true;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").style.backgroundColor='#E4E4E4'//#4876d1';
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").style.backgroundColor='#E4E4E4';
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").style.backgroundColor='#D6E0FE';
+            }
+            document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp").focus();
+        }*/
+     
+        function Onload(){
+            //document.all("rdbSrcblklot").checked=true;
+          // if(document.getElementById("ctl00_ContentPlaceHolder1_rdbSrcblklot").checked==true){
+          /* if(document.getElementById("hidCurrTab").value==0){
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").disabled=true;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").disabled=false;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").disabled=false;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value="";  
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").style.backgroundColor='#E4E4E4'; 
+            }
+            else{
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").disabled=false;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").style.backgroundColor='#D6E0FE';
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").disabled=true;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value="";
+                document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").style.backgroundColor='#E4E4E4';
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").disabled=true;
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value="";  
+                document.getElementById("ctl00_ContentPlaceHolder1_txtLot").style.backgroundColor='#E4E4E4';
+            }*/
+        }
+        
+        function numDotOnly(ee){
+        
+            try{
+                var j=true;
+                var key = window.event ? ee.keyCode : ee.which;
+                if (document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value.indexOf(".")==-1){ 
+                    if(((key>=48)&&(key<=57))||(key==46)||(key==8)||(key==0)){ 
+                        key=key;
+                        j=true
+                    }
+                    else if ((key==13) && (document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value!="")  && (document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value!="")){
+                        document.getElementById("ctl00_ContentPlaceHolder1_btnSearch").focus();
+                    }
+                    else{
+                        j=false;
+                    }
+                    Sys.WebForms.PageRequestManager.getInstance().add_pageLoading(numDotOnly);
+                }
+                else{
+                    if(((key>=48)&&(key<=57)||(key==8)||(key==0))){
+                        key=key;
+                    }
+                    else if ((key==13) && (document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value!="")  && (document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value!="")){
+                        document.getElementById("ctl00_ContentPlaceHolder1_btnSearch").focus();
+                    }
+                    else{
+                        j=false;
+                    }
+                    Sys.WebForms.PageRequestManager.getInstance().add_pageLoading(numDotOnly);
+                } 
+                return j;
+            }
+            
+            catch(ex){
+                alert(ex)
+            }
+        }
+      
+        function numDotOnly1(ee){
+            var j=true;
+            var key = window.event ? ee.keyCode : ee.which;
+            if (document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value.indexOf(".")==-1){
+                if(((key>=48)&&(key<=57))||(key==46)||(key==8)||(key==0)){
+                    key=key; 
+                }
+                else if ((key==13) && (document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value!="")  && (document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value!="")){
+                    document.getElementById("ctl00_ContentPlaceHolder1_btnSearch").focus();
+                }
+                else{
+                    j=false;
+                }
+                Sys.WebForms.PageRequestManager.getInstance().add_pageLoading(numDotOnly);
+            }
+            else{
+                if(((key>=48)&&(key<=57)||(key==8)||(key==0))){
+                    key=key;
+                }
+                else if ((key==13) && (document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value!="")  && (document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value!="")){
+                    document.getElementById("ctl00_ContentPlaceHolder1_btnSearch").focus();
+                }
+                else{
+                    j=false;
+                }
+                Sys.WebForms.PageRequestManager.getInstance().add_pageLoading(numDotOnly);
+            } 
+            return j;
+        } 
+   
+        function fnClear(){
+            try{  
+                if (document.all) { // IE;
+                    document.getElementById("ctl00_ContentPlaceHolder1_lblErrMsg").innerText="";
+                }
+                else{
+                    document.getElementById("ctl00_ContentPlaceHolder1_lblErrMsg").innerHTML="";
+                }      
+            }
+            catch(ex)
+            {}
+            
+            //document.getElementById("ctl00_ContentPlaceHolder1_rdbSrcblklot").checked=true;
+            //document.getElementById("ctl00_ContentPlaceHolder1_rdbAddr").checked=false;
+            document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").value="";
+            //document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").disabled=true;
+            document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").disabled=false;
+            document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value="";
+            //document.getElementById("ctl00_ContentPlaceHolder1_txtLot").disabled=false;
+            document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value="";
+            //document.getElementById("ctl00_ContentPlaceHolder1_txtLot").style.backgroundColor='#D6E0FE';
+            //document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").style.backgroundColor='#D6E0FE';
+            //document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").style.backgroundColor='#E4E4E4';
+	    document.getElementById("ctl00_ContentPlaceHolder1_txtOwnerName").value="";
+            document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp").value="--Select--";
+            document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp1").value="--Select--";
+	    document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp2").value="--Select--";
+
+        }
+    
+        function Validate(){ 
+            //if(document.getElementById("ctl00_ContentPlaceHolder1_rdbSrcblklot").checked==true){
+           
+             if(document.getElementById("hidCurrTab").value==2){
+                if(document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp").value=="--Select--"){
+                    alert("Please select Municipality.");
+                    document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp").focus();
+                    return false;
+                }
+                else if(document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value==""){
+                    alert("Please enter Block.");
+                    document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").focus();
+                    return false;
+                }  
+               /* else if(document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value==""){
+                    alert("Please enter Lot.");
+                    document.getElementById("ctl00_ContentPlaceHolder1_txtLot").focus();
+                    return false;  
+                }*/
+                else if(document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").value=="."){
+                    alert("Please enter valid Block.");
+                    document.getElementById("ctl00_ContentPlaceHolder1_txtBlock").focus();
+                    return false;
+                }  
+                else if(document.getElementById("ctl00_ContentPlaceHolder1_txtLot").value=="."){
+                    alert("Please enter valid Lot.");
+                    document.getElementById("ctl00_ContentPlaceHolder1_txtLot").focus();
+                    return false;
+                }  
+            }
+          /*  else if(document.getElementById("ctl00_ContentPlaceHolder1_rdbSrcblklot").checked==false && document.getElementById("ctl00_ContentPlaceHolder1_rdbAddr").checked==false){
+                alert("Please provide search type.");
+                return false;
+            }*/
+            else if (document.getElementById("hidCurrTab").value == 1) { 
+                if(document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp1").value=="--Select--"){
+                    alert("Please select Municipality.");
+                    document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp1").focus();
+                    return false;
+                }
+                else if(document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").value==""){
+                   alert("Please enter Address.");
+                    document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").focus();
+                   return false;
+                }
+                else if ((document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").value=="%") || (document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").value==".")){
+                   alert("Please enter valid Address.");
+                   document.getElementById("ctl00_ContentPlaceHolder1_txtAddress").focus();
+                   return false;
+                }
+            }
+            else if (document.getElementById("hidCurrTab").value == 0) {
+                if (document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp2").value == "--Select--") {
+                    alert("Please select Municipality.");
+                    document.getElementById("ctl00_ContentPlaceHolder1_ddlMunicp2").focus();
+                    return false;
+                }
+                else if (document.getElementById("ctl00_ContentPlaceHolder1_txtOwnerName").value == "") {
+                    alert("Please enter Owner Name.");
+                    document.getElementById("ctl00_ContentPlaceHolder1_txtOwnerName").focus();
+                    return false;
+                }                
+            }
+        }
+             
+                //------------------
+           var ctlprefix = "ctl00_ContentPlaceHolder1_";
+	    
+			/* Optional: Temporarily hide the "tabber" class so it does not "flash"
+			on the page as plain HTML. After tabber runs, the class is changed
+			to "tabberlive" and it will appear. */
+
+			document.write('<style type="text/css">.tabber{display:none;}<\/style>');
+
+			/*==================================================
+			Set the tabber options (must do this before including tabber.js)
+			==================================================*/
+			var tabberOptions = {
+
+			'cookie':"tabber", /* Name to use for the cookie */
+
+			'onLoad': function(argsObj)
+			{
+					var t = argsObj.tabber; 
+				var i;
+
+				/* Optional: Add the id of the tabber to the cookie name to allow
+				for multiple tabber interfaces on the site.  If you have
+				multiple tabber interfaces (even on different pages) I suggest
+				setting a unique id on each one, to avoid having the cookie set
+				the wrong tab.
+				*/
+				if (t.id) {
+				t.cookie = t.id + t.cookie;
+				}
+
+				/* If a cookie was previously set, restore the active tab */
+				i = parseInt(getCookie(t.cookie));				
+				if (isNaN(i)) { return; }
+				t.tabShow(i);
+				document.getElementById('hidCurrTab').value = i;
+				
+				
+															
+				//alert('getCookie(' + t.cookie + ') = ' + i);
+			},
+
+			'onClick':function(argsObj)
+			{
+			
+			    var t = argsObj.tabber; /* Tabber object */
+			   
+				var id = t.id; /* ID of the main tabber DIV */				
+				var i = argsObj.index; /* Which tab was clicked (0 is the first tab) */
+				var e = argsObj.event; /* Event object */
+				var c = argsObj.tabber.cookie;
+				//Setting up the value for HELP file.
+				
+				document.getElementById('hidCurrTab').value = i;
+
+				
+				
+				//alert('setCookie(' + c + ',' + i + ')');
+				setCookie(c, i);
+				
+			}
+			};
+
+			/*==================================================
+			Cookie functions
+			==================================================*/
+			function setCookie(name, value, expires, path, domain, secure) {
+				document.cookie= name + "=" + escape(value) +
+					((expires) ? "; expires=" + expires.toGMTString() : "") +
+					((path) ? "; path=" + path : "") +
+					((domain) ? "; domain=" + domain : "") +
+					((secure) ? "; secure" : "");
+			}
+
+			function getCookie(name) {
+				var dc = document.cookie;
+				var prefix = name + "=";
+				var begin = dc.indexOf("; " + prefix);
+				if (begin == -1) {
+					begin = dc.indexOf(prefix);
+					if (begin != 0) return null;
+				} else {
+					begin += 2;
+				}
+				var end = document.cookie.indexOf(";", begin);
+				if (end == -1) {
+					end = dc.length;
+				}
+				return unescape(dc.substring(begin + prefix.length, end));
+			}
+			
+			function deleteCookie(name, path, domain) {
+				if (getCookie(name)) {
+					document.cookie = name + "=" +
+						((path) ? "; path=" + path : "") +
+						((domain) ? "; domain=" + domain : "") +
+						"; expires=Thu, 01-Jan-70 00:00:01 GMT";
+				}
+			}
+        //------------------
+        
+   </script>
+
+    <script language="javascript" src="../includes/tabber.js"></script>
+
+    <script type="text/javascript">
+//<![CDATA[
+Sys.WebForms.PageRequestManager._initialize('ctl00$ContentPlaceHolder1$ScriptManager1', document.getElementById('aspnetForm'));
+Sys.WebForms.PageRequestManager.getInstance()._updateControls([], [], [], 90);
+//]]>
+</script>
+
+
+    <table id="ctl00_ContentPlaceHolder1_tblSearchLinks" cellpadding="0" width="100%" cellspacing="0" border="0">
+	<tr>
+		<td style="height: 20px;" class="back" align="right">
+                <a id="ctl00_ContentPlaceHolder1_hypBasic" class="redtitle" href="javascript:__doPostBack('ctl00$ContentPlaceHolder1$hypBasic','')">New Search</a>&nbsp;&nbsp;&nbsp;&nbsp;<span id="ctl00_ContentPlaceHolder1_spnsep1">|</span>&nbsp;&nbsp;&nbsp;&nbsp;
+                <a id="ctl00_ContentPlaceHolder1_hypResults" disabled="disabled" class="black">Search Results</a>&nbsp;&nbsp;&nbsp;&nbsp;<span id="ctl00_ContentPlaceHolder1_spnsep2">|</span>&nbsp;&nbsp;&nbsp;&nbsp;
+                <a id="ctl00_ContentPlaceHolder1_hypImg" disabled="disabled" class="black">Map & Property Info</a>&nbsp;&nbsp;
+            </td>
+	</tr>
+</table>
+
+    <div>
+        <table cellspacing="0" cellpadding="0" width="100%" align="left" border="0">
+            <tr>
+                <td colspan="2" height="10">
+                    &nbsp;
+                </td>
+            </tr>
+            <tr>
+                <td valign="top" colspan="2" align="center">
+                    
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2">
+                    <table align="center" style="width: 70%" class="tabbgcolor" cellpadding="0" cellspacing="0" border="0">
+                        <tr>
+                            <td align="left">
+                                <div class="tabber">     
+              <!----------Owner Name Tab----------->
+                                    <div class="tabbertab" id="tab3">
+                                        <h2>
+                                            By Name</h2>
+                                        <table align="center" width="60%" border="0" cellpadding="2" cellspacing="2">
+                                            <tr>
+                                                <td colspan="2" height="10px"></td>
+                                            </tr>
+                                            <tr>
+                                                <td style="width: 45%; text-align: right">
+                                                    <span class="inputLabelSmall"><span style='color: red; font-size: 2'>*</span>Municipality
+                                                        Name:</span>
+                                                </td>
+                                                <td style="width: 55%; text-align: left">
+                                                    &nbsp;<select name="ctl00$ContentPlaceHolder1$ddlMunicp2" id="ctl00_ContentPlaceHolder1_ddlMunicp2" class="txtbox1" style="height:20px;width:192px;border-style: Solid;">
+	<option value="--Select--">--Select--</option>
+	<option value="Avalon">Avalon</option>
+	<option value="Cape May">Cape May</option>
+	<option value="Cape May Point">Cape May Point</option>
+	<option value="Dennis">Dennis</option>
+	<option value="Lower Township">Lower Township</option>
+	<option value="Middle Township">Middle Township</option>
+	<option value="North Wildwood">North Wildwood</option>
+	<option value="Ocean City">Ocean City</option>
+	<option value="Sea Isle City">Sea Isle City</option>
+	<option value="Upper Township">Upper Township</option>
+	<option value="Stone Harbor">Stone Harbor</option>
+	<option value="West Cape May">West Cape May</option>
+	<option value="West Wildwood">West Wildwood</option>
+	<option value="Wildwood">Wildwood</option>
+	<option value="Wildwood Crest">Wildwood Crest</option>
+	<option value="Woodbine">Woodbine</option>
+
+</select>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2" height="20px"></td>
+                                            </tr>
+                                            <tr>
+                                                <td style="text-align: right">
+                                                    <span class="inputLabelSmall"><span style='color: red; font-size: 2'>*</span>Owner Name:</span>
+                                                </td>
+                                                <td style="text-align: left">
+                                                    &nbsp;<input name="ctl00$ContentPlaceHolder1$txtOwnerName" type="text" maxlength="100" id="ctl00_ContentPlaceHolder1_txtOwnerName" class="text" style="width:190px;" />
+                                                    <span class="inputLabelSmall">*</span>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="text-align: center" colspan="2">
+                                                    <span class="inputLabelSmall">*</span><span class="smalltext">(Enter current owner's
+                                                        last name or part of current owner's last name.)</span>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2" height="50px">
+                                                    &nbsp;
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="text-align: center" colspan="2">
+                                                    <input type="submit" name="ctl00$ContentPlaceHolder1$btnSearch2" value="Submit" onclick="javascript:return Validate();" id="ctl00_ContentPlaceHolder1_btnSearch2" class="ButtonStyle" />
+                                                    &nbsp;&nbsp;&nbsp;&nbsp;
+                                                    <input class="ButtonStyle" id="btnClear2" type="button" value="Clear" onclick="fnClear();" />
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2" height="10px"></td>
+                                            </tr>
+                                        </table>
+                                    </div> 
+                                    <div class="tabbertab" id="tab1">
+                                        <h2>
+                                            By Address</h2>
+                                        <table align="center" width="60%" border="0" cellpadding="2" cellspacing="2">
+                                            <tr>
+                                                <td colspan="2" height="10px">
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="text-align: right; width: 45%">
+                                                    <span class="inputLabelSmall"><span style='color: red; font-size: 2'>*</span>Municipality
+                                                        Name:</span>
+                                                </td>
+                                                <td style="text-align: left; width: 55%">
+                                                    &nbsp;<select name="ctl00$ContentPlaceHolder1$ddlMunicp1" id="ctl00_ContentPlaceHolder1_ddlMunicp1" class="txtbox1" style="height:20px;width:192px;border-style: Solid;">
+	<option value="--Select--">--Select--</option>
+	<option value="Avalon">Avalon</option>
+	<option value="Cape May">Cape May</option>
+	<option value="Cape May Point">Cape May Point</option>
+	<option value="Dennis">Dennis</option>
+	<option value="Lower Township">Lower Township</option>
+	<option value="Middle Township">Middle Township</option>
+	<option value="North Wildwood">North Wildwood</option>
+	<option value="Ocean City">Ocean City</option>
+	<option value="Sea Isle City">Sea Isle City</option>
+	<option value="Upper Township">Upper Township</option>
+	<option value="Stone Harbor">Stone Harbor</option>
+	<option value="West Cape May">West Cape May</option>
+	<option value="West Wildwood">West Wildwood</option>
+	<option value="Wildwood">Wildwood</option>
+	<option value="Wildwood Crest">Wildwood Crest</option>
+	<option value="Woodbine">Woodbine</option>
+
+</select>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2" height="20px">
+                                                    &nbsp;
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="text-align: right">
+                                                    <span class="inputLabelSmall"><span style='color: red; font-size: 2'>*</span>Address:</span>
+                                                </td>
+                                                <td style="text-align: left">
+                                                    &nbsp;<input name="ctl00$ContentPlaceHolder1$txtAddress" type="text" maxlength="255" id="ctl00_ContentPlaceHolder1_txtAddress" class="text" style="width:190px;" />
+                                                    <span class="inputLabelSmall">*</span>
+                                                </td>                                                
+                                            </tr>
+                                            <tr>
+                                                <td style="text-align: center" colspan="2">
+                                                    <span class="inputLabelSmall">*</span><span class="smalltext">(Enter only street name
+                                                        or part of streename. For eg., '52 main street' may be entered as 'main street'
+                                                        or 'main' etc.)</span>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2" height="50px">
+                                                    &nbsp;
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="text-align: center" colspan="2">
+                                                    <input type="submit" name="ctl00$ContentPlaceHolder1$btnSearch1" value="Submit" onclick="javascript:return Validate();" id="ctl00_ContentPlaceHolder1_btnSearch1" class="ButtonStyle" />
+                                                    &nbsp;&nbsp;&nbsp;&nbsp;
+                                                    <input id="btnClear1" class="ButtonStyle" type="button" value="Clear" onclick="fnClear();" />
+                                                    &nbsp;&nbsp; &nbsp;
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="2" height="10px"></td>
+                                            </tr>
+                                        </table>
+                                    </div>
+                                    <div class="tabbertab" id="tab2">
+                                        <h2>
+                                            By Block and Lot</h2>
+                                        <table align="center" width="65%" border="0" cellpadding="2" cellspacing="2">
+                                            <tr>
+                                                <td colspan="3" height="10px"></td>
+                                            </tr>
+                                            <tr>
+                                                <td style="text-align: center" colspan="3">
+                                                    <span class="inputLabelSmall"><span style='color: red; font-size: 2'>*</span>Municipality
+                                                        Name:</span>&nbsp;&nbsp;
+                                                    <select name="ctl00$ContentPlaceHolder1$ddlMunicp" id="ctl00_ContentPlaceHolder1_ddlMunicp" class="txtbox1" style="height:20px;width:192px;border-style: Solid;">
+	<option value="--Select--">--Select--</option>
+	<option value="Avalon">Avalon</option>
+	<option value="Cape May">Cape May</option>
+	<option value="Cape May Point">Cape May Point</option>
+	<option value="Dennis">Dennis</option>
+	<option value="Lower Township">Lower Township</option>
+	<option value="Middle Township">Middle Township</option>
+	<option value="North Wildwood">North Wildwood</option>
+	<option value="Ocean City">Ocean City</option>
+	<option value="Sea Isle City">Sea Isle City</option>
+	<option value="Upper Township">Upper Township</option>
+	<option value="Stone Harbor">Stone Harbor</option>
+	<option value="West Cape May">West Cape May</option>
+	<option value="West Wildwood">West Wildwood</option>
+	<option value="Wildwood">Wildwood</option>
+	<option value="Wildwood Crest">Wildwood Crest</option>
+	<option value="Woodbine">Woodbine</option>
+
+</select>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="3" height="10px"></td>
+                                            </tr>
+                                            <tr>
+                                                <td style="width: 33%; text-align: center">
+                                                    <span class="inputLabelSmall"><span style='color: red; font-size: 2'>*</span>Block:</span>
+                                                    &nbsp;&nbsp;<input name="ctl00$ContentPlaceHolder1$txtBlock" type="text" maxlength="10" id="ctl00_ContentPlaceHolder1_txtBlock" class="text" Onkeypress="javascript:return numDotOnly(event);" style="border-width:1px;border-style:Solid;width:80px;" />
+                                                </td>
+                                                <td style="width: 33%; text-align: center">
+                                                    <span class="inputLabelSmall">Lot:</span> &nbsp;&nbsp;<input name="ctl00$ContentPlaceHolder1$txtLot" type="text" maxlength="10" id="ctl00_ContentPlaceHolder1_txtLot" class="text" Onkeypress="javascript:return numDotOnly1(event);" style="border-width:1px;border-style:Solid;width:80px;" />
+                                                </td>
+                                                <td style="width: 33%; text-align: center">
+                                                    <span class="inputLabelSmall">Qualifier:</span> &nbsp;&nbsp;<input name="ctl00$ContentPlaceHolder1$txtQual" type="text" maxlength="20" id="ctl00_ContentPlaceHolder1_txtQual" class="text" style="border-width:1px;border-style:Solid;width:80px;" />
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="3" height="50px"></td>
+                                            </tr>
+                                            <tr>
+                                                <td style="text-align: center" colspan="3">
+                                                    <input type="submit" name="ctl00$ContentPlaceHolder1$btnSearch" value="Submit" onclick="javascript:return Validate();" id="ctl00_ContentPlaceHolder1_btnSearch" class="ButtonStyle" />
+                                                    &nbsp;&nbsp;&nbsp;&nbsp;
+                                                    <input class="ButtonStyle" id="btnClear" type="button" value="Clear" onclick="fnClear();" />
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td colspan="3" height="10px"></td>
+                                            </tr>
+                                        </table>
+                                    </div>
+                                           
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" height="20">
+                    &nbsp;
+                </td>
+            </tr>
+        </table>
+    </div>
+    <input id="hidCurrTab" type="hidden" name="hidCurrTab">
+
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr class="FooterBg">
+                                    <td>
+                                        <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                                            <tr>
+                                                <td style="text-align: left; padding-left: 10px; width: 15%" class="white">
+                                                    <a href="javascript:popUpTermsofuse('../TermsOfUse.aspx')" class="white">Terms of Use</a>
+                                                </td>
+                                                <td style="text-align: center; width: 70%" class="white">
+                                                    Site compatible with Edge, Internet Explorer, Chrome, Firefox (CMC-RIM-OPRS)
+                                                </td>
+                                                <td class="white" style="width: 15%; text-align: right; padding-right: 10px">
+                                                    Rel 2018-1.0
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+            <td background="/ProdPRESS/App_Themes/CapeMay_Theme/Images/MainRightBg.jpg">
+            </td>
+        </tr>
+        <tr>
+            <td style="width: 8px">
+                <div id="BottomLeftCornerBg"></div>
+            </td>
+            <td>
+                <div id="BottomTopCenterBg"></div>
+            </td>
+            <td style="width: 8px">
+                <div id="BottomTopRightCornerBg"></div>
+            </td>
+        </tr>
+    </table>
+    
+
+<script type="text/javascript">
+//<![CDATA[
+Sys.Application.initialize();
+//]]>
+</script>
+</form>
+</body>
+</html>
